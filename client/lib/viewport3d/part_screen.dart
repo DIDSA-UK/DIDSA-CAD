@@ -3453,7 +3453,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _extrudePick == null &&
         undoToggle?.kind != SelectionEntityKind.body &&
         undoToggle?.kind != SelectionEntityKind.component;
-    if (undoToggle != null && !_selectOtherSheetOpen && !closedPick) {
+    // A tap that opened a 3D sketch, or was told no, selected nothing.
+    final nothing3D = undoToggle != null && _isOf3DSketch(undoToggle) && !_anyToolOpen && !_selects3D(undoToggle);
+    if (undoToggle != null && !_selectOtherSheetOpen && !closedPick && !nothing3D) {
       // Desktop input D2: undone as a toggle whatever the first click was.
       _selectClick = SelectClick.toggle;
       _toggleSelectedEntity(undoToggle);
@@ -18160,6 +18162,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Starts the feature [action] - from the Feature picker sheet, or from a ribbon button on the desktop layout.
   Future<void> _runFeatureAction(FeaturePickerAction action) async {
     if (_busy) return;
+    _gathering = null;
     // C10-1: a create flow is not an edit: whatever record an edit that never ended its rollback left must not be taken for this flow's own
     // (its end would reselect that edit's feature, [_finishFeatureEdit]). Not while an edit's panel is still open (a ribbon button is live
     // under it): that edit ends by itself and needs its record. D6 (X7 (a)): "its panel is open" is its own flag, not any tool session.
@@ -18575,6 +18578,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// on what is selected. Null, as at most times: a tap opens the sketch.
   SelectionEntityKind? _gathering;
 
+  /// The last click in the view was one with Ctrl. Not [_selectClick], which Select Other changes.
+  bool _ctrlClick = false;
+
+  /// Whether a tap on this of a 3D sketch, with no tool open, selects it or lets it go.
+  bool _selects3D(SelectionEntityRef entity) =>
+      _gathering == entity.kind || _ctrlClick || _selectClick != SelectClick.replace && _selectedEntities.contains(entity);
+
   bool get _anyToolOpen =>
       _anyToolSessionActive ||
       _anyToolPanelOpen ||
@@ -18636,7 +18646,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_anyToolOpen) {
       if (_toolTakes3D(entity.kind)) return false;
       _showSnackNow('$_openToolName does not take a $what of a 3D sketch here');
-    } else if (_gathering == entity.kind || _selectClick == SelectClick.toggle) {
+    } else if (_selects3D(entity)) {
       return false;
     } else if (_gathering != null) {
       _showSnackNow('${_gathering == SelectionEntityKind.sketchPoint ? 'Plane' : 'Fill Surface'} does not take a $what of a 3D sketch');
@@ -19516,6 +19526,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _openFeatureForEdit(FeatureDto feature) async {
+    _gathering = null;
     if (!await _beginFeatureEdit(feature) || !mounted) return;
     setState(() => _selectedFeatureId = feature.id);
     final rollbackIds = featureIdsAfter(_features, feature.id);
@@ -23096,6 +23107,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _featureTreeVisible = false;
       _createPlaneMode = null;
       _selectedEntities = _entitiesBeforeCreatePlane ?? {};
+      // Another point can be picked in place of a wrong one.
+      if (!wasEditing && _selectedEntities.any(_isOf3DSketch)) _gathering = SelectionEntityKind.sketchPoint;
       _entitiesBeforeCreatePlane = null;
       _previewCreatePlaneFeatureId = null;
       _editingCreatePlaneFeatureId = null;
@@ -27018,7 +27031,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_patternDirectionRefDtoFor] does, for [_openPatternPanelForEdit]'s
   /// own live re-pick session.
   SelectionEntityRef? _patternEdgeEntityFor(AxisRefDto dto) {
-    return dto.fixedAxis != null ? null : _axisEntityForAxisRef(dto);
+    // Not a face, which gives an axis and is never picked for a direction: Move Face would take it for one of the faces to move.
+    return dto.fixedAxis != null || dto.faceRef != null ? null : _axisEntityForAxisRef(dto);
   }
 
   /// A short human-readable summary of [dto]'s current pick, for
@@ -34887,7 +34901,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   onSelectionPickPoint: (entity, pick) {
                     if (_mateActive) _matePickPoints[entity] = pick;
                   },
-                  onSelectClick: (click) => _selectClick = click,
+                  onSelectClick: (click) {
+                    _selectClick = click;
+                    _ctrlClick = click == SelectClick.toggle;
+                  },
                   // Desktop input D4: a right click without a drag.
                   onContextMenuRequested: (hit, at) => unawaited(_onViewportContextMenu(hit, at)),
                   onClearSelection: _onViewportEmptyClick,

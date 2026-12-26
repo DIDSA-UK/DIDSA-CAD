@@ -191,4 +191,51 @@ void main() {
     await p.pick(lineOf(three, 'a'));
     expect(find.byType(Sketch3DScreen), findsOneWidget);
   });
+
+  testWidgets('after Plane, another tool of the menu ends the picking', (tester) async {
+    final p = await open(tester);
+    await startTool(p, 'Plane');
+    await startTool(p, '3D Sketch');
+    await ScreenHand(tester).press('cancel');
+    await p.settle();
+    await p.pick(lineOf(three, 'a'));
+    expect(find.byType(Sketch3DScreen), findsOneWidget);
+  });
+
+  testWidgets('Plane cancelled: one of its points is swapped for another', (tester) async {
+    final p = await open(tester);
+    await startTool(p, 'Plane');
+    for (final id in ['p', 'q', 'r']) {
+      await p.pick(pointOf(three, id));
+    }
+    await tester.tap(find.text('Create Plane (Three Points)'));
+    await p.until(() => find.text('Confirm').evaluate().isNotEmpty);
+    await tester.tap(find.text('Cancel'));
+    await p.settle();
+    await p.pick(pointOf(three, 'r'));
+    await p.pick(pointOf(three, 's'));
+    expect(p.viewport.selectedEntities, {for (final id in ['p', 'q', 's']) pointOf(three, id)});
+  });
+
+  testWidgets('Select Other after a line that was not taken selects nothing', (tester) async {
+    final p = await open(tester);
+    await startTool(p, 'Plane');
+    await p.pick(pointOf(three, 'p'));
+    await p.pick(lineOf(three, 'a'));
+    p.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: lineOf(three, 'a'));
+    await p.settle();
+    expect(p.viewport.selectedEntities, {pointOf(three, 'p')});
+  });
+
+  testWidgets('a round face that a Move Face runs along is not one of the faces it moves', (tester) async {
+    final faces = [shapeRef('face', 1, 'f2')], axis = {'face_ref': shapeRef('face', 4, 'f2')};
+    server.make('move-face-features', {'face_refs': faces, 'direction_ref': axis, 'direction_distance': 5});
+    final p = await open(tester);
+    await p.editRow('Move Face 1');
+    await tester.ensureVisible(find.text('Confirm'));
+    await tester.tap(find.text('Confirm'));
+    await p.until(() => find.text('Confirm').evaluate().isEmpty);
+    expect(server.after.single['face_refs'], faces);
+    expect(server.after.single['direction_ref'], axis);
+  });
 }
