@@ -4243,6 +4243,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     if (_extrudePick != null) return; // Body picking is paused, the picks made so far with it.
+    _gathering = null;
     setState(() {
       // Pattern/Mirror scoping Phase 2: unlike every other flow here,
       // Pattern's own picked directions live in [_patternDirection1]/
@@ -9090,6 +9091,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _ => 'line',
       };
 
+  /// A picked curve of a sketch, 2D or 3D, as the server's reference; null when its sketch is gone.
+  PathRefDto? _sketchPathRef(SelectionEntityRef entity) {
+    if (_isOf3DSketch(entity)) return PathRefDto.sketch3DLine(featureId: entity.sketchFeatureId, lineId: entity.sketchEntityId);
+    final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
+    if (sketchId == null) return null;
+    return PathRefDto.sketchEntity(sketchId: sketchId, entityType: _pathEntityTypeString(entity.kind), entityId: entity.sketchEntityId);
+  }
+
   /// `_toggleSelectedEntity`'s own Split `pickingTool` branch calls this to
   /// turn a tapped connectable-curve entity's own [SelectionEntityKind] into
   /// the lowercase `SketchEntityType` string the backend expects for
@@ -9219,13 +9228,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     } else if (entity.kind == SelectionEntityKind.edge) {
       ref = PathRefDto.edge(SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'edge', index: entity.id));
     } else {
-      final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-      if (sketchId == null) return;
-      ref = PathRefDto.sketchEntity(
-        sketchId: sketchId,
-        entityType: _pathEntityTypeString(entity.kind),
-        entityId: entity.sketchEntityId,
-      );
+      final picked = _sketchPathRef(entity);
+      if (picked == null) return;
+      ref = picked;
     }
 
     final isSameAsLast = _pathPickerRefs.isNotEmpty && _pathPickerRefs.last == ref;
@@ -9875,7 +9880,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     List<SketchEntityRefDto?> alignmentPoints,
     List<double?> seamParams,
     List<bool> reverseFlags,
-    List<List<SketchEntityRefDto>> guideCurves,
+    List<List<PathRefDto>> guideCurves,
   })? _loftEditSnapshot;
 
   LoftMode _loftMode = LoftMode.boss;
@@ -9919,11 +9924,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   List<List<SketchEntityRefDto>?> _loftProfileRefs = [];
 
   /// The finished guides (the backend `guide_curves`): each an ordered chain of picked curves.
-  List<List<SketchEntityRefDto>> _loftGuideCurves = [];
+  List<List<PathRefDto>> _loftGuideCurves = [];
 
   /// The curves picked so far for the guide being built while [_loftPickingGuideCurve]; "Done" turns
   /// it into an entry of [_loftGuideCurves].
-  List<SketchEntityRefDto> _loftGuideDraft = [];
+  List<PathRefDto> _loftGuideDraft = [];
 
   /// The backend's non-blocking warnings for the loft last built (a guide bent to meet a section).
   List<String> _loftWarnings = [];
@@ -10059,7 +10064,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final alignmentPoints = [for (final section in feature.sections) section.alignmentPoint];
     final seamParams = [for (final section in feature.sections) section.seamParam];
     final reverseFlags = [for (final section in feature.sections) section.reverse];
-    final guideCurves = [for (final guide in feature.guideCurves) List<SketchEntityRefDto>.of(guide)];
+    final guideCurves = [for (final guide in feature.guideCurves) List<PathRefDto>.of(guide)];
 
     setState(() {
       _loftSections = resolvedSections;
@@ -10086,7 +10091,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _loftReverseFlags = reverseFlags;
       _loftStoredSections = feature.sections;
       _loftProfileRefs = List.filled(feature.sections.length, null);
-      _loftGuideCurves = [for (final guide in guideCurves) List<SketchEntityRefDto>.of(guide)];
+      _loftGuideCurves = [for (final guide in guideCurves) List<PathRefDto>.of(guide)];
       _loftGuideDraft = [];
       _loftWarnings = feature.warnings;
       _entitiesBeforeLoft = _selectedEntities;
@@ -10121,7 +10126,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _loftSectionDto(i),
     ];
     // Guides cannot be combined with a ruled loft (the backend rejects it); a ruled loft just ignores them.
-    final guideCurves = ruled ? <List<SketchEntityRefDto>>[] : _loftGuideCurves;
+    final guideCurves = ruled ? <List<PathRefDto>>[] : _loftGuideCurves;
     final FeatureDto built;
 
     final existingId = _previewLoftFeatureId;
@@ -10539,32 +10544,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
   }
 
-  /// The backend entity type for a curve [kind] a guide can be made of, or null.
-  String? _guideEntityTypeFor(SelectionEntityKind kind) => switch (kind) {
-        SelectionEntityKind.sketchLine => 'line',
-        SelectionEntityKind.sketchArc => 'arc',
-        SelectionEntityKind.sketchEllipse => 'ellipse',
-        SelectionEntityKind.sketchSpline => 'spline',
-        _ => null,
-      };
-
   /// [_toggleSelectedEntity]'s Loft guide special case: a tap adds the curve to the guide being built
   /// (a second tap on the same curve takes it out again).
   void _setLoftGuideCurve(SelectionEntityRef entity) {
     if (!_loftPickingGuideCurve) return;
-    final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-    if (sketchId == null) return;
-    final entityType = _guideEntityTypeFor(entity.kind);
-    if (entityType == null) return; // Defensive - the selection filter already excludes every other kind.
+    final ref = _sketchPathRef(entity);
+    if (ref == null) return;
     setState(() {
-      final existing = _loftGuideDraft.indexWhere((r) => r.sketchId == sketchId && r.entityId == entity.sketchEntityId);
+      final existing = _loftGuideDraft.indexOf(ref);
       if (existing >= 0) {
         _loftGuideDraft = [..._loftGuideDraft]..removeAt(existing);
         _selectedEntities = {..._selectedEntities}..remove(entity);
       } else {
         _loftGuideDraft = [
           ..._loftGuideDraft,
-          SketchEntityRefDto(sketchId: sketchId, entityType: entityType, entityId: entity.sketchEntityId),
+          ref,
         ];
         _selectedEntities = {..._selectedEntities, entity}; // highlights the curve in the viewport
       }
@@ -10707,14 +10701,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   String? _editingLoftSurfaceFeatureId;
 
   /// Mirrors [_loftEditSnapshot], minus `mode`/`thickness`/`targetBodyIds`.
-  ({bool ruled, List<SketchEntityRefDto?> alignmentPoints, List<List<SketchEntityRefDto>> guideCurves})?
+  ({bool ruled, List<SketchEntityRefDto?> alignmentPoints, List<List<PathRefDto>> guideCurves})?
       _loftSurfaceEditSnapshot;
 
   bool _loftSurfaceRuled = false;
 
   /// Mirrors [_loftGuideCurves]/[_loftGuideDraft]/[_loftPickingGuideCurve]/[_loftWarnings] exactly.
-  List<List<SketchEntityRefDto>> _loftSurfaceGuideCurves = [];
-  List<SketchEntityRefDto> _loftSurfaceGuideDraft = [];
+  List<List<PathRefDto>> _loftSurfaceGuideCurves = [];
+  List<PathRefDto> _loftSurfaceGuideDraft = [];
   bool _loftSurfacePickingGuideCurve = false;
   List<String> _loftSurfaceWarnings = [];
 
@@ -10824,7 +10818,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     final ruled = feature.ruled;
     final alignmentPoints = [for (final section in feature.sections) section.alignmentPoint];
-    final guideCurves = [for (final guide in feature.guideCurves) List<SketchEntityRefDto>.of(guide)];
+    final guideCurves = [for (final guide in feature.guideCurves) List<PathRefDto>.of(guide)];
 
     setState(() {
       _loftSurfaceSections = resolvedSections;
@@ -10838,7 +10832,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _meshBeforeLoftSurface = _bodies;
       _loftSurfaceRuled = ruled;
       _loftSurfaceAlignmentPoints = alignmentPoints;
-      _loftSurfaceGuideCurves = [for (final guide in guideCurves) List<SketchEntityRefDto>.of(guide)];
+      _loftSurfaceGuideCurves = [for (final guide in guideCurves) List<PathRefDto>.of(guide)];
       _loftSurfaceGuideDraft = [];
       _loftSurfaceWarnings = feature.warnings;
     });
@@ -10859,7 +10853,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         ),
     ];
     // Guides cannot be combined with a ruled loft (the backend rejects it); a ruled loft just ignores them.
-    final guideCurves = ruled ? <List<SketchEntityRefDto>>[] : _loftSurfaceGuideCurves;
+    final guideCurves = ruled ? <List<PathRefDto>>[] : _loftSurfaceGuideCurves;
 
     final FeatureDto built;
     final existingId = _previewLoftSurfaceFeatureId;
@@ -11080,20 +11074,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_toggleSelectedEntity]'s Loft Surface guide special-case - mirrors [_setLoftGuideCurve] exactly.
   void _setLoftSurfaceGuideCurve(SelectionEntityRef entity) {
     if (!_loftSurfacePickingGuideCurve) return;
-    final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-    if (sketchId == null) return;
-    final entityType = _guideEntityTypeFor(entity.kind);
-    if (entityType == null) return;
+    final ref = _sketchPathRef(entity);
+    if (ref == null) return;
     setState(() {
-      final existing =
-          _loftSurfaceGuideDraft.indexWhere((r) => r.sketchId == sketchId && r.entityId == entity.sketchEntityId);
+      final existing = _loftSurfaceGuideDraft.indexOf(ref);
       if (existing >= 0) {
         _loftSurfaceGuideDraft = [..._loftSurfaceGuideDraft]..removeAt(existing);
         _selectedEntities = {..._selectedEntities}..remove(entity);
       } else {
         _loftSurfaceGuideDraft = [
           ..._loftSurfaceGuideDraft,
-          SketchEntityRefDto(sketchId: sketchId, entityType: entityType, entityId: entity.sketchEntityId),
+          ref,
         ];
         _selectedEntities = {..._selectedEntities, entity};
       }
@@ -15532,7 +15523,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     bool ruled = false,
     List<String> targetBodyIds = const [],
     double? thickness,
-    List<List<SketchEntityRefDto>> guideCurves = const [],
+    List<List<PathRefDto>> guideCurves = const [],
   }) async {
     if (_part == null) return;
     // As [_showPatternCreateCoarsePreview]: the focused Part is the one the Loft is created on.
@@ -16240,9 +16231,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           setState(() => _sketchAlignmentNote = 'That line belongs to this sketch or a later one: pick something that exists before it');
           return;
         }
-        final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-        if (sketchId == null) return;
-        await _applySketchAlignment(PathRefDto.sketchEntity(sketchId: sketchId, entityType: 'line', entityId: entity.sketchEntityId));
+        final ref = _sketchPathRef(entity);
+        if (ref == null) return;
+        await _applySketchAlignment(ref);
       default:
         setState(() => _sketchAlignmentNote = 'Tap a straight edge or a sketch line');
     }
@@ -16379,6 +16370,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case SelectionEntityKind.sketchArc:
         if (!upstream(entity.sketchFeatureId)) {
           setState(() => _sketchOriginNote = 'That belongs to this sketch or a later one: pick something that exists before it');
+          return;
+        }
+        if (_isOf3DSketch(entity)) {
+          await _applySketchOrigin(SketchOriginDto(pointRef: _pointRefDtoFor(entity)));
           return;
         }
         final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
@@ -18573,11 +18568,78 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   bool _isOf3DSketch(SelectionEntityRef entity) =>
       entity.sketchFeatureId.isNotEmpty && _featureById(entity.sketchFeatureId)?.type == 'sketch_3d';
 
-  /// A tap on a line or point of a 3D sketch opens the sketch. No tool takes one yet.
+  Sketch3DEntityRefDto _sketch3DRef(SelectionEntityRef entity, String type) =>
+      Sketch3DEntityRefDto(featureId: entity.sketchFeatureId, entityType: type, entityId: entity.sketchEntityId);
+
+  /// What of a 3D sketch the next taps select, with no tool open: its points after Plane, its lines after Fill Surface, which both work
+  /// on what is selected. Null, as at most times: a tap opens the sketch.
+  SelectionEntityKind? _gathering;
+
+  bool get _anyToolOpen =>
+      _anyToolSessionActive ||
+      _anyToolPanelOpen ||
+      _anyFeatureOrSourcePickerSessionActive ||
+      _pickingSketchOrigin ||
+      _pickingSketchAlignment;
+
+  /// Whether the open tool takes a line of a 3D sketch, as its path, axis or direction, or a point. Where it does the server does too.
+  bool _toolTakes3D(SelectionEntityKind kind) => switch (kind) {
+        SelectionEntityKind.sketchPoint => _pickingSketchOrigin,
+        SelectionEntityKind.sketchLine => _pathPickerActive ||
+            _extrudeDirectionPicking ||
+            _revolveActive ||
+            _revolveSurfaceActive ||
+            _loftPickingGuideCurve ||
+            _loftSurfacePickingGuideCurve ||
+            _patternStep == _PatternStep.configuring ||
+            _moveBodyActive ||
+            _moveFaceActive && _moveFaceMode == MoveFaceMode.direction,
+        _ => false,
+      };
+
+  /// The open tool as the user knows it, for what it does not take.
+  String get _openToolName {
+    for (final (open, name) in [
+      (_sectionPanelOpen, 'Section'),
+      (_measureActive, 'Measure'),
+      (_pickingSketchOrigin, 'The origin of a sketch'),
+      (_pickingSketchAlignment, 'The X axis of a sketch'),
+      (_extrudeActive || _sketchPickerActive, 'Extrude'),
+      (_surfaceActive || _surfaceSketchPickerActive, 'Surface'),
+      (_createPlaneActive, 'Plane'),
+      (_filletActive, 'Fillet'),
+      (_chamferActive, 'Chamfer'),
+      (_revolveActive || _revolveSketchPickerActive, 'Revolve'),
+      (_sweepActive || _sweepSketchPickerActive, 'Sweep'),
+      (_loftActive || _loftSketchPickerActive, 'Loft'),
+      (_revolveSurfaceActive || _revolveSurfaceSketchPickerActive, 'Revolve Surface'),
+      (_sweptSurfaceActive || _sweptSurfaceSketchPickerActive, 'Swept Surface'),
+      (_loftSurfaceActive || _loftSurfaceSketchPickerActive, 'Loft Surface'),
+      (_ruledSurfaceActive || _ruledSurfaceSketchPickerActive, 'Ruled Surface'),
+      (_planarSurfaceActive || _planarSurfaceSketchPickerActive, 'Planar Surface'),
+      (_splitActive, 'Split'),
+      (_mirrorActive, 'Mirror'),
+      (_patternActive, 'Pattern'),
+      (_moveFaceActive, 'Move Face'),
+      (_profilePickerActive, 'A profile'),
+      (_planeSelectionMode || _confirmingSketchOrientation, 'A new sketch'),
+    ]) {
+      if (open) return name;
+    }
+    return 'This tool';
+  }
+
+  /// A tap on a line or point of a 3D sketch opens the sketch. False when an open tool takes it, or it goes to what is selected.
   bool _tryHandleSketch3DTap(SelectionEntityRef entity) {
     if (!_isOf3DSketch(entity)) return false;
-    if (_anyToolSessionActive || _anyToolPanelOpen || _anyFeatureOrSourcePickerSessionActive || _pickingSketchOrigin || _pickingSketchAlignment) {
-      _showSnack('A 3D sketch can not be picked here yet');
+    final what = entity.kind == SelectionEntityKind.sketchPoint ? 'point' : 'line';
+    if (_anyToolOpen) {
+      if (_toolTakes3D(entity.kind)) return false;
+      _showSnackNow('$_openToolName does not take a $what of a 3D sketch here');
+    } else if (_gathering == entity.kind || _selectClick == SelectClick.toggle) {
+      return false;
+    } else if (_gathering != null) {
+      _showSnackNow('${_gathering == SelectionEntityKind.sketchPoint ? 'Plane' : 'Fill Surface'} does not take a $what of a 3D sketch');
     } else if (!_busy) {
       unawaited(_onFeatureTap(_featureById(entity.sketchFeatureId)!));
     }
@@ -18715,7 +18777,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// multi-selectable today, so this needs no new picker state machine of
   /// its own.
   Future<void> _startFillSurface() async {
-    final boundaryRefs = <SketchEntityRefDto>[];
+    final boundaryRefs = <PathRefDto>[];
     final curveFeatureBoundaryIds = <String>[];
     for (final entity in _selectedEntities) {
       if (entity.kind == SelectionEntityKind.curveFeature) {
@@ -18723,21 +18785,25 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         continue;
       }
       if (!_fillSurfaceBoundaryKinds.contains(entity.kind)) continue;
-      final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-      if (sketchId == null) continue;
-      boundaryRefs.add(SketchEntityRefDto(
-        sketchId: sketchId,
-        entityType: _pathEntityTypeString(entity.kind),
-        entityId: entity.sketchEntityId,
-      ));
+      if (_sketchPathRef(entity) case final ref?) boundaryRefs.add(ref);
     }
     final total = boundaryRefs.length + curveFeatureBoundaryIds.length;
     if (total < 2 || total > 4) {
+      setState(() {
+        _selectionMode = true;
+        _gathering = SelectionEntityKind.sketchLine;
+      });
       _showSnack('Select 2 to 4 boundary curves (sketch curves and/or Curve features) to fill first');
       return;
     }
     final choices = [
-      ...boundaryRefs.map((r) => FillSurfaceBoundaryChoice(label: '${r.entityType} (${r.sketchId})', isCurveFeature: false)),
+      for (final r in boundaryRefs)
+        FillSurfaceBoundaryChoice(
+          label: r.sketch3DFeatureId == null
+              ? '${r.entityType} (${r.sketchId})'
+              : 'line (${_surfaceFeatureDisplayName(_featureById(r.sketch3DFeatureId!)!)})',
+          isCurveFeature: false,
+        ),
       ...curveFeatureBoundaryIds
           .map((id) => FillSurfaceBoundaryChoice(label: _curveNames[id] ?? 'Curve feature ($id)', isCurveFeature: true)),
     ];
@@ -18752,6 +18818,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       ),
     );
     if (confirmed != true || !mounted) return;
+    _gathering = null;
     await _runGuarded(() async {
       await _api.createFillSurfaceFeature(
         _focusPartId,
@@ -18784,8 +18851,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _featureTreeVisible = false;
       _planeSelectionModeStack.pop();
+      _gathering = SelectionEntityKind.sketchPoint;
     });
-    _showSnack('Select a face or plane (or two, for a midplane) to create a plane');
+    _showSnack('Select a face or plane (or two, for a midplane), or three points, to create a plane');
   }
 
   /// Extrudes the Feature currently selected in the tree, opened from the
@@ -19228,6 +19296,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   void _showSnack(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// The same, not after the messages still showing but in their place.
+  void _showSnackNow(String message) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    _showSnack(message);
   }
 
   /// Exits [_planeSelectionMode] without creating anything - wired to both
@@ -21456,6 +21530,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case SelectionEntityKind.face:
         return AxisRefDto(faceRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'face', index: entity.id));
       default:
+        if (_isOf3DSketch(entity)) return AxisRefDto(sketch3DRef: _sketch3DRef(entity, 'line'));
         final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
         if (sketchId == null) return null;
         return AxisRefDto(
@@ -21473,6 +21548,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (edge != null) return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edge.bodyId, id: edge.index);
     final face = axis.faceRef;
     if (face != null) return SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: face.bodyId, id: face.index);
+    if (axis.sketch3DRef case final line?) {
+      return SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: line.featureId, sketchEntityId: line.entityId);
+    }
     final line = axis.sketchLineRef;
     if (line == null) return null;
     final sketchFeatureId = _sketchFeatureIdForSketchId(line.sketchId);
@@ -21607,7 +21685,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final thickness = _revolveThickness;
     final existingId = _previewRevolveFeatureId;
     if (existingId == null) {
-      final created = await _api.createRevolveFeature(
+      final created = await withPlainExtrudeRefusals(() => _api.createRevolveFeature(
         _focusPartId,
         sketchFeatureId: sketchFeature.id,
         axis: axisRef,
@@ -21617,10 +21695,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         profileRefs: profileRefs,
         thickness: thickness,
         thicknessDirection: _revolveThicknessDirection.apiValue,
-      );
+      ));
       _previewRevolveFeatureId = created.id;
     } else {
-      await _api.updateRevolveFeature(
+      await withPlainExtrudeRefusals(() => _api.updateRevolveFeature(
         _focusPartId,
         existingId,
         axis: axisRef,
@@ -21631,7 +21709,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         thickness: thickness,
         thicknessDirection: _revolveThicknessDirection.apiValue,
         clearThickness: thickness == null,
-      );
+      ));
     }
     await _refreshMesh();
   }
@@ -22211,22 +22289,22 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     final existingId = _previewRevolveSurfaceFeatureId;
     if (existingId == null) {
-      final created = await _api.createRevolveSurfaceFeature(
+      final created = await withPlainExtrudeRefusals(() => _api.createRevolveSurfaceFeature(
         _focusPartId,
         sketchFeatureId: sketchFeature.id,
         axis: axisRef,
         angle: angle,
         profileRefs: profileRefs,
-      );
+      ));
       _previewRevolveSurfaceFeatureId = created.id;
     } else {
-      await _api.updateRevolveSurfaceFeature(
+      await withPlainExtrudeRefusals(() => _api.updateRevolveSurfaceFeature(
         _focusPartId,
         existingId,
         axis: axisRef,
         angle: angle,
         profileRefs: profileRefs,
-      );
+      ));
     }
     await _refreshMesh();
   }
@@ -22735,6 +22813,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
     }
     assert(entity.kind == SelectionEntityKind.sketchPoint);
+    if (_isOf3DSketch(entity)) return PointRefDto(sketch3DRef: _sketch3DRef(entity, 'point'));
     final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
     if (sketchId == null) return null; // Defensive - see _sketchIdForFeatureId's own doc comment.
     return PointRefDto(
@@ -24678,6 +24757,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
       _meshBeforeMoveBody = _bodies;
       _entitiesBeforeMoveBody = _selectedEntities;
+      _selectedEntities = {if (_moveBodyRotationAxisEntity case final axis?) axis};
       _selectionMode = true;
       _selectionFilterOverrides.push(_moveBodySelectionFilter);
     });
@@ -26938,21 +27018,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_patternDirectionRefDtoFor] does, for [_openPatternPanelForEdit]'s
   /// own live re-pick session.
   SelectionEntityRef? _patternEdgeEntityFor(AxisRefDto dto) {
-    final edgeRef = dto.edgeRef;
-    if (edgeRef != null) {
-      return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edgeRef.bodyId, id: edgeRef.index);
-    }
-    final sketchLineRef = dto.sketchLineRef;
-    if (sketchLineRef != null) {
-      final sketchFeatureId = _sketchFeatureIdForSketchId(sketchLineRef.sketchId);
-      if (sketchFeatureId == null) return null;
-      return SelectionEntityRef(
-        kind: SelectionEntityKind.sketchLine,
-        sketchFeatureId: sketchFeatureId,
-        sketchEntityId: sketchLineRef.entityId,
-      );
-    }
-    return null;
+    return dto.fixedAxis != null ? null : _axisEntityForAxisRef(dto);
   }
 
   /// A short human-readable summary of [dto]'s current pick, for
@@ -26964,6 +27030,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (fixedAxis != null) return '${fixedAxis.toUpperCase()} axis';
     if (dto.edgeRef != null) return 'Edge selected';
     if (dto.sketchLineRef != null) return 'Sketch Line selected';
+    if (dto.sketch3DRef != null) return '3D Sketch line selected';
     return null;
   }
 
@@ -26973,25 +27040,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// `sketch_line_ref` whose owning Sketch Feature can no longer be
   /// resolved.
   SelectionEntityRef? _patternAxisEntityFor(AxisRefDto dto) {
-    final edgeRef = dto.edgeRef;
-    if (edgeRef != null) {
-      return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edgeRef.bodyId, id: edgeRef.index);
-    }
-    final faceRef = dto.faceRef;
-    if (faceRef != null) {
-      return SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: faceRef.bodyId, id: faceRef.index);
-    }
-    final sketchLineRef = dto.sketchLineRef;
-    if (sketchLineRef != null) {
-      final sketchFeatureId = _sketchFeatureIdForSketchId(sketchLineRef.sketchId);
-      if (sketchFeatureId == null) return null;
-      return SelectionEntityRef(
-        kind: SelectionEntityKind.sketchLine,
-        sketchFeatureId: sketchFeatureId,
-        sketchEntityId: sketchLineRef.entityId,
-      );
-    }
-    return null;
+    return dto.fixedAxis != null ? null : _axisEntityForAxisRef(dto);
   }
 
   /// A short human-readable summary of [dto]'s current axis pick, for
@@ -27002,6 +27051,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (dto.edgeRef != null) return 'Edge selected';
     if (dto.faceRef != null) return 'Cylindrical face selected';
     if (dto.sketchLineRef != null) return 'Sketch Line selected';
+    if (dto.sketch3DRef != null) return '3D Sketch line selected';
     return null;
   }
 
@@ -27075,23 +27125,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// null, or (defensive only) a Sketch Line whose owning Sketch id can no
   /// longer be resolved.
   AxisRefDto? _patternAxisRefDtoFor(SelectionEntityRef? entity) {
-    if (entity == null) return null;
-    if (entity.kind == SelectionEntityKind.originAxis) return AxisRefDto.fixed(entity.originAxis);
-    if (entity.kind == SelectionEntityKind.face) {
-      return AxisRefDto(
-        faceRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'face', index: entity.id),
-      );
-    }
-    if (entity.kind == SelectionEntityKind.sketchLine) {
-      final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-      if (sketchId == null) return null;
-      return AxisRefDto(
-        sketchLineRef: SketchEntityRefDto(sketchId: sketchId, entityType: 'line', entityId: entity.sketchEntityId),
-      );
-    }
-    return AxisRefDto(
-      edgeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'edge', index: entity.id),
-    );
+    return entity == null ? null : _axisRefDtoForAxisEntity(entity);
   }
 
   void _onPatternCountAngularChanged(int count) {
@@ -27266,18 +27300,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// null for [entity] itself null, or (defensive only) a Sketch Line whose
   /// owning Sketch id can no longer be resolved.
   AxisRefDto? _patternDirectionRefDtoFor(SelectionEntityRef? entity) {
-    if (entity == null) return null;
-    if (entity.kind == SelectionEntityKind.originAxis) return AxisRefDto.fixed(entity.originAxis);
-    if (entity.kind == SelectionEntityKind.sketchLine) {
-      final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-      if (sketchId == null) return null;
-      return AxisRefDto(
-        sketchLineRef: SketchEntityRefDto(sketchId: sketchId, entityType: 'line', entityId: entity.sketchEntityId),
-      );
-    }
-    return AxisRefDto(
-      edgeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'edge', index: entity.id),
-    );
+    return entity == null ? null : _axisRefDtoForAxisEntity(entity);
   }
 
   /// [PatternPanel.onSetDirection1FixedAxis]/[onSetDirection2FixedAxis]'s
@@ -31759,6 +31782,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // The quick column closes when a tool session takes the Start button away, so it is not sitting open when the
     // session ends (a plain field reset: nothing below reads it before this).
     if (!_startButtonVisible) _quickColumnOpen = false;
+    if (_anyToolOpen) _gathering = null;
     _pingSketchSource();
     _syncHoverInputs();
     _syncMateEdit();

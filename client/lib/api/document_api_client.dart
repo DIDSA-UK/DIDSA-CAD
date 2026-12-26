@@ -381,6 +381,23 @@ class SketchEntityRefDto {
       };
 }
 
+/// A line or a point of a 3D sketch ([entityType] is `line` or `point`), by the id of the sketch's feature.
+class Sketch3DEntityRefDto {
+  final String featureId;
+  final String entityType;
+  final String entityId;
+
+  const Sketch3DEntityRefDto({required this.featureId, required this.entityType, required this.entityId});
+
+  factory Sketch3DEntityRefDto.fromJson(Map<String, dynamic> json) => Sketch3DEntityRefDto(
+        featureId: json['feature_id'] as String,
+        entityType: json['entity_type'] as String,
+        entityId: json['entity_id'] as String,
+      );
+
+  Map<String, dynamic> toJson() => {'feature_id': featureId, 'entity_type': entityType, 'entity_id': entityId};
+}
+
 /// Gap (a): the wire counterpart to the backend's `SketchOrEdgeRefSchema` -
 /// one segment of a Sweep/SweptSurface path, exactly one of a Sketch entity
 /// ([sketchId]/[entityType]/[entityId], the same flat shape
@@ -601,7 +618,10 @@ class PointRefDto {
   /// Origin O3a: `"origin"`, the part origin (`docs/origin-scope.md` section 4.2).
   final String? fixedPoint;
 
-  const PointRefDto({this.vertexRef, this.sketchPointRef, this.fixedPoint});
+  /// A point of a 3D sketch.
+  final Sketch3DEntityRefDto? sketch3DRef;
+
+  const PointRefDto({this.vertexRef, this.sketchPointRef, this.fixedPoint, this.sketch3DRef});
 
   factory PointRefDto.fromJson(Map<String, dynamic> json) => PointRefDto(
         fixedPoint: json['fixed_point'] as String?,
@@ -611,12 +631,15 @@ class PointRefDto {
         sketchPointRef: json['sketch_point_ref'] == null
             ? null
             : SketchEntityRefDto.fromJson(json['sketch_point_ref'] as Map<String, dynamic>),
+        sketch3DRef:
+            json['sketch_3d_ref'] == null ? null : Sketch3DEntityRefDto.fromJson(json['sketch_3d_ref'] as Map<String, dynamic>),
       );
 
   Map<String, dynamic> toJson() => {
         if (vertexRef != null) 'vertex_ref': vertexRef!.toJson(),
         if (sketchPointRef != null) 'sketch_point_ref': sketchPointRef!.toJson(),
         if (fixedPoint != null) 'fixed_point': fixedPoint,
+        if (sketch3DRef != null) 'sketch_3d_ref': sketch3DRef!.toJson(),
       };
 }
 
@@ -772,7 +795,10 @@ class AxisRefDto {
   final SubShapeRefDto? faceRef;
   final SketchEntityRefDto? sketchLineRef;
 
-  const AxisRefDto({this.fixedAxis, this.edgeRef, this.faceRef, this.sketchLineRef});
+  /// A line of a 3D sketch.
+  final Sketch3DEntityRefDto? sketch3DRef;
+
+  const AxisRefDto({this.fixedAxis, this.edgeRef, this.faceRef, this.sketchLineRef, this.sketch3DRef});
 
   /// The Origin axis [axis] (`"x"`, `"y"` or `"z"`).
   const AxisRefDto.fixed(String axis) : this(fixedAxis: axis);
@@ -783,6 +809,8 @@ class AxisRefDto {
         faceRef: json['face_ref'] == null ? null : SubShapeRefDto.fromJson(json['face_ref'] as Map<String, dynamic>),
         sketchLineRef:
             json['sketch_line_ref'] == null ? null : SketchEntityRefDto.fromJson(json['sketch_line_ref'] as Map<String, dynamic>),
+        sketch3DRef:
+            json['sketch_3d_ref'] == null ? null : Sketch3DEntityRefDto.fromJson(json['sketch_3d_ref'] as Map<String, dynamic>),
       );
 
   Map<String, dynamic> toJson() => {
@@ -790,6 +818,7 @@ class AxisRefDto {
         if (edgeRef != null) 'edge_ref': edgeRef!.toJson(),
         if (faceRef != null) 'face_ref': faceRef!.toJson(),
         if (sketchLineRef != null) 'sketch_line_ref': sketchLineRef!.toJson(),
+        if (sketch3DRef != null) 'sketch_3d_ref': sketch3DRef!.toJson(),
       };
 }
 
@@ -1082,7 +1111,7 @@ class FeatureDto {
   /// Only present on a `"loft"` / `"loft_surface"` Feature - the backend `guide_curves`: any number
   /// of guides, each an ordered, possibly cross-Sketch Line/Arc/Ellipse/Spline chain (same shape as
   /// [pathRefs]) that shapes the loft surface. Empty (the default) means no guides.
-  final List<List<SketchEntityRefDto>> guideCurves;
+  final List<List<PathRefDto>> guideCurves;
 
   /// Sketcher-roadmap Phase 4.3 v1: only meaningful on a `"sketch"`
   /// Feature - true whenever at least one of its Sketch's external Body-
@@ -1616,7 +1645,7 @@ class FeatureDto {
         thinFromClosedProfile: json['thin_from_closed_profile'] as bool?,
         guideCurves: (json['guide_curves'] as List?)
                 ?.map((guide) => (guide as List)
-                    .map((r) => SketchEntityRefDto.fromJson(r as Map<String, dynamic>))
+                    .map((r) => PathRefDto.fromJson(r as Map<String, dynamic>))
                     .toList())
                 .toList() ??
             const [],
@@ -5420,7 +5449,7 @@ class DocumentApiClient {
     List<String> targetBodyIds = const [],
     double? thickness,
     bool thinFromClosedProfile = false,
-    List<List<SketchEntityRefDto>> guideCurves = const [],
+    List<List<PathRefDto>> guideCurves = const [],
   }) =>
       _send(
         () => _httpClient.post(
@@ -5456,7 +5485,7 @@ class DocumentApiClient {
     bool ruled = false,
     List<String> targetBodyIds = const [],
     double? thickness,
-    List<List<SketchEntityRefDto>> guideCurves = const [],
+    List<List<PathRefDto>> guideCurves = const [],
   }) =>
       _send(
         () => _httpClient.post(
@@ -5495,7 +5524,7 @@ class DocumentApiClient {
     List<String>? targetBodyIds,
     double? thickness,
     bool? thinFromClosedProfile,
-    List<List<SketchEntityRefDto>>? guideCurves,
+    List<List<PathRefDto>>? guideCurves,
   }) =>
       _send(
         () => _httpClient.patch(
@@ -5682,7 +5711,7 @@ class DocumentApiClient {
     String partId, {
     required List<LoftSectionDto> sections,
     bool ruled = false,
-    List<List<SketchEntityRefDto>> guideCurves = const [],
+    List<List<PathRefDto>> guideCurves = const [],
   }) =>
       _send(
         () => _httpClient.post(
@@ -5708,7 +5737,7 @@ class DocumentApiClient {
     String featureId, {
     List<LoftSectionDto>? sections,
     bool? ruled,
-    List<List<SketchEntityRefDto>>? guideCurves,
+    List<List<PathRefDto>>? guideCurves,
   }) =>
       _send(
         () => _httpClient.patch(
@@ -6138,7 +6167,7 @@ class DocumentApiClient {
   /// edge boundary (the backend's own `edge_ref` case) has no picker UI yet.
   Future<FeatureDto> createFillSurfaceFeature(
     String partId, {
-    List<SketchEntityRefDto> sketchBoundaryRefs = const [],
+    List<PathRefDto> sketchBoundaryRefs = const [],
     List<String> curveFeatureBoundaryIds = const [],
   }) =>
       _send(
@@ -6160,7 +6189,7 @@ class DocumentApiClient {
   Future<FeatureDto> updateFillSurfaceFeature(
     String partId,
     String featureId, {
-    List<SketchEntityRefDto>? sketchBoundaryRefs,
+    List<PathRefDto>? sketchBoundaryRefs,
     List<String>? curveFeatureBoundaryIds,
   }) =>
       _send(

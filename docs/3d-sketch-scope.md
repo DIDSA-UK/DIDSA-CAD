@@ -157,6 +157,12 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **A size that only says what the coordinates and axes already give is left out.** One that disagrees moves points, and the dry run says so.
 - **A plan cannot use a 3D sketch already in the part.**
 
+**As built (brief E3, step 6: 3D lines and points in other tools):**
+- **A line is taken** as the path of a Sweep or Swept Surface, a guide of a Loft or Loft Surface, the axis of a Revolve, Revolve Surface, circular Pattern or Move Body, the direction of an Extrude, a Pattern or Move Face, and a boundary of a Fill Surface. **A point** as one of the three points of a Plane, and as the origin of a 2D sketch. Each was tried on a real server.
+- **Not taken, because the server does not:** a line as the X axis of a 2D sketch, a plane across a line at its point, the profile and the alignment points of a loft, the tool of a Split. The app says so by the tool's name. Mirror, Measure, mates and component patterns take no line of a 2D sketch either.
+- **A Revolve's axis has to lie in the plane of its sketch,** as before; the app now says so in words.
+- **Plane and Fill Surface work on what is selected,** so after one of them is chosen from the menu a tap selects a 3D point (or line) and does not open the sketch. A tap on nothing ends that. With a mouse, Ctrl and a click select one at any time.
+
 ## 6. What could go wrong
 
 | Risk | Answer |

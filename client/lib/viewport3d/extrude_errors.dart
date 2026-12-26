@@ -1,6 +1,6 @@
 import '../api/sketch_api_client.dart';
 
-/// What the user is told when an Extrude or a Sweep is refused, for the refusals that carry a type and no sentence
+/// What the user is told when an Extrude, a Sweep or a Revolve is refused, for the refusals that carry a type and no sentence
 /// (`docs/extrude-worker-briefs.md`, "Errors"). Null for any other error: its own message stands.
 String? extrudeRefusalMessage(ApiException error) {
   final detail = error.detail;
@@ -33,6 +33,8 @@ String? extrudeRefusalMessage(ApiException error) {
       };
     case 'invalid_direction_ref' when reason == 'depends_on_this_feature':
       return 'That direction is made from this Extrude. Choose another one.';
+    case 'invalid_axis_ref' when reason == 'axis_not_in_sketch_plane':
+      return 'The axis must lie in the plane of the sketch. Pick another one.';
     case 'non_linear_edge':
       return 'That edge is curved. Pick a straight edge or a line.';
     case 'reference_not_upstream':

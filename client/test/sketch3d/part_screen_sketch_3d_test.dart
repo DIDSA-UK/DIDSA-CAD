@@ -219,7 +219,7 @@ void main() {
     await p.settle();
     await p.tapInView('s1', 'a');
     expect(find.byType(Sketch3DScreen), findsNothing);
-    expect(find.text('A 3D sketch can not be picked here yet'), findsOneWidget);
+    expect(find.text('Section does not take a line of a 3D sketch here'), findsOneWidget);
   });
 
   testWidgets('its row in the tree opens it too', (tester) async {
@@ -240,7 +240,7 @@ void main() {
     expect(find.byType(SweepPanel), findsOneWidget);
     await p.tapInView('s1', 'b');
     expect(find.byType(Sketch3DScreen), findsNothing);
-    expect(find.text('A 3D sketch can not be picked here yet'), findsOneWidget);
+    expect(find.text('Sweep does not take a line of a 3D sketch here'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
