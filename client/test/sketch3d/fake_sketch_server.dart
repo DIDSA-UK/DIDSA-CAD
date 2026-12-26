@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:didsa_cad_client/sketch3d/bends.dart';
 import 'package:didsa_cad_client/sketch3d/geometry.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_steps.dart';
@@ -22,7 +23,7 @@ class Refused implements Exception {
 }
 
 /// A small stand-in for `/edit`. It checks that everything the drawing rules send is already true where the points are, that each inferred
-/// relation or size fixes something new, and does Pull and Mirror. With [solves] it moves the points for what the user puts on by hand, by a few
+/// relation or size fixes something new, and does Pull, Mirror, Box frame, Split and bends. With [solves] it moves the points for what the user puts on by hand, by a few
 /// steps of least change. Its rules are written from "Agreed between sessions".
 class FakeSketchServer {
   FakeSketchServer([Sketch3DState? state, this.parts = const {}, this.solves = false]) : state = state ?? Sketch3DState();
@@ -112,6 +113,18 @@ class FakeSketchServer {
         now = _pull(now, s, made[i] = []);
       case 'mirror':
         now = _mirror(now, s, made[i] = []);
+      case 'box':
+        now = _box(now, s, made[i] = []);
+      case 'split':
+        now = _split(now, s, made[i] = []);
+      case 'set_bend':
+        final id = s['point_id'] as String, radius = s['radius'] as num?;
+        _check(now, 'none', [id], const []);
+        if (radius != null) {
+          if (now.lines.where((l) => l.a == id || l.b == id).length != 2) throw Refused('invalid_step', '$s', {'index': i, 'reason': 'bend_corner'});
+          if (radius > largestBend(now, id)! * (1 + 1e-9)) throw Refused('invalid_step', '$s', {'index': i, 'reason': 'bend_too_short'});
+        }
+        now = withDrawn(now, [s])!;
       default:
         throw Refused('invalid_step', '$s');
     }
@@ -389,6 +402,71 @@ class FakeSketchServer {
             if (e.value > 1) (at(e.key) + by * (n - 1).toDouble(), at(e.key) + by * n.toDouble()),
       ]
     ], made);
+  }
+
+  /// With the relations and the three sizes of the real one, but one relation for each axis.
+  Sketch3DState _box(Sketch3DState now, Sketch3DStep s, List<String> made) {
+    final at = s['at'] as String, reach = [for (final key in ['width', 'height', 'depth']) (s[key] as num).toDouble()];
+    if (reach.any((v) => v == 0)) throw Refused('invalid_step', '$s');
+    final from = now.placeOf(at)!, corners = <int, String>{0: at};
+    Vector3 place(int c) => from + Vector3(c & 1 == 0 ? 0 : reach[0], c & 2 == 0 ? 0 : reach[1], c & 4 == 0 ? 0 : reach[2]);
+    String id() {
+      made.add('server${_made++}');
+      return made.last;
+    }
+
+    for (var c = 1; c < 8; c++) {
+      if (now.pointAt(place(c), samePlace) case final there?) {
+        corners[c] = there;
+        continue;
+      }
+      corners[c] = id();
+      now = withDrawn(now, [addPoint(corners[c]!, place(c))])!;
+    }
+    for (var c = 0; c < 8; c++) {
+      for (var k = 0; k < 3; k++) {
+        if (c & (1 << k) != 0 || !(s['feet'] as bool) && k != 1 && c & 2 == 0) continue;
+        if (now.lines.any((l) => [c, c | 1 << k].every((e) => placeOnPiece(place(e), now.placeOf(l.a)!, now.placeOf(l.b)!) != null))) continue;
+        now = withDrawn(now, [addLine(id(), corners[c]!, corners[c | 1 << k]!)])!;
+      }
+    }
+    for (var c = 1; c < 8; c++) {
+      for (var k = 0; k < 3; k++) {
+        final source = c & (1 << k) == 0 ? at : corners[1 << k]!;
+        if (source != corners[c]) now = withDrawn(now, [addRelation(Sketch3DRelation(id: id(), kind: 'same', points: [source, corners[c]!], axes: 'xyz'[k]))])!;
+      }
+    }
+    for (var k = 0; k < 3; k++) {
+      now = withDrawn(now, [addSize(Sketch3DSize(id: id(), kind: 'along', points: [at, corners[1 << k]!], axis: 'xyz'[k], value: reach[k].abs()))])!;
+    }
+    return now;
+  }
+
+  Sketch3DState _split(Sketch3DState now, Sketch3DStep s, List<String> made) {
+    final l = now.lineById(s['line_id'] as String)!, a = now.placeOf(l.a)!, b = now.placeOf(l.b)!;
+    final parts = s['parts'] as int? ?? (a.distanceTo(b) / (s['spacing'] as num) - 1e-6).ceil();
+    String id() {
+      made.add('server${_made++}');
+      return made.last;
+    }
+
+    final row = [l.a];
+    for (var n = 1; n < parts; n++) {
+      final at = a + (b - a) * (n / parts);
+      row.add(now.pointAt(at, samePlace) ?? id());
+      if (now.placeOf(row.last) == null) now = withDrawn(now, [addPoint(row.last, at)])!;
+    }
+    row.add(l.b);
+    for (var n = 1; n < parts; n++) {
+      now = withDrawn(now, [
+        if (parts == 2) addRelation(Sketch3DRelation(id: id(), kind: 'middle', points: [row[n]], lines: [l.id])),
+        if (parts > 2) ...[
+          addRelation(Sketch3DRelation(id: id(), kind: 'on_line', points: [row[n]], lines: [l.id])),
+          addRelation(Sketch3DRelation(id: id(), kind: 'middle', points: [row[n], row[n - 1], row[n + 1]])),
+        ],
+      ])!;
+    }
+    return now;
   }
 
   Sketch3DState _mirror(Sketch3DState now, Sketch3DStep s, List<String> made) {

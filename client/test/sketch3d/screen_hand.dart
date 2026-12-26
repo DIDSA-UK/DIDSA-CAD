@@ -25,6 +25,9 @@ class ScreenHand {
 
   final WidgetTester tester;
 
+  /// What a user has done with a finger: every swipe, tap, digit and button is one.
+  int actions = 0;
+
   /// Time for what does not follow the test's clock: a real server, and the viewport finding out that there is no GPU.
   Future<void> really() async {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
@@ -105,6 +108,7 @@ class ScreenHand {
 
   /// A finger from the middle of the view that moves until the cursor is at [p], as a user watching it does.
   Future<void> swipeTo(Vector3 p, {int bites = 4}) async {
+    actions++;
     final finger = await tester.startGesture(tester.getCenter(find.byType(PartViewport)));
     for (var i = bites; i > 0; i--) {
       // The cursor goes slower than the finger.
@@ -117,6 +121,7 @@ class ScreenHand {
 
   /// A swipe by [pixels] of the cursor the way [direction] looks.
   Future<void> towards(Vector3 direction, [double pixels = 60]) async {
+    actions++;
     final from = drawing.cursorPlace, way = at(from + direction.normalized() * 100) - at(from);
     final finger = await tester.startGesture(tester.getCenter(find.byType(PartViewport)));
     for (var i = 0; i < 4; i++) {
@@ -129,12 +134,14 @@ class ScreenHand {
 
   /// A tap anywhere in the view.
   Future<void> tap() async {
+    actions++;
     await tester.tapAt(tester.getCenter(find.byType(PartViewport)) + const Offset(20, 60));
     await settle();
   }
 
   /// A finger that taps right on [p].
   Future<void> tapOn(Vector3 p) async {
+    actions++;
     await tester.tapAt(at(p));
     await settle();
   }
@@ -214,6 +221,7 @@ class ScreenHand {
   }
 
   Future<void> press(String key) async {
+    actions++;
     if (key == 'cancel') {
       // It is in the menu at the end of the bar.
       await tester.tap(find.byKey(const ValueKey('sketch3d-menu')));
@@ -236,11 +244,17 @@ class ScreenHand {
     'fit': 'Zoom to fit',
     'part': 'Part',
     'tree': 'Tree',
+    'tool-pull': 'Pull',
+    'tool-mirror': 'Mirror',
+    'tool-box': 'Box frame',
+    'tool-split': 'Split',
+    'tool-bend': 'Bend',
   };
 
   /// On the pad.
   Future<void> type(String digits) async {
     for (final k in digits.split('')) {
+      actions++;
       await tester.tap(find.byKey(ValueKey('sketch3d-key-$k')));
       await tester.pump();
     }

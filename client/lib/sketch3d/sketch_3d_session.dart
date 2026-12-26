@@ -15,6 +15,7 @@ import 'part_offers.dart';
 import 'part_shapes.dart';
 import 'pointer.dart';
 import 'point_drag.dart';
+import 'preview.dart';
 import 'proposal.dart';
 import 'sketch_3d_state.dart';
 import 'sketch_3d_steps.dart';
@@ -55,7 +56,6 @@ class Sketch3DSession extends ChangeNotifier {
         _opened = opened.state,
         _answer = opened,
         drawing = Drawing(state: opened.state, newId: newId, startsAtOrigin: !onPart) {
-    drawing.offersCopies = false;
     if (!snap) drawing.toggleSnap();
     if (!infer) drawing.toggleInfer();
     drawing.note = '';
@@ -104,24 +104,27 @@ class Sketch3DSession extends ChangeNotifier {
   /// The user has moved the view by hand, so it stays where it is as long as what is being drawn is in sight.
   bool viewByHand = false;
 
-  ({Aimed? proposal, String says, String keeps})? _looked;
+  ({Aimed? proposal, String says, String keeps, Preview preview})? _looked;
 
   /// What the next tap does, and the words for it. Worked out once for every change.
-  ({Aimed? proposal, String says, String keeps}) get look => _looked ??= _look();
+  ({Aimed? proposal, String says, String keeps, Preview preview}) get look => _looked ??= _look();
 
-  ({Aimed? proposal, String says, String keeps}) _look() {
+  ({Aimed? proposal, String says, String keeps, Preview preview}) _look() {
     final p = _pointer;
-    if (p == null) return (proposal: null, says: '', keeps: '');
-    if (mode == Sketch3DMode.select) return (proposal: null, says: _saysSelected(), keeps: _keepsSelected());
-    if (mode == Sketch3DMode.turn) return (proposal: null, says: 'Swipe to turn the view', keeps: '');
+    const none = Preview.nothing;
+    if (p == null) return (proposal: null, says: '', keeps: '', preview: none);
+    if (mode == Sketch3DMode.select) return (proposal: null, says: _saysSelected(), keeps: _keepsSelected(), preview: none);
+    if (mode == Sketch3DMode.turn) return (proposal: null, says: 'Swipe to turn the view', keeps: '', preview: none);
     if (pickingPlane) {
-      return (proposal: null, says: drawing.note.isNotEmpty ? drawing.note : '${drawing.pointing.click} a flat face or a plane to draw on', keeps: '');
+      final says = drawing.note.isNotEmpty ? drawing.note : '${drawing.pointing.click} a flat face or a plane to draw on';
+      return (proposal: null, says: says, keeps: '', preview: none);
     }
     final next = _proposalOnPart(p), note = drawing.note;
     return (
       proposal: next,
       says: note.isNotEmpty ? note : drawing.sayOf(next, p.aim),
-      keeps: note.isEmpty && drawing.isDrawing && next is Proposal ? next.keepsWords : '',
+      keeps: note.isEmpty && drawing.isDrawing && next is Proposal ? next.keepsWords : drawing.makes(next),
+      preview: drawing.previewOf(next),
     );
   }
 
@@ -220,9 +223,11 @@ class Sketch3DSession extends ChangeNotifier {
 
   Sketch3DMode get mode => _mode;
   set mode(Sketch3DMode to) {
+    // Turning the view leaves a tool as it is.
+    if (to == Sketch3DMode.select) _closeTool();
     // Drawing leaves its run selected, for Pull and Mirror. A tap in Select would take a line off that.
     if (to == Sketch3DMode.select && _runSelected) drawing.selection = {};
-    _runSelected = to == Sketch3DMode.draw || _runSelected && to == Sketch3DMode.turn;
+    if (tool == DrawTool.draw) _runSelected = to == Sketch3DMode.draw || _runSelected && to == Sketch3DMode.turn;
     _mode = to;
     _toPart = null;
     _pickingPlane = false;
@@ -232,6 +237,61 @@ class Sketch3DSession extends ChangeNotifier {
     _changed();
     if (to == Sketch3DMode.select) _fit();
   }
+
+  // The tools for one step: Pull, Mirror, Box frame, Split, Bend. The pointer and the pad are theirs until it is done.
+
+  /// The mode to go back to after the tool.
+  Sketch3DMode? _toolFrom;
+
+  DrawTool get tool => drawing.tool;
+
+  bool canStart(DrawTool tool) {
+    if (_pointer == null || mode == Sketch3DMode.turn && drawing.tool == DrawTool.draw) return false;
+    return drawing.canStart(tool) && (tool != DrawTool.box || (_toolFrom ?? mode) == Sketch3DMode.draw);
+  }
+
+  void startTool(DrawTool tool) {
+    // From Turn, back to what was going on.
+    if (tool == drawing.tool) {
+      _mode = Sketch3DMode.draw;
+      return _changed();
+    }
+    if (!canStart(tool)) return;
+    final from = _toolFrom ?? _mode;
+    _letGo();
+    _sizing = null;
+    _toPart = null;
+    _pickingPlane = false;
+    _forgetRefusal();
+    _toolFrom = from;
+    _mode = Sketch3DMode.draw;
+    _doAndSit(() {
+      if (tool == DrawTool.pull) return _pointer!.startPull();
+      if (tool == DrawTool.mirror) return drawing.startMirror();
+      drawing.startNumbers(tool);
+      return null;
+    });
+  }
+
+  /// Draw, from anywhere: a tool is left.
+  void draw() {
+    _closeTool();
+    mode = Sketch3DMode.draw;
+  }
+
+  void _closeTool() {
+    if (tool == DrawTool.draw) return;
+    drawing.cancelTool();
+    _backFromTool();
+  }
+
+  void _backFromTool() {
+    if (_mode != Sketch3DMode.turn) _mode = _toolFrom ?? _mode;
+    _toolFrom = null;
+  }
+
+  /// Takes the bend off that is open.
+  void unbend() => _do(drawing.unbend);
 
   /// How much of the view's height the bar of what is selected takes. In Select the sketch is kept clear of it, so that the view does not have to
   /// move when the bar comes.
@@ -281,6 +341,7 @@ class Sketch3DSession extends ChangeNotifier {
   Set<String> get lost => {for (final w in answer.warnings) if (w.type == 'lost_reference' && w.id != null) w.id!};
 
   void _changed() {
+    if (_toolFrom != null && tool == DrawTool.draw) _backFromTool();
     if (drawing.selection.isEmpty) _toPart = null;
     _looked = null;
     _notes = null;
@@ -567,6 +628,8 @@ class Sketch3DSession extends ChangeNotifier {
   }
 
   void clearSelection() {
+    // A tool works on what is selected.
+    _closeTool();
     drawing.selection = {};
     _sizing = null;
     _forgetRefusal();
@@ -1116,6 +1179,7 @@ class Sketch3DSession extends ChangeNotifier {
   Future<bool> save() async {
     final failures = _failures;
     _pickingPlane = false;
+    _closeTool();
     finishRun();
     await settled;
     if (_outOfStep) {

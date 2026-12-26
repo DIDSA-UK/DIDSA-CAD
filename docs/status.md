@@ -4957,3 +4957,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **"Pick" in the row of planes** takes a flat face or a plane feature to draw on. In Select, a corner, edge or face tapped after a point or line offers what fits (`part_offers.dart`); the same puts a red (lost) one on something else.
 - **Found:** after a corner where three rounded edges meet, a cone's tip or a ball, the app's edge numbers are not the server's (`/mesh` does not send `edge_ref_indices`). The sketch leaves such edges out; other tools do not. This and what departs from the brief: `docs/3d-sketch-scope.md`, section 5, "As built (brief E3)".
 - Tests: `part_shapes_test.dart`, `on_part_test.dart`, and live ones on a real server (`on_part_live_test.dart`, `part_shapes_live_test.dart`, not in CI). Open: 3D lines in other tools (step 6), a phone, a real mouse.
+
+## 2026-12-25 — 3D sketch: Pull, Mirror, Box frame, Split and Bend (3D sketch session E2)
+
+- **Five tools** (`DrawTool` in `drawing.dart`, their controls in `sketch_3d_tools.dart`), by touch, mouse and keys (E, M, B, K, N) and in the ribbon. `preview.dart` works out what a step will make, `bends.dart` how a corner is rounded, there and in the part view (`SketchGeometry3D.lineCurves`).
+- **Warnings that have a place** are ringed in red there (`shortWords`).
+- What departs from the brief is in `docs/3d-sketch-scope.md`, section 5, "As built (brief E2)". Taps, counted by `copies_test.dart`: portal frame 30, table 28 (the investigation had 31 and 30).
+- Tests: `copies_test.dart` and the live test (not in CI). Open: a phone, a real mouse.

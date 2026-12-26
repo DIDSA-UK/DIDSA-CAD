@@ -128,6 +128,7 @@ class DrawingPointer {
         for (final p in drawing.state.places)
           if (p.key != originId || drawing.startsAtOrigin || drawing.state.usesPoint(originId)) p.value,
         if (drawing.base case final b?) b,
+        for (final made in drawing.making) ...made.places,
       ];
 
   /// Nothing is drawn, or walked to, away from the origin.
@@ -138,12 +139,14 @@ class DrawingPointer {
   ViewFit? fit({bool always = false, double covered = 0}) {
     final points = _points;
     if (drawing.hasDigits) {
-      final next = proposal;
-      if (next is! Proposal) return null;
-      final end = _view.toScreen(next.end);
+      final next = proposal, ends = [if (next is Proposal) next.end, ...drawing.previewOf(next).places];
       const side = 20, top = 40;
-      final seen = end != null && end.x > side && end.x < _view.width - side && end.y > top && end.y < _view.height - top;
-      return seen ? null : fitView(_view, [...points, next.end], always: true, closer: drawing.startsAtOrigin);
+      bool seen(Vector3 p) {
+        final end = _view.toScreen(p);
+        return end != null && end.x > side && end.x < _view.width - side && end.y > top && end.y < _view.height - top;
+      }
+
+      return ends.every(seen) ? null : fitView(_view, [...points, ...ends], always: true, closer: drawing.startsAtOrigin);
     }
     if (isBlank) return blankFit(_view.width, _view.height);
     return fitView(_view, points, always: always, closer: always || drawing.startsAtOrigin, covered: covered);

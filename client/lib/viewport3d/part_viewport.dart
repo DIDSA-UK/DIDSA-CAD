@@ -7770,7 +7770,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             final target = isActiveSketchEntity(entity) ? edgeSegmentsActiveSketch : edgeSegments;
             for (var i = 0; i < geometry.lineIds.length; i++) {
               if (geometry.lineIds[i] == entity.sketchEntityId) {
-                target.add(geometry.lineSegments[i]);
+                target.addAll(geometry.drawnLine(i));
               }
             }
           }
@@ -7888,7 +7888,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // Placed like a shown sketch ([_syncSketchNodes]): its geometry is the focused part's own, the ghost lines are the world's.
       ghostEdgeSegments.addAll(placeSegments(
         [
-          ...hiddenSketch.lineSegments,
+          for (var i = 0; i < hiddenSketch.lineIds.length; i++) ...hiddenSketch.drawnLine(i),
           for (final outline in [
             ...hiddenSketch.circlePolygons,
             ...hiddenSketch.arcPolylines,
@@ -8215,7 +8215,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         final entityIds = group ?? {entity.sketchEntityId};
         final segments = [
           for (var i = 0; i < geometry.lineIds.length; i++)
-            if (entityIds.contains(geometry.lineIds[i])) geometry.lineSegments[i],
+            if (entityIds.contains(geometry.lineIds[i])) ...geometry.drawnLine(i),
         ];
         if (segments.isEmpty) return null;
         return buildMeshEdgesNode(

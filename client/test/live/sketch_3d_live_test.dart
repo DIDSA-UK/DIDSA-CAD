@@ -337,6 +337,196 @@ void main() {
     }, skip: _server == null);
   }
 
+  for (final (screen, size) in [('phone', phoneSize), ('desktop', deskSize)]) {
+    /// [body] on a new empty sketch. [there]: what the server has.
+    void copied(String name, Future<void> Function(ScreenHand h, Future<Sketch3DState> Function() there) body) {
+      testWidgets('$name, on a $screen', (tester) async {
+        final h = ScreenHand(tester);
+        final opened = (await tester.runAsync(() async {
+          await post('/document/new', {});
+          part = (await post('/document/parts', {'name': 'p'}))['id'] as String;
+          return api.create(part);
+        }))!;
+        await h.open(api, part, opened, size: size);
+        await body(h, () async => (await tester.runAsync(() => api.get(part, opened.id)))!.state);
+        expect(h.session.notice, isEmpty);
+        await h.press('close');
+        await h.isLeft();
+        api.close();
+      }, skip: _server == null);
+    }
+
+    Future<void> run(ScreenHand h, List<(Vector3, String)> sides) async {
+      for (final (way, digits) in sides) {
+        await h.towards(way);
+        await h.type(digits);
+        await h.press('line');
+      }
+      await h.press('done');
+      await h.answered();
+    }
+
+    copied('a portal pulled three times, a bay split, a corner bent, and all undone', (h, there) async {
+      Sketch3DState now() => h.drawing.state;
+      await run(h, [(y, '2500'), (x, '3000'), (-y, '2500')]);
+      final start = await there();
+      final states = [start];
+      Future<void> did() async {
+        await h.answered();
+        expect(h.session.notice, isEmpty);
+        expect(jsonEncode(await there()), jsonEncode(now()));
+        states.add(now());
+      }
+
+      await h.press('tool-pull');
+      await h.towards(-z);
+      await h.type('2000');
+      await h.press('box-1');
+      await h.type('3');
+      final shown = {for (final (a, b) in h.session.look.preview.lines) piece(a, b)};
+      await h.press('tool-do');
+      await did();
+      expect(now().lines, hasLength(12 + 6));
+      expect(_lines(now()).difference(_lines(start)), shown, reason: 'what was shown is what was made');
+      expect(h.session.answer.solved, isTrue);
+
+      // The first bay of the eaves on the left.
+      await h.press('mode-select');
+      final corner = now().pointAt(Vector3(0, 2500, 0), 0.01)!, next = now().pointAt(Vector3(0, 2500, -2000), 0.01)!;
+      h.session.choose(now().lineBetween(corner, next)!.id);
+      await h.settle();
+      await h.press('tool-split');
+      await h.type('4');
+      await h.press('tool-do');
+      await did();
+      expect(h.drawing.selection, hasLength(3));
+      expect([for (final id in h.drawing.selection) now().placeOf(id)!.z.round()]..sort(), [-1500, -1000, -500]);
+
+      // A bracket from the middle of that bay, with a round corner.
+      await h.press('mode-draw');
+      await h.swipeTo(Vector3(0, 2500, -1000));
+      await h.tap();
+      await h.towards(-x);
+      await h.type('400');
+      await h.press('line');
+      await did();
+      await h.towards(-y);
+      await h.type('300');
+      await h.press('line');
+      await did();
+      await h.press('done');
+      await h.answered();
+      await h.press('mode-select');
+      h.session.choose(now().pointAt(Vector3(-400, 2500, -1000), 0.01)!);
+      await h.settle();
+      await h.press('tool-bend');
+      await h.type('100');
+      await h.press('tool-do');
+      await did();
+      expect(now().bends.single.radius, 100);
+      expect(h.session.answer.warnings, isEmpty);
+
+      while (h.session.canUndo) {
+        await h.press('undo');
+        await h.answered();
+        expect(h.session.notice, isEmpty);
+        if (jsonEncode(now()) == jsonEncode(start)) break;
+      }
+      expect(jsonEncode(now()), jsonEncode(start));
+      expect(jsonEncode(await there()), jsonEncode(start));
+      // And forward again.
+      while (h.session.canRedo) {
+        await h.press('redo');
+        await h.answered();
+      }
+      expect(jsonEncode(await there()), jsonEncode(states.last));
+    });
+
+    copied('a box frame, and then its width is changed', (h, there) async {
+      await h.press('tool-box');
+      for (final digits in ['1200', '600', '750']) {
+        await h.type(digits);
+        await h.press('tool-do');
+      }
+      await h.answered();
+      expect(h.session.notice, isEmpty);
+      final made = await there();
+      expect(made.lines, hasLength(12));
+      expect(h.session.answer.freedoms, 0);
+      expect(h.drawing.selection, hasLength(12));
+      await h.press('mode-select');
+      h.session.choose(made.sizes.singleWhere((s) => s.axis == 'x').id);
+      await h.settle();
+      await h.type('1500');
+      await h.press('size-set');
+      await h.answered();
+      final now = await there();
+      expect([for (final p in now.points) p.at.x.round()]..sort(), [0, 0, 0, 1500, 1500, 1500, 1500]);
+      expect({for (final p in now.points) p.at.z.round()}, {0, -600});
+      expect(h.session.notice, isEmpty);
+    });
+
+    copied('a side is mirrored, and follows', (h, there) async {
+      await run(h, [(y, '2000'), (x, '1500')]);
+      final leg = h.drawing.state.lines.first.id;
+      await h.press('tool-mirror');
+      expect(h.says, endsWith('mirror along X about an existing point'));
+      final shown = {for (final (a, b) in h.session.look.preview.lines) piece(a, b)};
+      await h.press('tool-do');
+      await h.answered();
+      expect(h.session.notice, isEmpty);
+      final now = await there();
+      expect(now.lines, hasLength(4));
+      expect(_lines(now), containsAll(shown));
+      expect(_lines(now), contains(piece(Vector3(3000, 0, 0), Vector3(3000, 2000, 0))));
+      // The leg gets longer: so does its copy.
+      await h.press('mode-select');
+      h.session.choose(now.sizes.singleWhere((s) => s.lines.contains(leg)).id);
+      await h.settle();
+      await h.type('2400');
+      await h.press('size-set');
+      await h.answered();
+      expect(_lines(await there()), contains(piece(Vector3(3000, 0, 0), Vector3(3000, 2400, 0))));
+    });
+
+    copied('a line split by the widest bay, and a corner too tight to bend', (h, there) async {
+      await run(h, [(x, '1000'), (y, '300')]);
+      await h.press('mode-select');
+      h.session.choose(h.drawing.state.lines.first.id);
+      await h.settle();
+      await h.press('tool-split');
+      await h.press('box-1');
+      await h.type('300');
+      final shown = h.session.look.preview.points;
+      await h.press('tool-do');
+      await h.answered();
+      expect(h.session.notice, isEmpty);
+      final now = await there();
+      for (final p in shown) {
+        expect(now.pointAt(p, 0.01), isNotNull);
+      }
+      expect(h.drawing.selection, hasLength(3));
+      // Bent, and then a line too short for it: refused in words.
+      await h.press('select-none');
+      h.session.choose(now.pointAt(Vector3(1000, 0, 0), 0.01)!);
+      await h.settle();
+      await h.press('tool-bend');
+      await h.type('300');
+      await h.press('tool-do');
+      await h.answered();
+      expect(h.session.notice, isEmpty);
+      expect((await there()).bends.single.radius, 300);
+      await h.press('select-none');
+      h.session.choose(now.sizes.singleWhere((s) => s.lines.contains(now.lines[1].id)).id);
+      await h.settle();
+      await h.type('200');
+      await h.press('size-set');
+      await h.answered();
+      expect(h.session.notice, 'The lines are too short for that radius');
+      await h.press('select-none');
+    });
+  }
+
   testWidgets('from the Add menu to a Sweep along it', (tester) async {
     late http.Client client;
     late String part;

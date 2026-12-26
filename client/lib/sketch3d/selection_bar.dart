@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../viewport3d/svg_icon.dart';
+import 'bends.dart';
+import 'drawing.dart' show DrawTool;
+import 'geometry.dart' show plainNumber;
 import 'sketch_3d_session.dart';
 import 'things.dart';
 
@@ -24,6 +27,8 @@ class Sketch3DSelectionBar extends StatelessWidget {
     final sizes = {...first.map(state.sizeById).nonNulls, ...about.sizes};
     final relations = {...first.map(state.relationById).nonNulls, ...about.relations};
     final newSizes = session.sizesToAdd, newRelations = session.relationsToAdd, construction = session.isConstruction;
+    final tools = [for (final tool in DrawTool.values) if (tool != DrawTool.draw && session.canStart(tool)) tool];
+    final bend = drawing.selection.length == 1 ? bendRadius(state, drawing.selection.single) : null;
 
     Widget chip(Key key, String words, {required bool on, bool wrong = false, IconData? icon, required VoidCallback onTap}) => Padding(
           padding: const EdgeInsets.only(right: 6),
@@ -56,7 +61,9 @@ class Sketch3DSelectionBar extends StatelessWidget {
           Row(children: [
             Expanded(
               child: row([
-                if (sizes.isEmpty && relations.isEmpty) words('No sizes or relations'),
+                if (sizes.isEmpty && relations.isEmpty && bend == null) words('No sizes or relations'),
+                if (bend != null)
+                  chip(const ValueKey('sketch3d-has-bend'), 'Bend, radius ${plainNumber(bend, 2)} mm', on: false, onTap: () => session.startTool(DrawTool.bend)),
                 for (final z in sizes)
                   chip(ValueKey('sketch3d-has-${z.id}'), sizeWords(z, ratio: ratio),
                       on: open?.size.id == z.id || drawing.selection.contains(z.id),
@@ -81,11 +88,13 @@ class Sketch3DSelectionBar extends StatelessWidget {
                 onPressed: session.canDelete ? session.deleteSelection : null),
             IconButton(key: const ValueKey('sketch3d-select-none'), tooltip: 'Select none', icon: const Icon(Icons.close), onPressed: session.clearSelection),
           ]),
-          if (session.instead != null || newSizes.isNotEmpty || newRelations.isNotEmpty)
+          if (session.instead != null || tools.isNotEmpty || newSizes.isNotEmpty || newRelations.isNotEmpty)
             row([
-              words('Add'),
               if (session.instead case final r?)
                 chip(const ValueKey('sketch3d-instead'), relationWords(state, r), on: true, icon: Icons.link, onTap: () => session.relate(r)),
+              for (final tool in tools)
+                chip(ValueKey('sketch3d-tool-${tool.name}'), tool.words, on: false, onTap: () => session.startTool(tool)),
+              if (newSizes.isNotEmpty || newRelations.isNotEmpty) words('Add'),
               for (final z in newSizes)
                 chip(ValueKey('sketch3d-add-${z.kind}${z.axis}${z.plane}'), sizeName(z),
                     icon: Icons.straighten, on: open != null && open.isNew && open.size.kind == z.kind && open.size.axis == z.axis && open.size.plane == z.plane, onTap: () => session.startSize(z)),

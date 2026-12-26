@@ -64,6 +64,11 @@ enum CadShortcut {
   sketch3DLockY,
   sketch3DLockZ,
   sketch3DUnlock,
+  sketch3DPull,
+  sketch3DMirror,
+  sketch3DBox,
+  sketch3DSplit,
+  sketch3DBend,
 }
 
 /// One row of [kCadShortcuts].
@@ -389,7 +394,7 @@ final Map<CadShortcut, CadShortcutInfo> kCadShortcuts = {
     activators: [_key(LogicalKeyboardKey.enter, shift: true), _key(LogicalKeyboardKey.numpadEnter, shift: true)],
   ),
   CadShortcut.sketch3DPlane: CadShortcutInfo(
-    label: 'Next plane, then the axes; with a number typed, the other box',
+    label: 'Next plane, then the axes; with a number typed or in a tool, the next box',
     keys: 'Tab',
     group: _sketch3D,
     activators: [_key(LogicalKeyboardKey.tab)],
@@ -429,6 +434,36 @@ final Map<CadShortcut, CadShortcutInfo> kCadShortcuts = {
     keys: '↓',
     group: _sketch3D,
     activators: [_key(LogicalKeyboardKey.arrowDown)],
+  ),
+  CadShortcut.sketch3DPull: CadShortcutInfo(
+    label: 'Pull: copy the selected lines along an axis',
+    keys: 'E',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.keyE)],
+  ),
+  CadShortcut.sketch3DMirror: CadShortcutInfo(
+    label: 'Mirror the selected lines',
+    keys: 'M',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.keyM)],
+  ),
+  CadShortcut.sketch3DBox: CadShortcutInfo(
+    label: 'Box frame from the start point',
+    keys: 'B',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.keyB)],
+  ),
+  CadShortcut.sketch3DSplit: CadShortcutInfo(
+    label: 'Split the selected line into bays',
+    keys: 'K',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.keyK)],
+  ),
+  CadShortcut.sketch3DBend: CadShortcutInfo(
+    label: 'Bend the selected corner',
+    keys: 'N',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.keyN)],
   ),
 };
 

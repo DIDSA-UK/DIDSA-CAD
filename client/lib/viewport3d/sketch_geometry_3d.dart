@@ -259,6 +259,10 @@ const int splineSegmentSteps3D = 16;
 class SketchGeometry3D {
   final List<(vm.Vector3, vm.Vector3)> lineSegments;
   final List<String> lineIds;
+
+  /// Lines of a 3D sketch that end in a bend, by id: how they are drawn, from start to end, with half of the arc at that end. [lineSegments]
+  /// still has them from corner to corner.
+  final Map<String, List<vm.Vector3>> lineCurves;
   final List<vm.Vector3> points;
   final List<String> pointIds;
   final List<List<vm.Vector3>> circlePolygons;
@@ -376,6 +380,7 @@ class SketchGeometry3D {
   const SketchGeometry3D({
     required this.lineSegments,
     required this.lineIds,
+    this.lineCurves = const {},
     required this.points,
     required this.pointIds,
     required this.circlePolygons,
@@ -405,6 +410,12 @@ class SketchGeometry3D {
     circlePolygons: [],
     circleIds: [],
   );
+
+  /// Line [i] as it is drawn.
+  List<(vm.Vector3, vm.Vector3)> drawnLine(int i) => switch (lineCurves[lineIds[i]]) {
+        final curve? => [for (var n = 1; n < curve.length; n++) (curve[n - 1], curve[n])],
+        _ => [lineSegments[i]],
+      };
 
   bool get isEmpty =>
       lineSegments.isEmpty &&
@@ -449,6 +460,8 @@ bool sketchGeometry3DEquals(SketchGeometry3D a, SketchGeometry3D b) {
 
   return listEquals(a.lineSegments, b.lineSegments) &&
       listEquals(a.lineIds, b.lineIds) &&
+      a.lineCurves.length == b.lineCurves.length &&
+      a.lineCurves.entries.every((e) => listEquals(e.value, b.lineCurves[e.key])) &&
       listEquals(a.points, b.points) &&
       listEquals(a.pointIds, b.pointIds) &&
       nestedListEquals(a.circlePolygons, b.circlePolygons) &&
@@ -1207,7 +1220,7 @@ List<SketchLineSpec> sketchLineSpecsFor(SketchGeometry3D geometry, {Map<String, 
     for (var i = 0; i < geometry.lineSegments.length; i++)
       ...outlinePrimitivesFor(
         geometry.lineIds[i],
-        [geometry.lineSegments[i].$1, geometry.lineSegments[i].$2],
+        geometry.lineCurves[geometry.lineIds[i]] ?? [geometry.lineSegments[i].$1, geometry.lineSegments[i].$2],
       ),
     for (var i = 0; i < geometry.circlePolygons.length; i++)
       ...outlinePrimitivesFor(geometry.circleIds[i], geometry.circlePolygons[i]),

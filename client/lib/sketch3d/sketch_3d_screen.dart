@@ -32,6 +32,8 @@ import 'sketch_3d_state.dart';
 import 'things.dart';
 import 'view_fit.dart';
 
+part 'sketch_3d_tools.dart';
+
 /// How the 3D sketcher was left. A sketch that was cancelled is on the server as it was when it was opened.
 enum Sketch3DLeft { kept, cancelled }
 
@@ -213,17 +215,18 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
     final draw = session.mode == Sketch3DMode.draw, select = session.mode == Sketch3DMode.select, drawing = session.drawing;
     final sizing = session.sizing != null;
     // The arrows turn the view when there is no axis to choose.
-    final locks = draw && drawing.isDrawing && drawing.plane == null;
+    final locks = draw && (drawing.tool.aims || drawing.isDrawing && drawing.plane == null);
     VoidCallback? lock(int? axis) => locks ? () => session.set((d) => d.setLock(axis)) : null;
     void turn(double yaw, double pitch) => _viewport.currentState?.orbitByDegrees(yaw, pitch);
     return {
-      CadShortcut.cancel: draw ? session.finishRun : (sizing ? session.cancelSize : session.clearSelection),
+      CadShortcut.cancel: draw || session.tool != DrawTool.draw ? session.finishRun : (sizing ? session.cancelSize : session.clearSelection),
       CadShortcut.confirm: draw ? session.tap : (sizing ? session.setSizing : null),
       CadShortcut.undo: session.undo,
       CadShortcut.redo: session.redo,
       CadShortcut.delete: select && !(sizing && session.sizing!.isNew) ? _delete : null,
       CadShortcut.selectAll: select ? session.selectAll : null,
       CadShortcut.zoomToFit: session.fitAll,
+      ..._toolShortcuts(),
       CadShortcut.sketch3DWalk: draw ? session.walk : null,
       CadShortcut.sketch3DPlane: draw && session.pointer != null ? session.nextPlane : null,
       CadShortcut.sketch3DOther: draw ? () => session.set((d) => d.toggleOther()) : null,
@@ -424,7 +427,9 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   Widget _modes() => _live((context) => Row(mainAxisSize: MainAxisSize.min, children: [
         for (final MapEntry(key: mode, value: (name, _)) in _modeNames.entries)
-          _Key(name, key: ValueKey('sketch3d-mode-${mode.name}'), on: session.mode == mode, onTap: () => session.mode = mode),
+          // While a tool is open it has the place of Draw, to come back to from Turn.
+          _Key(mode == Sketch3DMode.draw ? session.tool.words : name,
+              key: ValueKey('sketch3d-mode-${mode.name}'), on: session.mode == mode, onTap: () => session.mode = mode),
       ]));
 
   Widget _ribbon(BuildContext context) {
@@ -437,8 +442,13 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
         RibbonTabData(id: 'sketch3d', label: '3D Sketch', groups: [
           RibbonGroup([
             for (final MapEntry(key: mode, value: (name, svg)) in _modeNames.entries)
-              RibbonCommand(label: name, svg: svg, selected: session.mode == mode, onPressed: () => session.mode = mode),
+              RibbonCommand(
+                  label: name,
+                  svg: svg,
+                  selected: session.mode == mode && !(_inTool && mode == Sketch3DMode.draw),
+                  onPressed: mode == Sketch3DMode.draw ? session.draw : () => session.mode = mode),
           ]),
+          RibbonGroup(_toolCommands()),
           RibbonGroup([
             RibbonCommand(
                 label: 'Snap',
@@ -480,7 +490,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
   Widget _statusBar(BuildContext context) {
     final chosen = session.mode == Sketch3DMode.select ? session.drawing.selection.length : 0, free = session.answer.freedoms;
     return DesktopStatusBar(
-      left: [_modeNames[session.mode]!.$1, if (chosen > 0) '$chosen selected'],
+      left: [session.mode == Sketch3DMode.draw ? session.tool.words : _modeNames[session.mode]!.$1, if (chosen > 0) '$chosen selected'],
       right: [if (session.drawing.state.lines.isNotEmpty) _isHeld ? 'Fully constrained' : 'Under-constrained: $free ${free == 1 ? 'way' : 'ways'} to move'],
     );
   }
@@ -549,8 +559,9 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
   /// Along the axes, or on a plane.
   Widget _ways() => _live((context) {
         final drawing = session.drawing, plane = drawing.plane, draw = session.mode == Sketch3DMode.draw;
-        VoidCallback? on(void Function() action) => draw && session.pointer != null ? action : null;
-        if (plane != null) {
+        VoidCallback? on(void Function() action) => draw && session.pointer != null && (!_inTool || drawing.tool.aims) ? action : null;
+        if (session.tool == DrawTool.box) return _boxWays(draw);
+        if (plane != null && !_inTool) {
           return _KeyRow([
             _Key('Axes', key: const ValueKey('sketch3d-axes'), onTap: on(() => session.set((d) => d.setPlane(null)))),
             for (final p in SketchPlane.main)
@@ -574,7 +585,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
                 on: drawing.lock == k,
                 color: axisColors[k],
                 onTap: on(() => session.set((d) => d.setLock(d.lock == k ? null : k)))),
-          _Key('Plane', key: const ValueKey('sketch3d-plane'), onTap: on(session.togglePlane)),
+          if (!_inTool) _Key('Plane', key: const ValueKey('sketch3d-plane'), onTap: on(session.togglePlane)),
         ]);
       });
 
@@ -656,6 +667,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
           // Beside the round buttons, which come down this far in a small view.
           padding: EdgeInsets.symmetric(horizontal: _desktop ? 0 : 56),
           child: Wrap(spacing: 2, runSpacing: 4, children: [
+            ..._toolKeys(),
             if (drawing.walked.isNotEmpty) _Key('Start here', key: const ValueKey('sketch3d-start-here'), onTap: session.startHere),
             if (other != null) _Key(other, key: const ValueKey('sketch3d-other'), onTap: () => session.set((d) => d.toggleOther())),
           ]),
@@ -684,7 +696,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
                           key: ValueKey('sketch3d-key-$k'),
                           icon: k == '<' ? Icons.backspace_outlined : null,
                           big: true,
-                          onTap: session.mode == Sketch3DMode.draw || session.sizeToType != null ? () => session.key(k) : null),
+                          onTap: session.mode == Sketch3DMode.draw && session.drawing.fields > 0 || session.sizeToType != null ? () => session.key(k) : null),
                     ),
                 ])),
           _live((context) {
@@ -695,6 +707,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
                 Expanded(flex: 3, child: _Key('Set', key: const ValueKey('sketch3d-size-set'), big: true, on: true, onTap: session.setSizing)),
               ]);
             }
+            if (_inTool) return _toolEnd();
             return Row(children: [
               Expanded(flex: 2, child: _Key('Done', key: const ValueKey('sketch3d-done'), big: true, onTap: draw && drawing ? session.finishRun : null)),
               Expanded(flex: 2, child: _Key(walkWord, key: const ValueKey('sketch3d-walk'), big: true, onTap: draw && drawing ? session.walk : null)),
@@ -708,6 +721,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
   /// What was typed, or else what the cursor shows.
   Widget _boxes(BuildContext context) {
     if (session.sizeToType case final z?) return _sizeBox(z);
+    if (_inTool) return _toolBoxes();
     final drawing = session.drawing, next = session.look.proposal, two = drawing.hasTwoFields, acrossUp = drawing.acrossUp;
     String seen(double? v, [int digits = 1]) => v == null ? '' : plainNumber(v.abs(), digits);
     final values = next is! Proposal || drawing.base == null
@@ -875,8 +889,10 @@ class _Box extends StatelessWidget {
                     color: typed.isNotEmpty ? colors.onSurface : colors.onSurfaceVariant),
               ),
             ),
-            const SizedBox(width: 4),
-            Text(unit, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+            if (unit.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              Text(unit, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+            ],
           ])),
         ),
       ),

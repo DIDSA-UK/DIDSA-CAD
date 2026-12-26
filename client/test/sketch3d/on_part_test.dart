@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/sketch/sketch_screen.dart' show SketchReferenceSource;
+import 'package:didsa_cad_client/sketch3d/drawing.dart' show DrawTool;
 import 'package:didsa_cad_client/sketch3d/part_shapes.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/sketch3d/view_fit.dart' show ViewFit;
@@ -118,6 +119,40 @@ void main() {
     await h.answered();
     expect(there().placeOf(there().lines.last.b), near(top));
     expect(there().relations.where((r) => r.kind == 'in_plane').single.part!.plane!.faceRef!.index, 3);
+  });
+
+  both('a box frame from a corner of the part, and Pull while a plane is picked', null, (h, pick, mouse) async {
+    expect(h.session.canStart(DrawTool.box), isFalse, reason: 'there is no start yet');
+    await go(h, corner, mouse);
+    expect(h.session.canStart(DrawTool.box), isTrue);
+    await h.press('tool-box');
+    for (final d in ['120', '60', '75']) {
+      mouse ? await h.typeKeys(d) : await h.type(d);
+      mouse ? await h.strike(LogicalKeyboardKey.enter) : await h.press('tool-do');
+    }
+    await h.answered();
+    expect(there().lines, hasLength(12));
+    expect(there().relations.first.part!.vertex!.index, 7);
+    expect(there().places.map((p) => p.value), contains(near(corner + Vector3(120, 75, -60))));
+    await h.press('plane');
+    await h.press('plane-pick');
+    expect(h.session.pickingPlane, isTrue);
+    h.session.startTool(DrawTool.pull);
+    await h.settle();
+    expect((h.session.pickingPlane, h.session.tool), (false, DrawTool.pull));
+    await h.press('tool-cancel');
+  });
+
+  both('a tool lets go of what of the part is selected', beside, (h, pick, mouse) async {
+    await h.press('mode-select');
+    await pick(Vector3(250, 340, 50));
+    await pick(corner);
+    expect(h.session.toPart, isNotNull);
+    expect(h.drawing.selection, {'l'});
+    await h.press('tool-mirror');
+    expect(h.session.toPart, isNull);
+    await h.press('tool-cancel');
+    expect(h.drawing.selection, {'l'});
   });
 
   both('on a face that was picked to draw on', null, (h, pick, mouse) async {

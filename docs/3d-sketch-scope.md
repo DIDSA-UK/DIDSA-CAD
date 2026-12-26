@@ -130,6 +130,17 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **What was typed or dragged is a guess until the server answers.** Undo of it is sent, but it is not offered for Redo before that: `PUT state` does not solve.
 - **Not done, for E2:** making relations and `to_plane` sizes to the part. The app shows and deletes those that are there, and changes the sizes. No arc shows an angle between lines that do not meet: a thread joins them.
 
+**As built (brief E2), where it says more than the brief or departs from it:**
+- **Each tool is a mode of its own** (`DrawTool`, `sketch_3d_tools.dart`) with its boxes on the pad, a dashed preview, "Will make n lines", and Cancel. Afterwards the app is back in the mode the tool was started from. Turn keeps the tool open.
+- **Pull has two boxes, Apart and Copies.** Joined corners get a third line, so a bend there is taken off, and the app says so.
+- **A mirror goes through the point under the cursor,** and the view does not follow the preview while you aim: the far side can be out of sight until it is made.
+- **Box frame starts from the picked point,** or from the origin in an empty sketch. Its three directions are X, Y and −Z at first; the axis keys turn them round. They show no plus sign: that is kept for Walk (brief E4).
+- **Split leaves the line whole** and puts points on it, as the server does. The app offers 200 bays at most.
+- **Bend shows the largest radius that fits.** The faint sharp corner stays, because it is the point the sizes hold.
+- **What a step made is selected,** unless you selected something else before the answer came.
+- **A step that would pass 1,000 lines,** the most the server takes, or that would make nothing, is not sent: the app says why.
+- **In the part view** `lineSegments` still run from corner to corner, for picking and references; `lineCurves` is what is drawn.
+
 **As built (brief E3, steps 1 to 5: the part in the sketch), where it says more than the brief or departs from it:**
 - **What is near** is what is near the cursor, and what is near where the line would end without the part: the rules are asked twice. So a line along X still meets a face that the cursor is only beside.
 - **Centres of round edges are read from the mesh** and agree with the server to 1e-13 mm. An arc under about 60 degrees has too few points and has no centre.
