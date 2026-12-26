@@ -182,7 +182,7 @@ void main() {
         expect(got.freedoms, 0);
       });
 
-      drawn('a rafter by Walk', size, (h) async {
+      drawn('a rafter with the plus', size, (h) async {
         await h.towards(x);
         await h.type('3000');
         await h.press('walk');

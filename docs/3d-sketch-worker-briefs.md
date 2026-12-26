@@ -15,9 +15,9 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
 | **S** | Backend: no stray points after deleting lines (the owner found them) | Strongest, high | What a delete may take is a judgement, and it touches saved sketches | DIDSA-CAD | D merged | Merged, PR #567. What it adds to "Agreed": the `delete` row, and scope, section 4, "As built" |
 | **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | Merged, PR #568. What it adds: scope, section 5, "As built (brief E1)" |
-| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged | PR #570. What it adds: scope, section 5, "As built (brief E2)" |
+| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged | Merged, PR #570. What it adds: scope, section 5, "As built (brief E2)" |
 | **E3** | Flutter: faces and corners of the part in the sketch; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged; beside E2 | Steps 1 to 5: PR #571; **step 6 (3D lines in other tools) is still to do, in a PR of its own.** What it adds: scope, section 5, "As built (brief E3)" |
-| **E4** | Flutter: drawing ends with a tick, and Walk becomes a plus sign, as the owner agreed | Strongest, high | Small; by E2's session, which knows the pad | DIDSA-CAD | E2's PR is ready | |
+| **E4** | Flutter: drawing ends with a tick, and Walk becomes a plus sign, as the owner agreed | Strongest, high | Small; by E2's session, which knows the pad | DIDSA-CAD | E2's PR is ready | PR #PRNUM. What it adds: scope, section 5, "As built (brief E4)" |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
 | **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E2, E3 and E4 merged | Not yet briefed |
 

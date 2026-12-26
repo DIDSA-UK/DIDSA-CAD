@@ -4,10 +4,12 @@ import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_preferences.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
+import 'package:didsa_cad_client/viewport3d/keyboard_shortcuts.dart';
 import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show ValueKey;
+import 'package:material_ui/material_ui.dart' show InkWell;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -306,7 +308,134 @@ void main() {
     expect(h.session.canRedo, isFalse);
   });
 
-  testWidgets('Walk draws one line to where it led, and Undo takes a walk back', (tester) async {
+  /// Every key and box of the pad, and where its words are.
+  Map<String, Rect> pad(WidgetTester tester) => {
+        for (final e in find.byWidgetPredicate((w) => switch (w.key) {
+              ValueKey(:final String value) => RegExp(r'^sketch3d-(key-|box-|done|line|auto|lock-|plane|axes)').hasMatch(value),
+              _ => false,
+            }).evaluate())
+          (e.widget.key! as ValueKey<String>).value: tester.getRect(find.byWidget(e.widget)),
+        for (final word in ['Length', 'Angle', 'mm', '°', 'Line'])
+          for (final (i, e) in find.text(word).evaluate().indexed) '$word $i': tester.getRect(find.byWidget(e.widget)),
+      };
+
+  for (final desk in [false, true]) {
+    final device = desk ? 'desktop' : 'phone';
+
+    testWidgets('tap, tap, tap, tick, as in the 2D line tool, on a $device', (tester) async {
+      final h = await open(tester, size: desk ? deskSize : phoneSize);
+      expect(find.byTooltip('Complete this profile and start a new one'), findsOneWidget);
+      for (final p in [Vector3(300, 0, 0), Vector3(300, 200, 0), Vector3(500, 200, 0)]) {
+        await h.swipeTo(p);
+        await h.tap();
+      }
+      expect(h.drawing.isDrawing, isTrue);
+      await h.press('done');
+      await h.answered();
+      expect(h.drawing.isDrawing, isFalse);
+      expect(there().lines, hasLength(3));
+      expect(find.textContaining(RegExp('walk|done', caseSensitive: false)), findsNothing);
+    });
+
+    testWidgets('the plus is there only after a number, and nothing moves for it, on a $device', (tester) async {
+      final h = await open(tester, size: desk ? deskSize : phoneSize);
+      expect(h.shows('walk'), isFalse);
+      await h.towards(x);
+      expect(h.shows('walk'), isFalse);
+      final before = pad(tester);
+      await h.type('6000');
+      expect(h.shows('walk'), isTrue);
+      expect(find.byTooltip('Add another distance before drawing'), findsOneWidget);
+      expect(pad(tester), before);
+      final plus = tester.getSize(find.descendant(of: find.byKey(const ValueKey('sketch3d-walk')), matching: find.byType(InkWell)));
+      expect(plus.shortestSide, greaterThanOrEqualTo(44));
+      for (var i = 0; i < 4; i++) {
+        await h.press('key-<');
+      }
+      expect(h.shows('walk'), isFalse);
+      await h.type('6000');
+      await h.press('walk');
+      expect(h.shows('walk'), isFalse);
+      expect(h.shows('start-here'), isTrue);
+      expect(server.calls, isEmpty);
+      await h.towards(y);
+      await h.type('1500');
+      expect(h.shows('walk'), isTrue);
+      await h.press('mode-turn');
+      expect(h.shows('walk'), isFalse);
+      await h.press('mode-draw');
+      await h.press('line');
+      await h.answered();
+      expect(h.shows('walk'), isFalse);
+      expect(linesOf(there()), pieces([([0, 0, 0], [6000, 1500, 0])]));
+      expect({for (final s in there().sizes) s.value}, {6000, 1500});
+      await h.type('70');
+      await h.press('done');
+      expect(h.shows('walk'), isFalse);
+    });
+  }
+
+  testWidgets('the plus on a plane, with two numbers', (tester) async {
+    final h = await open(tester);
+    await h.press('plane');
+    await h.towards(x);
+    expect(h.shows('swap'), isTrue);
+    final before = pad(tester);
+    await h.type('1000');
+    expect((h.shows('swap'), h.shows('walk')), (false, true));
+    expect(pad(tester), before);
+    await h.press('box-1');
+    await h.type('30');
+    expect(h.shows('walk'), isTrue);
+    await h.press('walk');
+    expect((h.shows('swap'), h.shows('walk')), (true, false));
+    expect(h.drawing.walked.single.$2, near(Vector3(866.025, 500, 0), 0.01));
+    await h.towards(y);
+    await h.type('200');
+    await h.press('line');
+    await h.answered();
+    expect(there().lines, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no plus in a tool, which has its own numbers', (tester) async {
+    final h = await open(tester);
+    await h.press('tool-box');
+    await h.type('500');
+    expect(h.shows('walk'), isFalse);
+    await h.press('tool-cancel');
+    await run(h, [(x, '600')]);
+    await h.press('done');
+    await h.press('tool-pull');
+    await h.towards(-z);
+    await h.type('500');
+    expect(h.shows('walk'), isFalse);
+  });
+
+  testWidgets('Shift+Enter moves without drawing, by a number and by eye', (tester) async {
+    final h = await open(tester, size: deskSize);
+    Future<void> shiftEnter() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await h.strike(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    }
+
+    await h.mouseTo(Vector3(200, 0, 0));
+    await h.typeKeys('6000');
+    await shiftEnter();
+    expect(h.drawing.walked, hasLength(1));
+    await h.mouseTo(h.drawing.base! + y * 900);
+    await h.typeKeys('1500');
+    await h.strike(LogicalKeyboardKey.enter);
+    await h.answered();
+    expect(linesOf(there()), pieces([([0, 0, 0], [6000, 1500, 0])]));
+    await h.mouseTo(h.drawing.base! + x * 900);
+    await shiftEnter();
+    expect(h.drawing.walked, hasLength(1));
+    expect(kCadShortcuts[CadShortcut.sketch3DWalk]!.label, 'Move without drawing (Enter draws)');
+  });
+
+  testWidgets('the plus draws one line to where it led, and Undo takes a move back', (tester) async {
     final h = await open(tester);
     await h.towards(x);
     await h.type('3000');

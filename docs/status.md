@@ -4964,3 +4964,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **Warnings that have a place** are ringed in red there (`shortWords`).
 - What departs from the brief is in `docs/3d-sketch-scope.md`, section 5, "As built (brief E2)". Taps, counted by `copies_test.dart`: portal frame 30, table 28 (the investigation had 31 and 30).
 - Tests: `copies_test.dart` and the live test (not in CI). Open: a phone, a real mouse.
+
+## 2026-12-26 — 3D sketch: a tick ends the run, and a plus adds a distance (3D sketch session E4)
+
+- **On the pad, "Done" is the 2D line tool's tick, and "Walk" is gone.** A plus stands beside a typed number while a line is under way; it does what Walk did. Shift+Enter does the same, also by eye. Only `sketch_3d_screen.dart` and the words in the shortcut list changed.
+- Details: `docs/3d-sketch-scope.md`, section 5, "As built (brief E4)". Picture: `docs/3d-sketch-screenshots/phone-plus.png`.
+- Tests: `sketch_3d_screen_test.dart`, the live test. Open: a phone, a real mouse.

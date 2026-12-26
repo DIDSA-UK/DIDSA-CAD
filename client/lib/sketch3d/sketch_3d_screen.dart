@@ -709,10 +709,19 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
             }
             if (_inTool) return _toolEnd();
             return Row(children: [
-              Expanded(flex: 2, child: _Key('Done', key: const ValueKey('sketch3d-done'), big: true, onTap: draw && drawing ? session.finishRun : null)),
-              Expanded(flex: 2, child: _Key(walkWord, key: const ValueKey('sketch3d-walk'), big: true, onTap: draw && drawing ? session.walk : null)),
+              // As the tick of the 2D line tool.
               Expanded(
-                  flex: 3, child: _Key(drawing ? 'Line' : 'Start', key: const ValueKey('sketch3d-line'), big: true, on: draw, onTap: draw ? session.tap : null)),
+                  flex: 2,
+                  child: Tooltip(
+                      message: 'Complete this profile and start a new one',
+                      child: _Key('',
+                          key: const ValueKey('sketch3d-done'),
+                          asset: 'assets/icons/actions/action_finish.svg',
+                          color: Theme.of(context).colorScheme.primary,
+                          big: true,
+                          onTap: draw && drawing ? session.finishRun : null))),
+              Expanded(
+                  flex: 5, child: _Key(drawing ? 'Line' : 'Start', key: const ValueKey('sketch3d-line'), big: true, on: draw, onTap: draw ? session.tap : null)),
             ]);
           }),
         ]),
@@ -737,23 +746,45 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
             seen: value,
             unit: unit,
             on: two && drawing.field == i,
+            // A single box has the plus in it, and keeps the room free before it is there.
+            end: drawing.isDrawing && !two ? _plusWidth : 0,
             onTap: two ? () => session.set((d) => d.setField(i)) : null,
           ),
         );
+    final row = Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      box(0, acrossUp ? 'Across' : 'Length', values.$1, 'mm'),
+      if (two) box(1, acrossUp ? 'Up' : 'Angle', values.$2, acrossUp ? 'mm' : '°'),
+      if (two && drawing.isDrawing)
+        SizedBox(
+          width: _plusWidth,
+          // Between two numbers is no time to change what they are: that is where the plus comes.
+          child: drawing.hasDigits
+              ? null
+              : IconButton(
+                  key: const ValueKey('sketch3d-swap'),
+                  tooltip: acrossUp ? 'Type a length and an angle' : 'Type across and up',
+                  icon: const Icon(Icons.swap_horiz),
+                  onPressed: () => session.set((d) => d.swapFields())),
+        ),
+    ]);
     return SizedBox(
       height: 48,
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        box(0, acrossUp ? 'Across' : 'Length', values.$1, 'mm'),
-        if (two) box(1, acrossUp ? 'Up' : 'Angle', values.$2, acrossUp ? 'mm' : '°'),
-        if (two && drawing.isDrawing)
-          IconButton(
-              key: const ValueKey('sketch3d-swap'),
-              tooltip: acrossUp ? 'Type a length and an angle' : 'Type across and up',
-              icon: const Icon(Icons.swap_horiz),
-              onPressed: () => session.set((d) => d.swapFields())),
+      child: Stack(fit: StackFit.expand, children: [
+        row,
+        if (session.mode == Sketch3DMode.draw && drawing.isDrawing && drawing.hasDigits && !session.pickingPlane)
+          Positioned(top: 0, bottom: 0, right: 0, width: _plusWidth, child: _plus()),
       ]),
     );
   }
+
+  static const double _plusWidth = 52;
+
+  /// Moves on without drawing: 6000, plus, 1500 and Line make one sloping line.
+  Widget _plus() => Tooltip(
+        message: 'Add another distance before drawing',
+        child: _Key('',
+            key: const ValueKey('sketch3d-walk'), asset: 'assets/icons/viewport/viewport_add.svg', big: true, color: Theme.of(context).colorScheme.primary, onTap: session.walk),
+      );
 
   /// The size that is being typed, or that typing would open.
   Widget _sizeBox(Sketch3DSize z) {
@@ -809,10 +840,13 @@ class _Row extends StatelessWidget {
 
 /// A button as large as a finger. [on]: it is the one that is chosen, or a switch that is on.
 class _Key extends StatelessWidget {
-  const _Key(this.words, {super.key, this.icon, this.on = false, this.big = false, this.color, required this.onTap});
+  const _Key(this.words, {super.key, this.icon, this.asset, this.on = false, this.big = false, this.color, required this.onTap});
 
   final String words;
   final IconData? icon;
+
+  /// A picture of the app in place of [words].
+  final String? asset;
   final bool on;
   final bool big;
   final Color? color;
@@ -837,11 +871,13 @@ class _Key extends StatelessWidget {
             alignment: big ? Alignment.center : null,
             child: Center(
               widthFactor: 1,
-              child: icon != null
-                  ? Icon(icon, color: front, size: 20, semanticLabel: 'Delete the last digit')
-                  : FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(words, maxLines: 1, style: TextStyle(color: front, fontWeight: FontWeight.w600, fontSize: big ? 17 : 14))),
+              child: switch ((asset, icon)) {
+                (final asset?, _) => SvgIcon(asset, color: front, size: 26),
+                (_, final icon?) => Icon(icon, color: front, size: 20, semanticLabel: 'Delete the last digit'),
+                _ => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(words, maxLines: 1, style: TextStyle(color: front, fontWeight: FontWeight.w600, fontSize: big ? 17 : 14))),
+              },
             ),
           ),
         ),
@@ -851,13 +887,16 @@ class _Key extends StatelessWidget {
 }
 
 class _Box extends StatelessWidget {
-  const _Box({super.key, required this.name, required this.typed, required this.seen, required this.unit, required this.on, this.onTap});
+  const _Box({super.key, required this.name, required this.typed, required this.seen, required this.unit, required this.on, this.end = 0, this.onTap});
 
   final String name;
   final String typed;
   final String seen;
   final String unit;
   final bool on;
+
+  /// Room kept free at the end.
+  final double end;
   final VoidCallback? onTap;
 
   @override
@@ -868,7 +907,7 @@ class _Box extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: EdgeInsets.only(left: 10, right: 10 + end),
           decoration: BoxDecoration(
             border: Border.all(color: on || typed.isNotEmpty ? colors.primary : colors.outlineVariant, width: on ? 2 : 1),
             borderRadius: BorderRadius.circular(8),

@@ -8,9 +8,6 @@ import 'package:vector_math/vector_math_64.dart';
 import 'geometry.dart';
 import 'sketch_3d_state.dart';
 
-/// The sketcher's word for moving on without drawing. The owner is choosing another.
-const String walkWord = 'Walk';
-
 /// The level direction and the other one of each plane a `slope` can be measured in.
 const Map<String, (int, int)> slopeAxes = {'front': (0, 1), 'right': (2, 1), 'top': (0, 2)};
 
