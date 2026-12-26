@@ -21,8 +21,8 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **Edge numbers** | A fault older than this plan: after a corner where three rounded edges meet, every tool took another edge than the one picked | Strongest, high | Every edge pick in the app stands on it | DIDSA-CAD | E2 and E3 merged; beside E3's step 6 and E4 | Merged, PR #577. What it adds: `edge_ref_indices` and `edge_kinds` in the JSON of `/mesh`; scope, section 5, "As built (brief E3)" |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
 | **G1** | VR: the drawing rules and the session, no scene | Strongest, high | A new way of working, in another language | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | Merged, DIDSA-VR PR #140. What G2 and G3 call: the table in that PR |
-| **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | |
-| **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged | Brief in outline |
+| **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | Merged, DIDSA-VR PR #141. Where it departs from the brief, and what G3 needs: that PR |
+| **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged | |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
@@ -557,9 +557,31 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **Say what you could not verify.** Nobody has tried any of this on a headset: reach, steadiness and text size are guesses, so keep them as named constants in one place.
 
-## Brief G3 (outline)
+## Brief G3. VR: copies, the part, and its lines in other tools
 
-The manager completes this when G2 is merged. Pull, Mirror, Box frame, Split, Bend; the part's corners, edges and faces; 3D lines and points in the table's other tools (`sketch_3d_ref` in point and axis refs, `sketch_3d_feature_id` and `sketch_3d_line_id` in path refs). A `guide_curves` entry can now be a 3D line: a table that reads it as 2D only will trip on it. Edges have `edge_ref_indices` in VR's topology already: check that every pick uses them. A Revolve's axis must lie in its sketch's plane. The server refuses a 3D line as the X axis of a 2D sketch, a plane across one, a loft's profile, and Split's tool. A `delete` answer can have ids in `made`. Fill `drawing.part` once and make a new `Targets.Part` when the bodies change. Corners, edges and faces of a real body have not been tried from VR's session yet.
+**Goal.** On the design table: the copy tools of a 3D sketch; a sketch that starts from and holds to the part; and 3D lines and points used by the table's other tools, so that a frame becomes a body. **Not yours:** the server; the drawing rules, except faults you find in them.
+
+**Repo:** DIDSA-VR, from `d10439d` or later. Read its `CLAUDE.md`. DIDSA-CAD is public: clone it beside, to run its backend and to read `client/` and `docs/`. **Never take code from its `backend/` or `tools/`.**
+
+**Read:** the scope, section 5 "As built" of E2, E3 and E3 step 6; the bodies of DIDSA-VR PRs #140 and #141 ("Good to know", "For G3"); in `scripts/design_table/sketch3d/`: `table_sketch.gd`, `pad.gd`, `choosing.gd`, `at_rest.gd`, `targets.gd`. By `grep -n` only: `table_editor.gd` (`_pick_origin` 765, `_hover_curves` 815, `_hover_vertices` 847, `_toggle_vertex` 863, `_toggle_curve` 3217, `axis_refs` 3748, `curve_refs` below it), `sketch_picks.gd` (`load_sketches`, `candidates`, `entity_ref`, `nearest`), `visibility.gd` 100-120, `design_table.gd` 950-1025, and the tools in `features/` named below.
+
+**Build, in this order, a commit for each:**
+
+1. **A part with only sketches is not lost by accident.** Today it is discarded as soon as it leaves the table. When it has a sketch with something in it, 2D or 3D, the first "To arena", close, or letting go beyond the slab keeps it on the table and says: "This part has only sketches. Do it again to discard it." The second, with nothing done in between, discards it. A new part with nothing drawn goes as before. Where the table can not refuse (another model is opened, the session ends), it is as before. Making the arena hold a part without a body is not yours.
+2. **The part in the sketch.** Fill `session.drawing.part` and the one in `table_sketch._thing_at` with the part's corners, straight edges, centres and flat faces, from VR's own topology (`mesh_identity.gd`, `topology_pick.gd`: an edge's number there is already the server's). Hidden bodies are not caught. New when the bodies change, not each frame. A face can be picked as the drawing plane. A line that starts or ends on a corner, or on a face, keeps to it, and moves when the part changes. **Try it on a real server,** on a box with one corner rounded too: no session has done that from VR.
+3. **The copies.** Pull, Mirror, Box frame, Split and Bend in the pad and in the options, on when `can_start` says so, with their previews. The same order of steps and words as the app (E2's "As built"). B goes back one step in the tool, then leaves it.
+4. **3D lines and points in other tools.** What the app takes, no more: a line as the path of Sweep, a guide of Loft, the axis of Revolve, of a circular Pattern and of Move Body, the direction of Extrude, Pattern and Move Face; a point as one of Create Plane's three, and as the origin of a 2D sketch where the table lets you pick one. Only for tools the table has. Refs: `{sketch_3d_feature_id, sketch_3d_line_id}` in `path_refs` and `guide_curves`; `sketch_3d_ref {feature_id, entity_type, entity_id}` in axis, direction and point refs. A chain of joined lines and bends can be picked for a Sweep the way a 2D path is.
+   **Editing** a feature that has such a ref, also one made in the app, shows it picked and keeps it when it is applied. Readers that know only 2D refs (`visibility.gd`, `build_tree.gd`, the tools' `load` and summary) must not trip on one. A sketch used by a feature hides like a 2D one.
+   **Not taken, because the server refuses:** a line as the X axis of a 2D sketch, a plane across a line, a loft's profile, Split's tool. A Revolve's axis must lie in its sketch's plane. The table says so in words before it sends.
+5. **Deleting or changing** a sketch that a feature uses says what the app says.
+
+**Tests:** headless ones for each step with the fake server; an `e2e_` test through the table on a real backend: a frame on a part's corners, one Pull, one Mirror, a Sweep of a round profile along two joined lines that gives a body, the Sweep edited, undone to the start. Render pictures of a Pull's preview, of a sketch on a part's corners, and of the finished sweep: look at them yourself and put them in the PR. Run the whole headless suite and the render tests once at the end, in parts beside each other.
+
+**Done when:** all of that passes, CI passes, both reviews are done, and the PR has the pictures, a short list for the owner of what to try on the headset, and what is still not possible in VR that the app can do.
+
+**Too much for one session?** Open a PR after step 3 and tell the manager; go on with 4 and 5 in a second one.
+
+**Say what you could not verify.**
 
 ## Not yet briefed
 
@@ -567,12 +589,13 @@ The manager completes this when G2 is merged. Pull, Mirror, Box frame, Split, Be
 
 ## Hand-over
 
-**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers and G1 are merged. Before each merge the manager ran the live tests on a real server, or for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G2; DIDSA-CAD PR #578 (a second Undo on a slow server was lost; G1 found it).
+**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers, G1, G2 and the lost second Undo (#578) are merged. Before each merge the manager ran the live tests on a real server, for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G3.
 **DIDSA-VR `6b8808f` was the head of its `main` when G1 started:** the plan's base is right for both repos.
-**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** G3's brief when G2 is merged, then the whole-plan review.
+**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** the whole-plan review when G3 is merged.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
 
 **To settle later:**
+- **A part without a body can not go to the arena in VR:** it is discarded when it leaves the table, frame and all. G3 makes the table ask first. Whether the arena should hold such a part is the owner's to say; it is work of its own.
 - There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
 - When server processes overlap, numpy's threads get in each other's way: a 300-member edit took 2.7 s instead of 50 ms, and `OPENBLAS_NUM_THREADS=1` cured it (75 ms). For the whole-plan fixes: set it in the Docker image, and check that nothing else slows down.
 - An AI plan with a very large frame and every member sized is slow to check (F's review: 298 sized lines 58 s, 118 lines 2.8 s): sizes that say nothing new are dropped one solve at a time. For the whole-plan fixes.
