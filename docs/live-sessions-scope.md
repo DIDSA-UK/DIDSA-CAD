@@ -248,7 +248,7 @@ backend missed can never show the presenter a stale model.
 | The project store's, relay's and hub's keys | ✓ (the hub key only as the presenter's handshake header, never in a message) | ✓ | |
 | The presenter's document session id | ✓ | ✓ | The token is bound to it server-side |
 | **Files**: native `.didsa` / `.didsaprt`, STEP / IGES / STL / OBJ, project store files, file **paths** and folder names | ✓ | ✓ | Every `/export/*` route and `/export/native` is outside the token allowlist; `/occurrences` (has `external_ref`, a path) and `/parts/{id}` are too. `model.title` is the root Part's name, never a file name |
-| **The parametric model**: features, sketches, dimensions, mates, scenes' stored data, appearance override records | ✓ | ✓ | Outside the allowlist. An observer gets the **mesh** (and display names), which is what a design review shows |
+| **The parametric model**: features, sketches, dimensions, mates, scenes' stored data, appearance override records | ✓ | ✓ | Outside the allowlist. An observer gets the **mesh** (and display names), which is what a design review shows. Since 26 Dec 2026 also the **lines** of the sketches that the presenter has in sight (`include_sketches`, as the VR world draws them), without their points, sizes or relations; hidden and used up ones are left out |
 | Server addresses other than the backend's public address and the hub's | ✓ | ✓ | The store and relay addresses are not in any message |
 | Anything recorded: voice, marks, presence | n/a | n/a | The hub relays and forgets (D7); voice is never written to disk |
 

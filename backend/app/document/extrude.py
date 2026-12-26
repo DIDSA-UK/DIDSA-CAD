@@ -7,6 +7,7 @@ publicly (Profile, detect_profile, Sketch.points/entities) - mirrors the
 brief's "Knows nothing about Sketch internals" requirement for Extrude.
 """
 
+import contextlib
 import contextvars
 import copy
 import dataclasses
@@ -3507,6 +3508,40 @@ def compute_part_bodies(
         _apply_feature_to_bodies(features_by_id[feature_id], part, bodies, feature_index, excluded_feature_ids)
 
     return body_cache.compute_with_cache(part.id, order, features_by_id, _apply_step)
+
+
+def rebuild_steps(part: Part, excluded_feature_ids: frozenset[str], up_to: set[str] | None = None) -> dict[str, tuple[PartBodies, PartBodies]]:
+    """Each Feature that was run, with the Bodies before and after it. From the checkpoint chain, unless something is excluded, or only what
+    comes before the Features in `up_to` is wanted and the Part was never built: then in one walk of its own, which is not kept. Where the
+    history cannot go on, the rest is missing."""
+    steps: dict[str, tuple[PartBodies, PartBodies]] = {}
+    if not excluded_feature_ids and (up_to is None or body_cache.chain_for(part.id) is not None):
+        with contextlib.suppress(HTTPException, RuntimeError):
+            compute_part_bodies(part)  # brings the chain up to date
+        chain = body_cache.chain_for(part.id)
+        before = PartBodies()
+        for feature_id, after in zip(chain.order, chain.snapshots) if chain is not None else ():
+            steps[feature_id] = (before, after)
+            before = after
+        return steps
+    feature_index = {feature.id: i for i, feature in enumerate(part.features)}
+    bodies = PartBodies()
+    left = None if up_to is None else set(up_to)
+    for feature_id in topological_order(build_feature_graph(part)):
+        if left is not None and not left:
+            break
+        if feature_id in excluded_feature_ids:
+            continue
+        before = PartBodies(bodies)
+        try:
+            _apply_feature_to_bodies(part.get_feature(feature_id), part, bodies, feature_index, excluded_feature_ids)
+        except (HTTPException, RuntimeError):
+            logger.warning("Part %s cannot be built past Feature %s", part.id, feature_id)
+            break
+        steps[feature_id] = (before, PartBodies(bodies))
+        if left is not None:
+            left.discard(feature_id)
+    return steps
 
 
 def compute_part_bodies_coarse(

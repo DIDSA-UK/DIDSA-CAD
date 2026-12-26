@@ -4989,3 +4989,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 
 - Two Undos in quick succession: the server's answer to the first brought back what the second had taken away, and that was then sent. Found by VR's session G1; `Sketch3DSession._run` now waits for the last one.
 - Test: `sketch_3d_session_test.dart`, "a second undo before the first is answered is not lost" (failed before the fix).
+
+## 2026-12-26 — The assembly's glb can carry the lines of sketches (3D sketch session G4, the server)
+
+- **`assembly-mesh.glb?include_sketches=true`** sends each part's 2D and 3D sketches as polylines, so the VR world can show a part that has no body. Without it the answer is as it was. `glb.sketches` in `api_features`.
+- What it holds, and what a broken sketch gives: `docs/3d-sketch-scope.md`, section 5, "As built (brief G4, the server)". Code: `sketch_lines.py`, `mesh_export.sketch_extras`, `graph.used_up_sketch_ids`.
+- Tests: `test_assembly_glb_sketches.py`. The VR half is a PR of its own in DIDSA-VR.

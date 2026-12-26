@@ -138,6 +138,7 @@ from app.document.create_plane import (
     sketch_origin_is_upstream,
 )
 from app.document.sketch_3d import lost_entities
+from app.document.sketch_lines import part_sketch_lines
 from app.document.sketch_origin import auto_sketch_origin
 from app.document.extrude import (
     _register_solids,
@@ -183,7 +184,7 @@ from app.document.graph import (
 from app.document.import_geometry import extract_step_metadata, resolve_import, shape_has_solid
 from app.document.mesh import DEFAULT_MESH_QUALITY, MeshData, mesh_quality_from_slider, tessellate_shape
 from app.document.mesh_data import BodyTopology, MeshQuality, Triangle
-from app.document.mesh_export import AssemblyGlbInstance, encode_assembly_glb, encode_glb, encode_obj, encode_stl
+from app.document.mesh_export import AssemblyGlbInstance, encode_assembly_glb, encode_glb, encode_obj, encode_stl, sketch_extras
 from app.document.mirror import resolve_mirror
 from app.document.add_component import AddComponentError, merge_component_into_document
 from app.document.native_format import SCHEMA_VERSION as NATIVE_SCHEMA_VERSION
@@ -10672,6 +10673,7 @@ def get_assembly_mesh_glb(
     topology: bool = Query(default=True),
     hidden_feature_ids: list[str] = Query(default=[]),
     rollback_excluded_feature_ids: list[str] = Query(default=[]),
+    include_sketches: bool = Query(default=False),
 ) -> Response:
     """`GET /parts/{part_id}/assembly-mesh`'s node-instanced binary glTF
     sibling (`docs/vr-recon-2026-09-24.md` SS2 point 2, sized for real in
@@ -10717,6 +10719,12 @@ def get_assembly_mesh_glb(
     `hidden_feature_ids`) stays in the mesh and is named in the first primitive's `extras.hidden_body_ids`, so a client can show
     it again, or show where it is, without another request. An instance hidden as a component (`include_hidden=true`)
     carries `extras.hidden: true` on its node.
+
+    `include_sketches=true` (VR: a Part with only sketches stands in the world by its lines): the file's `extras.sketches` holds, for every
+    Part in the answer with something drawn in it, its sketches with their lines (`mesh_export.sketch_extras`), and the nodes of such a Part
+    carry `extras.part_id`. Every placed Part has a node with or without this; one that has no Body has no `mesh` on it. `hidden` on a sketch
+    says that it was hidden (saved, or by `hidden_feature_ids`) or that a Body or Surface was made from it; an observer does not get those.
+    The default is the answer as it was.
 
     Live sessions (docs/live-sessions-scope.md section 5): an observer's request (a view token, `app.view_tokens`) is answered
     from a small per-session cache keyed by the document revision and the query, so six observers fetching after one edit cost
@@ -10768,7 +10776,25 @@ def get_assembly_mesh_glb(
     visible_instances = instances if include_hidden else [instance for instance in instances if not instance.hidden]
     _paint_glb_instances(document, root_part, visible_instances, geometry_by_part_id)
 
-    data = encode_assembly_glb(geometry_by_part_id, visible_instances, include_topology=topology)
+    sketches: dict[str, list[dict]] = {}
+    if include_sketches:
+        # What the presenter does not show is not an observer's to have, whatever the query asks: no sketch of a hidden component, none that
+        # is hidden, and no rollback to get at one that is used up.
+        observer = view_token is not None
+        for shown_part_id in dict.fromkeys(i.part_id for i in visible_instances if not (observer and i.hidden)):
+            own = shown_part_id == root_part.id  # the two sets are for the requested Part only
+            found = part_sketch_lines(
+                document.parts[shown_part_id],
+                excluded=frozenset(rollback_excluded_feature_ids) if own and not observer else frozenset(),
+                hidden=frozenset(hidden_feature_ids) if own else frozenset(),
+                quick=tier == "coarse",
+            )
+            if observer:
+                found = [sketch for sketch in found if not sketch.hidden]
+            if found:
+                sketches[shown_part_id] = [sketch_extras(s.feature_id, s.is_3d, s.hidden, s.polylines) for s in found]
+
+    data = encode_assembly_glb(geometry_by_part_id, visible_instances, include_topology=topology, sketches_by_part_id=sketches)
     if cache_key is not None:
         view_glb_cache.put(cache_key, data)
         # No Content-Disposition for an observer: it would carry the Part's name as a file name (scope section 7: no file names).

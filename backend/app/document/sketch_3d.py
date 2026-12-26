@@ -64,6 +64,7 @@ _UNUSABLE = {
 }
 LOST = "lost_reference"
 _SHORTEST_EDGE = 1e-6
+_FLATTEST_ARC = 1e-9
 
 
 class Sketch3DEntityLost(OwnReferenceUnresolved):
@@ -288,6 +289,17 @@ def path_segments(
     return made
 
 
+def drawn_edges(solved: SolvedSketch3D) -> list[TopoDS_Edge]:
+    """Every line of a sketch as it is drawn: not the construction lines, and with its bends. A corner where one of the two lines is a
+    construction line stays sharp, as in a path."""
+    places = solved.places()
+    lines = {line.id: line for line in solved.answer.state.lines if not line.construction}
+    index_of = {line_id: index for index, line_id in enumerate(lines)}
+    made = {index_of[line.id]: [line_edge(places[line.a], places[line.b])] for line in lines.values()}
+    made.update((index, bent.edges) for index, bent in _bent(solved, index_of))
+    return [edge for edges in made.values() for edge in edges]
+
+
 def _bends_that_fit(state: Sketch3D) -> dict[str, float]:
     bends = {bend.point_id: bend.radius for bend in state.bends}
     while (bad := check_bends(dataclasses.replace(state, bends=[b for b in state.bends if b.point_id in bends]))) is not None:
@@ -308,6 +320,8 @@ def _bent(solved: SolvedSketch3D, index_of: dict[str, int]) -> Iterator[tuple[in
         at = places[corner]
         out = [_unit(sub(places[_other(line, corner)], at)) for line in pair]
         tangent = bend_tangent(radius, at, *(add(at, way) for way in out))
+        if tangent**2 / (2 * radius) <= _FLATTEST_ARC:  # how far the arc stands out: OCCT makes none from three points in a row
+            continue
         for line, way in zip(pair, out):
             cut[line.id, corner] = add(at, times(way, tangent))
         to_centre = norm((tangent, radius, 0.0))
