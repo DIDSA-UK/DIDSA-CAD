@@ -280,10 +280,18 @@ def _topology_extras(part_mesh: MeshData) -> dict[str, dict]:
     return out
 
 
+def sketch_extras(feature_id: str, is_3d: bool, hidden: bool, polylines: Sequence[Sequence[tuple[float, float, float]]]) -> dict:
+    """One sketch as `encode_assembly_glb` writes it: `lines` holds its polylines, each `[x1, y1, z1, x2, y2, z2, ...]`, in the Part's own
+    frame and in mm, as the topology is."""
+    lines = [[round(v, _TOPOLOGY_DECIMALS) + 0.0 for point in polyline for v in point] for polyline in polylines]  # + 0.0: no "-0.0"
+    return {"feature_id": feature_id, "is_3d": is_3d, "hidden": hidden, "lines": lines}
+
+
 def encode_assembly_glb(
     meshes_by_part_id: dict[str, MeshData],
     instances: Sequence[AssemblyGlbInstance],
     include_topology: bool = True,
+    sketches_by_part_id: dict[str, list[dict]] | None = None,
 ) -> bytes:
     """Node-instanced binary glTF 2.0 for an assembly scene (`docs/vr-recon-
     2-2026-09-24.md` SS3's own size estimate) - one glTF mesh per unique
@@ -311,7 +319,11 @@ def encode_assembly_glb(
     is now the instance's resolved appearance (`AssemblyGlbInstance.
     appearance`, `material_for_appearance`), and an instance whose faces
     resolve differently (a painted body or face) gets one primitive per
-    appearance, each a uint32 index list into the same shared accessors."""
+    appearance, each a uint32 index list into the same shared accessors.
+
+    `sketches_by_part_id` (`sketch_extras`; docs/3d-sketch-worker-briefs.md, brief G4): only Parts with something drawn in them. Written once
+    for each, however often it is placed, as the file's own `extras.sketches`; each node of such a Part names it in `extras.part_id`. Nothing
+    drawn at all, or None: the file is as it is without."""
     buffer_bytes = bytearray()
     accessors: list[dict] = []
     buffer_views: list[dict] = []
@@ -444,6 +456,8 @@ def encode_assembly_glb(
             node_extras["name"] = instance.name
         if instance.hidden:
             node_extras["hidden"] = True  # only ever here with `include_hidden=true`
+        if sketches_by_part_id and instance.part_id in sketches_by_part_id:
+            node_extras["part_id"] = instance.part_id
         if instance.part_id not in part_accessor_indices:
             nodes.append({"translation": list(instance.translation), "rotation": [qx, qy, qz, qw], "extras": node_extras})
             continue
@@ -502,6 +516,8 @@ def encode_assembly_glb(
         "bufferViews": buffer_views,
         "accessors": accessors,
     }
+    if sketches_by_part_id:
+        gltf["extras"] = {"sketches": sketches_by_part_id}
     if materials:
         gltf["materials"] = materials
         if any(_EMISSIVE_STRENGTH in m.get("extensions", {}) for m in materials):
