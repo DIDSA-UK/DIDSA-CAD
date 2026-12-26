@@ -4984,3 +4984,8 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **The 3D sketch** catches all straight edges and centres with them, and takes no short arc for a straight edge.
 - A saved feature that holds a wrong edge is not changed: it has to be picked again.
 - Tests: `test_mesh_edge_numbers.py`, `document_api_client_test.dart`, `part_shapes_test.dart`; live, not in CI: `edge_numbers_live_test.dart`, `part_shapes_live_test.dart`, `on_part_live_test.dart`. Open: a phone, a real mouse.
+
+## 2026-12-26 — 3D sketch: a second Undo on a slow server is not lost
+
+- Two Undos in quick succession: the server's answer to the first brought back what the second had taken away, and that was then sent. Found by VR's session G1; `Sketch3DSession._run` now waits for the last one.
+- Test: `sketch_3d_session_test.dart`, "a second undo before the first is answered is not lost" (failed before the fix).
