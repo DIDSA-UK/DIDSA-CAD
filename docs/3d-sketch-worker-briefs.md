@@ -22,7 +22,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
 | **G1** | VR: the drawing rules and the session, no scene | Strongest, high | A new way of working, in another language | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | Merged, DIDSA-VR PR #140. What G2 and G3 call: the table in that PR |
 | **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | Merged, DIDSA-VR PR #141. Where it departs from the brief, and what G3 needs: that PR |
-| **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged || Steps 1 to 3 merged, DIDSA-VR PR #142; steps 4 and 5 under way |
+| **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged || Merged, DIDSA-VR PRs #142 and #143. What VR still can not do: the second PR |
 | **G4** | A part with only sketches lives in the VR world, its lines can be gripped, and the user chooses which sketches show | Strongest, high | Parts without a mesh are new everywhere in the world | DIDSA-VR, DIDSA-CAD | G3's first PR merged; beside G3 and G5 | |
 | **G5** | VR: zoom to any size on the design table, cut off at its edges, turning about what is in view | Strongest, high | How the part is handled is felt all the time | DIDSA-VR | G3's first PR merged; beside G3 and G4 | |
 
@@ -646,9 +646,9 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 ## Hand-over
 
-**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers, G1, G2 and the lost second Undo (#578) are merged. Before each merge the manager ran the live tests on a real server, for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G3's second PR (its steps 4 and 5), and G4 and G5, which the owner asked for on 26 Dec: their words are in the briefs.
+**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers, G1, G2 and the lost second Undo (#578) are merged. Before each merge the manager ran the live tests on a real server, for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G4 and G5, which the owner asked for on 26 Dec: their words are in the briefs.
 **DIDSA-VR `6b8808f` was the head of its `main` when G1 started:** the plan's base is right for both repos.
-**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** the whole-plan review when G3, G4 and G5 are merged.
+**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** the whole-plan review when G4 and G5 are merged.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
 
 **To settle later:**
