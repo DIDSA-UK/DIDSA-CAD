@@ -49,21 +49,27 @@ class PartHand {
   PartViewport get viewport => tester.widget(find.byType(PartViewport).last);
 
   /// A tap on a line of a sketch. There is no 3D scene in a test to hit it in.
-  Future<void> tapInView(String feature, String line) async {
-    viewport.onSelectionToggle!(SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: feature, sketchEntityId: line));
+  Future<void> tapInView(String feature, String line) =>
+      pick(SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: feature, sketchEntityId: line));
+
+  Future<void> pick(SelectionEntityRef entity) async {
+    viewport.onSelectionToggle!(entity);
     await settle();
   }
 
   /// The Start menu.
   Future<void> start() async {
-    await tester.tap(find.byKey(const ValueKey('start-fab')));
-    await settle();
+    // It does nothing while the part is still loading.
+    await until(() => find.byKey(const ValueKey('start-fab')).evaluate().isNotEmpty);
+    for (var i = 0; i < 25 && find.byKey(const ValueKey('ribbon-tab-features')).evaluate().isEmpty; i++) {
+      await tester.tap(find.byKey(const ValueKey('start-fab')));
+      await settle();
+    }
   }
 
   Finder get tile => find.byKey(const ValueKey('start-tile-3D Sketch'));
 
-  /// In the tree: the row, then Edit.
-  Future<void> editRow(String name) async {
+  Future<void> showTree() async {
     // It does not open while the part is still loading, and the sketches are there before that is done.
     final tree = find.byKey(const ValueKey('quick-tree-fab'));
     for (var i = 0; i < 25 && tree.evaluate().isEmpty; i++) {
@@ -72,6 +78,11 @@ class PartHand {
     }
     await tester.tap(tree);
     await settle();
+  }
+
+  /// In the tree: the row, then Edit.
+  Future<void> editRow(String name) async {
+    await showTree();
     await tester.tap(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text(name)));
     await settle();
     await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
