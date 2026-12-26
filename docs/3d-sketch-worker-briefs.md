@@ -15,11 +15,13 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
 | **S** | Backend: no stray points after deleting lines (the owner found them) | Strongest, high | What a delete may take is a judgement, and it touches saved sketches | DIDSA-CAD | D merged | Merged, PR #567. What it adds to "Agreed": the `delete` row, and scope, section 4, "As built" |
 | **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | Merged, PR #568. What it adds: scope, section 5, "As built (brief E1)" |
-| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged | PR #570. What it adds: scope, section 5, "As built (brief E2)" |
-| **E3** | Flutter: faces and corners of the part in the sketch; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged; beside E2 | Drawing on the part (steps 1 to 5): merged, PR #571. 3D lines and points in other tools (step 6): PR #574. What they add: scope, section 5, "As built (brief E3)" |
+| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged | Merged, PR #570. What it adds: scope, section 5, "As built (brief E2)" |
+| **E3** | Flutter: faces and corners of the part in the sketch; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged; beside E2 | Merged, PRs #571 and #574. What it adds: scope, section 5, "As built (brief E3)" |
 | **E4** | Flutter: drawing ends with a tick, and Walk becomes a plus sign, as the owner agreed | Strongest, high | Small; by E2's session, which knows the pad | DIDSA-CAD | E2's PR is ready | |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
-| **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E2, E3 and E4 merged | Not yet briefed |
+| **G1** | VR: the drawing rules and the session, no scene | Strongest, high | A new way of working, in another language | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | |
+| **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | Brief in outline |
+| **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged | Brief in outline |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
@@ -485,16 +487,53 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **Say what you could not verify,** including whether a real model writes good plans.
 
-## Not yet briefed
+## Brief G1. VR: the rules and the session
 
-- **G, VR.** Waits for E, because VR follows what the owner settles on the phone. Known: the rules of C in GDScript against the same cases file; the controller tip within reach, the laser beyond; the plane as a glass sheet; new files beside `sketch_session.gd` and `sketch_view.gd`, with small hooks in `table_editor.gd` and `table_tools.gd`.
+**Goal.** Everything a 3D sketch in VR needs that has no scene: what the next pull will do, what is kept, what is sent, undo. It gives the same answers as the app. **Not yours:** the table, the laser, the deck, anything drawn (G2, G3); the server.
+
+**Repo:** DIDSA-VR, from `6b8808f` or later. Read its `CLAUDE.md`. DIDSA-CAD is public: clone it beside, to read and to run its backend (`tools/start_backend.sh` of DIDSA-VR). **From DIDSA-CAD take only what is in `client/` and `docs/`, never code from `backend/` or `tools/`:** the licences differ.
+
+**Read:** the scope, section 4 and section 5 "As built" of D to E3; the investigation, 4.1 (lines 105-195); the app's code below. It is the reference: where words and code differ, the code and the cases count.
+
+| In the app (`client/lib/sketch3d/`) | About | For VR |
+|---|---|---|
+| `geometry.dart`, `aim.dart`, `targets.dart` | 4k tokens | axes, planes, the aim as a ray with a reach, what can be caught |
+| `proposal.dart`, `kept.dart`, `fixed_coordinates.dart` | 12k | the next line, and the relations and sizes that come with it |
+| `drawing.dart` | 10k | the run: start, line, walk, start here, finish, planes, locks, digits; the tools for copies |
+| `sketch_3d_state.dart`, `sketch_3d_steps.dart`, `preview.dart`, `bends.dart` | 6k | the sketch, the steps, what a step will make |
+| `sketch_3d_session.dart` | 11k | only: the calls in order, a refusal, undo and redo, saving and cancelling. Not: selecting, the view |
+
+**Build,** in `scripts/design_table/sketch3d/`, one file for each of the above where that makes sense, plain `RefCounted`, no nodes:
+1. **The state and the steps,** read from and written as "Agreed" says. Unknown fields and kinds are kept, not dropped.
+2. **The rules.** The aim is a ray with a reach that the caller gives: the laser far away, and a point with a reach in mm for a controller tip within the part. The app has only the ray; for a tip the same order holds, with distance in space instead of on the screen.
+3. **The run,** with typed numbers, planes (the three, and any picked one), locks, Snap, Infer, walk and "start here".
+4. **The copies:** Pull, Mirror, Box frame, Split, Bend with their previews.
+5. **The session:** edits one after another through `cad_api.gd`, a guess shown until the answer, a refusal taken back with its words, Undo as `PUT state`, Redo, Cancel. After every answer the server's state counts: a `delete` can add relations, and take more or fewer points than guessed.
+6. **The words.** What the next pull will do and what it keeps, as the app says it, with "pull the trigger" for "tap".
+
+**The cases:** copy `docs/3d-sketch-cases.json` to `tests/fixtures/` with its source commit, as the other vector files are. **All 75 must pass,** with the tolerance the file names. A case that cannot be right for VR: tell the manager, do not change it.
+
+**Tests:** the cases; the frames of the app's `frames_test.dart` (portal, table, trestle, handrail) drawn by the rules alone; the session against `tests/helpers/fake_cad.gd` with 3D routes added; and one `e2e_` test on a real backend: the portal drawn, pulled, a size changed, a line deleted, undone to the start. Add each to `tests/run_all.sh`, `tests/README.md` and `tests/e2e_ci_list.txt`.
+
+**Done when:** the cases and tests pass, CI passes, and the PR lists what G2 calls, in one short table: function, what it takes, what it gives.
+
+**Say what you could not verify.**
+
+## Briefs G2 and G3 (outline)
+
+The manager completes these when G1 is merged. Known now:
+- **G2: draw and change.** A "3D sketch" beside New sketch on the deck, only where `/health` lists `sketch_3d`. A new state in `table_editor.gd` beside `sketch` (`_process` 392, `_on_right_pressed` 894), its work in files of its own. The controller tip within reach, the laser beyond. The drawing plane as a glass sheet. The number pad on the deck with the tick and the plus of E4; right stick for the locks, B to finish. Labels, marks, select, sizes, relations, delete, drag a point. Undo by `can_undo` / `undo` (3916, 3924). Shown on the part when closed, opened again from the BUILD row (`build_tree.gd` 11, 49).
+- **G3: the rest.** Pull, Mirror, Box frame, Split, Bend; the part's corners, edges and faces; 3D lines and points in the table's other tools (`sketch_3d_ref` in point and axis refs, `sketch_3d_feature_id` and `sketch_3d_line_id` in path refs). A `guide_curves` entry can now be a 3D line: a table that reads it as 2D only will trip on it. Edges have `edge_ref_indices` in VR's topology already: check that every pick uses them.
+
+## Not yet briefed
 
 - **An idea of the owner's, not yet decided (25 Dec 2026): points from a file.** "A path to place points via CSV or importing ply [...] this would assist AI and allow imports from other software." What is known: CSV fits a 3D sketch well (`name, x, y, z`, and which points are joined); it has to ask for the unit and which way is up, because this app is Y up and much other software is Z up. A PLY is a mesh or a scan, often with very many points; a sketch holds 1,000 lines. The app reads PLY as a mesh today and refuses one without faces (`client/lib/mesh_viewer/mesh_data.dart:122-170`). AI plans can already place named points (F).
 
 ## Hand-over
 
-**25 Dec 2026, manager.** A, B, C, D, F, S and E1 are merged. The manager ran the live tests of D and E1 (9 of 9) on a real server, and 30,000 random deletes on S's rule: nothing moved, and nothing was left when every line had gone. **In flight:** E2 and E3; then E4 by E2's session, and the edge numbers by E3's.
-**The owner owes:** whether points come from a CSV file; a tube's profile square to a sloping line: now or Fabrications? None of it holds E2 or E3. **They can try E1 now;** what they say goes to a small PR, or into the whole-plan fixes. **Next:** G's brief when E2 and E3 are merged (DIDSA-VR has to be attached first, and its base commit checked), then the whole-plan review.
+**26 Dec 2026, manager.** A to F, S and E1 to E3 are merged. The manager ran every live test on a real server before merging (42 of 42 at E3's last PR), and 30,000 random deletes on S's rule. **In flight:** E4 (the tick and the plus), the edge numbers (a session of their own), G1.
+**DIDSA-VR `6b8808f` is still the head of its `main`:** the plan's base is right for both repos.
+**The owner owes:** whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. **They can try E1 to E3 now;** what they say goes to a small PR, or into the whole-plan fixes. **Next:** G2's brief when G1 is merged, then G3's, then the whole-plan review.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
 
 **An older fault E3 found, to be fixed in a PR of its own by E3's session, after its own PR:** the mesh response does not send `edge_ref_indices`, so the app takes an edge's place in the mesh for its `SubShapeRef.index`. They differ after a degenerate edge: a box with one corner rounded has 21 edges, wrong from id 19 (checked by the manager). Every edge pick in the app has this. Check of that PR: the edge picked is the edge that gets rounded, on such a body.
