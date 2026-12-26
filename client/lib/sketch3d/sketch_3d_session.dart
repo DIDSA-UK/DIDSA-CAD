@@ -1051,7 +1051,8 @@ class Sketch3DSession extends ChangeNotifier {
         _errorsInARow = 0;
         if (edit == null) {
           _answer = got;
-          drawing.replaced(got.state);
+          // Not when another Undo waits to be sent: what is shown is newer than this, and goes next.
+          if (_calls.every((c) => c.edit != null)) drawing.replaced(got.state);
         } else if (drawing.isWaiting(edit)) {
           _answer = got;
           drawing.accepted(edit, got.state, made: got.made);

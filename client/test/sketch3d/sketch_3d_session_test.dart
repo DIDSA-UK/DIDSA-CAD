@@ -132,6 +132,29 @@ void main() {
       }
     });
 
+    test('a second undo before the first is answered is not lost', () {
+      run((time, s) {
+        for (final (axis, length) in [(1, 750), (0, 900), (2, 500)]) {
+          _line(s, axis, length);
+        }
+        time.elapse(wait);
+        expect(s.drawing.state.lines, hasLength(3));
+        slow({});
+        s.undo();
+        time.elapse(const Duration(milliseconds: 300));
+        s.undo();
+        time.elapse(const Duration(milliseconds: 900));
+        expect(s.drawing.state.lines, hasLength(1), reason: 'the answer to the first');
+        time.elapse(wait);
+        expect(s.drawing.state.lines, hasLength(1));
+        expect(server.sketches['s1']!.state.lines, hasLength(1));
+        s.redo();
+        s.redo();
+        time.elapse(wait);
+        expect(server.sketches['s1']!.state.lines, hasLength(3));
+      });
+    });
+
     test('a hiccup during an undo leaves the history', () {
       run((time, s) {
         _line(s, 1, 750);
