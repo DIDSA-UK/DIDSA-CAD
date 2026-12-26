@@ -121,6 +121,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onDigitKey);
+    _plusTapped?.cancel();
     session.dispose();
     super.dispose();
   }
@@ -764,7 +765,9 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
                   key: const ValueKey('sketch3d-swap'),
                   tooltip: acrossUp ? 'Type a length and an angle' : 'Type across and up',
                   icon: const Icon(Icons.swap_horiz),
-                  onPressed: () => session.set((d) => d.swapFields())),
+                  onPressed: () {
+                    if (!(_plusTapped?.isActive ?? false)) session.set((d) => d.swapFields());
+                  }),
         ),
     ]);
     return SizedBox(
@@ -779,11 +782,20 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   static const double _plusWidth = 52;
 
+  /// Runs for a moment after the plus: the button that takes its place is not for the second tap of a double one.
+  Timer? _plusTapped;
+
+  void _tapPlus() {
+    _plusTapped?.cancel();
+    _plusTapped = Timer(const Duration(milliseconds: 600), () {});
+    session.walk();
+  }
+
   /// Moves on without drawing: 6000, plus, 1500 and Line make one sloping line.
   Widget _plus() => Tooltip(
         message: 'Add another distance before drawing',
         child: _Key('',
-            key: const ValueKey('sketch3d-walk'), asset: 'assets/icons/viewport/viewport_add.svg', big: true, color: Theme.of(context).colorScheme.primary, onTap: session.walk),
+            key: const ValueKey('sketch3d-walk'), asset: 'assets/icons/viewport/viewport_add.svg', big: true, color: Theme.of(context).colorScheme.primary, onTap: _tapPlus),
       );
 
   /// The size that is being typed, or that typing would open.
@@ -918,14 +930,18 @@ class _Box extends StatelessWidget {
               child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
             ),
             Expanded(
-              child: Text(
-                typed.isNotEmpty ? typed : seen,
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: typed.isNotEmpty ? FontWeight.w700 : FontWeight.w400,
-                    color: typed.isNotEmpty ? colors.onSurface : colors.onSurfaceVariant),
+              // Smaller where there is little room: a number that is cut off is a wrong one.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  typed.isNotEmpty ? typed : seen,
+                  maxLines: 1,
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: typed.isNotEmpty ? FontWeight.w700 : FontWeight.w400,
+                      color: typed.isNotEmpty ? colors.onSurface : colors.onSurfaceVariant),
+                ),
               ),
             ),
             if (unit.isNotEmpty) ...[

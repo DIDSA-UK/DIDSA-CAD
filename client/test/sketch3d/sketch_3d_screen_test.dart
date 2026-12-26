@@ -9,7 +9,8 @@ import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show ValueKey;
-import 'package:material_ui/material_ui.dart' show InkWell;
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:material_ui/material_ui.dart' show InkWell, RichText;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -396,6 +397,38 @@ void main() {
     await h.answered();
     expect(there().lines, hasLength(1));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a double tap on the plus does not change what the numbers are', (tester) async {
+    final h = await open(tester);
+    await h.press('plane');
+    await h.towards(x);
+    await h.type('1000');
+    final plus = tester.getCenter(find.byKey(const ValueKey('sketch3d-walk')));
+    await tester.tapAt(plus);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(h.shows('swap'), isTrue);
+    await tester.tapAt(plus);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(h.drawing.walked, hasLength(1));
+    expect(find.text('Length'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await h.press('swap');
+    expect(find.text('Across'), findsOneWidget);
+  });
+
+  testWidgets('a number is never cut off in its box', (tester) async {
+    for (final size in [deskSize, phoneSize]) {
+      final h = await open(tester, size: size);
+      await h.press('plane');
+      await h.towards(x);
+      await h.type('6000');
+      final number = find.descendant(of: find.byKey(const ValueKey('sketch3d-box-0')), matching: find.text('6000'));
+      final text = tester.renderObject<RenderParagraph>(find.descendant(of: number, matching: find.byType(RichText)));
+      expect(text.size.width, greaterThanOrEqualTo(text.getMaxIntrinsicWidth(double.infinity)));
+      final box = tester.getRect(find.byKey(const ValueKey('sketch3d-box-0'))), at = tester.getRect(number);
+      expect(box.contains(at.topLeft) && box.contains(at.bottomRight), isTrue);
+    }
   });
 
   testWidgets('no plus in a tool, which has its own numbers', (tester) async {
