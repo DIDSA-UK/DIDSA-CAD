@@ -143,14 +143,14 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 
 **As built (brief E3, steps 1 to 5: the part in the sketch), where it says more than the brief or departs from it:**
 - **What is near** is what is near the cursor, and what is near where the line would end without the part: the rules are asked twice. So a line along X still meets a face that the cursor is only beside.
-- **Centres of round edges are read from the mesh** and agree with the server to 1e-13 mm. An arc under about 60 degrees has too few points and has no centre.
+- **Centres of round edges are read from the mesh** and agree with the server to 1e-13 mm. An arc under about 30 degrees can have too few points, and then has no centre (60 with an older server).
 - **On a part, an empty sketch does not start at the origin by itself:** the first tap says where, and that can be the origin.
 - **Numbers on a picked face go from its corner nearest to the tap.** On a plane feature they go from its origin.
 - **To put a relation or size to the part on something else,** select it, tap the other thing and take what is offered. One Undo brings the old one back.
 - **Hidden things are not caught,** and nothing is while the part is hidden with its button. Edges of imported meshes are left out: the server has no name for them.
 - **Not done: step 6,** 3D lines and points in other tools. It is a PR of its own.
 - **By itself the view goes no closer than it was** on a part, and the origin only counts for it once a line uses it. Zoom to fit shows the sketch.
-- **A gap in the server: the JSON of `/mesh` has no `edge_ref_indices` and no `edge_kinds`,** though the server works both out. An edge's number in the mesh is not its number in the body after an edge without length: the tip of a cone, the pole of a ball, a corner where three rounded edges meet. On a box with all its edges rounded that is from the 17th of 48. The sketch leaves out what it cannot be sure of: straight edges, middles and centres from the first face that is round but no cylinder, and straight edges along such faces, which could be short arcs. **Every other pick of an edge in the app takes the wrong number there** (from the code, not tried).
+- **The numbers of the edges** (found by E3, put right afterwards): an edge's number in the mesh is not its number in the body after an edge without length, which the mesh leaves out: the tip of a cone, the pole of a ball, a corner where three rounded edges meet. The JSON of `/mesh` now has `edge_ref_indices` and `edge_kinds` ("line", "circle", "ellipse", "other"), and `MeshDto.fromJson` turns every edge id into the body's number, for all tools. The sketch then catches every straight edge and every round one's centre. From an older server, without the lists, it leaves out what it cannot be sure of, as before.
 
 **As built (brief E4), where it says more than the brief or departs from it:**
 - **The word "Walk" is only in the code now** (`walk`, `walked`), and in the names and notes of `docs/3d-sketch-cases.json`, which no user sees. Those are unchanged, so VR's reading of them is too.

@@ -697,6 +697,7 @@ MeshDto approximateClipMesh(MeshDto mesh, List<SectionPlane> planes) {
     topologyVertexIds: mesh.topologyVertexIds,
     faceEdgeIds: mesh.faceEdgeIds,
     faceIsPlanar: mesh.faceIsPlanar,
+    edgeKinds: mesh.edgeKinds,
   );
 }
 
@@ -746,6 +747,7 @@ MeshDto approximateClipMesh(MeshDto mesh, List<SectionPlane> planes) {
         topologyVertexIds: mesh.topologyVertexIds,
         faceEdgeIds: mesh.faceEdgeIds,
         faceIsPlanar: mesh.faceIsPlanar,
+        edgeKinds: mesh.edgeKinds,
       );
 
   return (rebuild(bodyTriangles, bodyFaceIds), rebuild(capTriangles, capFaceIds));

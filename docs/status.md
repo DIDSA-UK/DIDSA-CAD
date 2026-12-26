@@ -4976,3 +4976,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **On the pad, "Done" is the 2D line tool's tick, and "Walk" is gone.** A plus stands beside a typed number while a line is under way; it does what Walk did. Shift+Enter does the same, also by eye. Only `sketch_3d_screen.dart` and the words in the shortcut list changed.
 - Details: `docs/3d-sketch-scope.md`, section 5, "As built (brief E4)". Picture: `docs/3d-sketch-screenshots/phone-plus.png`.
 - Tests: `sketch_3d_screen_test.dart`, the live test. Open: a phone, a real mouse.
+
+## 2026-12-26 — The edge picked is the edge that is used (3D sketch plan, edge numbers)
+
+- **The fault:** after a corner where three rounded edges meet, a cone's tip or a ball, Fillet, Chamfer, axes, paths and every other tool took another edge than the one picked, or none. Shown first with failing tests on a real server (Fillet, Chamfer, a Revolve's axis).
+- **The mesh response sends `edge_ref_indices` and `edge_kinds`** (also for assemblies, previews and sections); `edge_ids` and `face_edge_ids` are as they were. `MeshDto.fromJson` alone turns the ids into the server's numbers. Without the lists all is as before.
+- **The 3D sketch** catches all straight edges and centres with them, and takes no short arc for a straight edge.
+- A saved feature that holds a wrong edge is not changed: it has to be picked again.
+- Tests: `test_mesh_edge_numbers.py`, `document_api_client_test.dart`, `part_shapes_test.dart`; live, not in CI: `edge_numbers_live_test.dart`, `part_shapes_live_test.dart`, `on_part_live_test.dart`. Open: a phone, a real mouse.

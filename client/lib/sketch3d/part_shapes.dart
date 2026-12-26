@@ -75,9 +75,10 @@ class PartPlane {
 
 /// What a 3D sketch can follow of the bodies in view, read from their meshes. Reading waits until it is first asked for something.
 ///
-/// The mesh does not say which edges are straight or round, nor the server's numbers for them. What it leaves in doubt is left out: a wrong number
-/// would tie the sketch to another edge. That is an arc of less than about 60 degrees, a short edge along a round face that is not a cylinder,
-/// and every edge that comes after a face which can have a tip: see [_Read._edgesToTrust].
+/// The mesh says which edges are straight or round ([MeshDto.edgeKinds]). An arc of less than about 30 degrees has too few points to find its centre
+/// from, and is left out. An older server does not say it, nor its own numbers for the edges. What that leaves in doubt is left out too: a wrong
+/// number would tie the sketch to another edge. That is an arc of less than about 60 degrees, a short edge along a round face that is not a
+/// cylinder, and every edge that comes after a face which can have a tip: see [_Read._edgesToTrust].
 class PartShapes {
   PartShapes(this._bodies);
 
@@ -299,7 +300,7 @@ class _Read {
     }
     bool isFlat(int face) => face < mesh.faceIsPlanar.length && mesh.faceIsPlanar[face];
     final along = {for (final MapEntry(key: face, value: its) in triangles.entries) if (!isFlat(face)) face: _wayAlong(its)};
-    final trusted = _edgesToTrust(mesh, isFlat, along);
+    final kinds = mesh.edgeKinds, trusted = kinds.isEmpty ? _edgesToTrust(mesh, isFlat, along) : const <int>{};
     final beside = <int, List<int>>{};
     for (final (face, ids) in mesh.faceEdgeIds.indexed) {
       for (final id in ids) {
@@ -314,13 +315,14 @@ class _Read {
 
     final centres = <int, Vector3>{};
     lines.forEach((id, line) {
-      if (line.length > 2) {
-        final centre = centreOf(line);
+      final kind = kinds[id], sure = kind != null || trusted.contains(id);
+      if (kind == null ? line.length > 2 : kind != 'line') {
+        if (kind != null && kind != 'circle') return;
+        final centre = centreOf(line, isRound: kind != null);
         if (centre == null) return;
         centres[id] = centre;
-        if (!trusted.contains(id)) return;
-        points.add(PartPoint(centre, ref('edge', id), PartPointKind.centre));
-      } else if (trusted.contains(id) && line.first.distanceTo(line.last) > samePlace && isStraight(id, line.last - line.first)) {
+        if (sure) points.add(PartPoint(centre, ref('edge', id), PartPointKind.centre));
+      } else if (sure && line.first.distanceTo(line.last) > samePlace && (kind != null || isStraight(id, line.last - line.first))) {
         edges.add(PartEdge(line.first, line.last, ref('edge', id)));
         points.add(PartPoint((line.first + line.last) * 0.5, ref('edge', id), PartPointKind.middle));
       }
@@ -389,9 +391,9 @@ class _Read {
     return normals.every((n) => n.dot(way).abs() < 1e-6) ? way : null;
   }
 
-  /// The edges whose number here is the server's too. The mesh leaves out edges without length and numbers the rest on, but the server counts them:
-  /// the tip of a cone, the pole of a ball, a corner where three rounded edges meet. They are only on a face that is round and no cylinder. Edges
-  /// are numbered face by face, so all that are on a face before the first such one are right.
+  /// For an older server: the edges whose number here is the server's too. The mesh leaves out edges without length and numbers the rest on, but
+  /// the server counts them: the tip of a cone, the pole of a ball, a corner where three rounded edges meet. They are only on a face that is
+  /// round and no cylinder. Edges are numbered face by face, so all that are on a face before the first such one are right.
   static Set<int> _edgesToTrust(MeshDto mesh, bool Function(int face) isFlat, Map<int, Vector3?> along) => {
         for (final (_, ids) in mesh.faceEdgeIds.indexed.takeWhile((f) => isFlat(f.$1) || along[f.$1] != null)) ...ids,
       };
@@ -459,9 +461,10 @@ class _Read {
   }
 }
 
-/// The centre of the circle that all of [line]'s points are on, or null when they are on none, or are too few to say.
-Vector3? centreOf(List<Vector3> line) {
-  if (line.length < 4) return null;
+/// The centre of the circle that all of [line]'s points are on, or null when they are on none, or are too few to say. [isRound]: it is known to
+/// be a circle or a part of one, so three are enough.
+Vector3? centreOf(List<Vector3> line, {bool isRound = false}) {
+  if (line.length < (isRound ? 3 : 4)) return null;
   final last = line.length - 1, closed = line.first.distanceTo(line.last) <= samePlace;
   final a = line[0], b = line[closed ? last ~/ 3 : last ~/ 2] - a, c = line[closed ? 2 * last ~/ 3 : last] - a;
   final n = b.cross(c), n2 = n.length2;

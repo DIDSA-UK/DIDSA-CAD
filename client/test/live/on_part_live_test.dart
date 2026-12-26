@@ -2,6 +2,7 @@
 import 'package:didsa_cad_client/api/document_api_client.dart' show BodyMeshDto;
 import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/sketch/sketch_screen.dart' show SketchReferenceSource;
+import 'package:didsa_cad_client/sketch3d/part_shapes.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_steps.dart';
 import 'package:didsa_cad_client/sketch3d/view_fit.dart' show ViewFit;
@@ -48,6 +49,38 @@ void main() {
       expect(got.warnings, isEmpty);
       expect(s.placeOf(s.lines.single.a), near(Vector3(300, 200, 170)));
       expect(s.placeOf(s.lines.single.b), near(Vector3(300, 200, 470)));
+    });
+
+    onPart('a line from the middle of an edge after a corner where three rounded edges meet', (w) async {
+      final outline = await w.later(() => w.part.outline(const [(0, 0), (300, 0), (300, 200), (0, 200)]));
+      final box = await w.later(() => w.part.extrude(outline.feature, 100));
+      final corner = Vector3(300, 200, 100);
+      await w.later(() async {
+        final body = (await w.part.bodies()).single;
+        final at = [
+          for (final e in PartShapes([body]).edges)
+            if (e.a.distanceTo(corner) < 1e-6 || e.b.distanceTo(corner) < 1e-6) e.ref.toJson(),
+        ];
+        expect(at, hasLength(3));
+        await w.part.post('fillet-features', {'edge_refs': at, 'radius': 20});
+      });
+      await w.open(middle: Vector3(200, 100, 150), mmPerPixel: 1.6);
+      // Where the round along the top goes over into the side: the last edge of all, and its number in the mesh is one too low.
+      final middle = Vector3(140, 200, 80);
+      await w.go(middle);
+      await w.h.towards(z, 60);
+      await w.h.type('300');
+      await w.h.press('line');
+      await w.h.answered();
+      expect(w.shown.placeOf(w.shown.lines.single.a), near(middle));
+      final follows = w.shown.relations.singleWhere((r) => r.part != null).part!;
+      expect(follows.edgeMiddle, isNotNull);
+
+      // It is that edge at the server too: it goes along when the box is made taller.
+      await w.later(() => w.part.call('PATCH', '/document/parts/${w.part.id}/extrude-features/$box', {'end_distance': 170}));
+      final got = await w.there();
+      expect(got.warnings, isEmpty);
+      expect(got.state.placeOf(got.state.lines.single.a), near(middle + z * 70));
     });
 
     onPart('a line on a sloping face', (w) async {

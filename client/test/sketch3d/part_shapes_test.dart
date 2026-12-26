@@ -72,6 +72,11 @@ void main() {
       expect(centreOf(arc(40, 2)), isNull);
       expect(centreOf([for (var i = 0; i < 9; i++) Vector3(i * 1.0, 0, 0)]), isNull);
     });
+    test('three points are enough when it is known to be round', () {
+      expect(centreOf(arc(40, 2), isRound: true), near(c, 1e-9));
+      expect(centreOf(arc(20, 1), isRound: true), isNull);
+      expect(centreOf([for (var i = 0; i < 3; i++) Vector3(i * 1.0, 0, 0)], isRound: true), isNull);
+    });
   });
 
   test('the drawn edges of an imported mesh are not the part\'s', () {
@@ -86,7 +91,7 @@ void main() {
   group('what the mesh leaves in doubt is left out:', () {
     /// A box that says its high y side, face 3, is round. Its triangles do not show how.
     final m = boxMesh(Vector3.zero(), Vector3.all(10)).mesh;
-    PartShapes withRound(int face) => PartShapes([
+    PartShapes withRound(int face, {Map<int, String> kinds = const {}}) => PartShapes([
           BodyMeshDto(
               bodyId: 'm',
               source: 'computed',
@@ -101,6 +106,7 @@ void main() {
                 topologyVertexIds: m.topologyVertexIds,
                 faceEdgeIds: m.faceEdgeIds,
                 faceIsPlanar: [for (var i = 0; i < 6; i++) i != face],
+                edgeKinds: kinds,
               )),
         ]);
     test('edges that may be short arcs, or have another number at the server', () {
@@ -112,6 +118,13 @@ void main() {
       expect(read.faces, hasLength(5));
     });
     test('all of them when the first face is in doubt', () => expect(withRound(0).edges, isEmpty));
+    test('none of them when the server says what each edge is', () {
+      final read = withRound(0, kinds: {for (var e = 0; e < 12; e++) e: e == 3 ? 'circle' : e == 7 ? 'other' : 'line'});
+      // Edge 3 is a short arc: two points, no centre.
+      expect(read.edges.map((e) => e.ref.index), unorderedEquals([for (var e = 0; e < 12; e++) if (e != 3 && e != 7) e]));
+      expect(read.points.where((p) => p.kind == PartPointKind.middle), hasLength(10));
+      expect(read.points.where((p) => p.kind == PartPointKind.centre), isEmpty);
+    });
   });
 
   test('a plane is picked in front of a face, and not behind it', () {
