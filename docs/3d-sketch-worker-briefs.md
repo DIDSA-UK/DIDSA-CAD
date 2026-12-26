@@ -20,8 +20,8 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **E4** | Flutter: drawing ends with a tick, and Walk becomes a plus sign, as the owner agreed | Strongest, high | Small; by E2's session, which knows the pad | DIDSA-CAD | E2's PR is ready | Merged, PR #575. What it adds: scope, section 5, "As built (brief E4)" |
 | **Edge numbers** | A fault older than this plan: after a corner where three rounded edges meet, every tool took another edge than the one picked | Strongest, high | Every edge pick in the app stands on it | DIDSA-CAD | E2 and E3 merged; beside E3's step 6 and E4 | Merged, PR #577. What it adds: `edge_ref_indices` and `edge_kinds` in the JSON of `/mesh`; scope, section 5, "As built (brief E3)" |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
-| **G1** | VR: the drawing rules and the session, no scene | Strongest, high | A new way of working, in another language | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | |
-| **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | Brief in outline |
+| **G1** | VR: the drawing rules and the session, no scene | Strongest, high | A new way of working, in another language | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | Merged, DIDSA-VR PR #140. What G2 and G3 call: the table in that PR |
+| **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | |
 | **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged | Brief in outline |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
@@ -520,11 +520,46 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **Say what you could not verify.**
 
-## Briefs G2 and G3 (outline)
+## Brief G2. VR: draw and change on the table
 
-The manager completes these when G1 is merged. Known now:
-- **G2: draw and change.** A "3D sketch" beside New sketch on the deck, only where `/health` lists `sketch_3d`. A new state in `table_editor.gd` beside `sketch` (`_process` 392, `_on_right_pressed` 894), its work in files of its own. The controller tip within reach, the laser beyond. The drawing plane as a glass sheet. The number pad on the deck with the tick and the plus of E4; right stick for the locks, B to finish. Labels, marks, select, sizes, relations, delete, drag a point. Undo by `can_undo` / `undo` (3916, 3924). Shown on the part when closed, opened again from the BUILD row (`build_tree.gd` 11, 49).
-- **G3: the rest.** Pull, Mirror, Box frame, Split, Bend; the part's corners, edges and faces; 3D lines and points in the table's other tools (`sketch_3d_ref` in point and axis refs, `sketch_3d_feature_id` and `sketch_3d_line_id` in path refs). A `guide_curves` entry can now be a 3D line: a table that reads it as 2D only will trip on it. Edges have `edge_ref_indices` in VR's topology already: check that every pick uses them.
+**Goal.** On the design table a user starts a 3D sketch, draws a frame with the right hand, changes it, leaves it and opens it again. **Not yours** (G3): Pull, Mirror, Box frame, Split, Bend; catching the part's corners, edges and faces; 3D lines in other tools; the server.
+
+**Repo:** DIDSA-VR, from `6c9d167` or later. Read its `CLAUDE.md`. DIDSA-CAD is public: clone it beside, to run its backend (`tools/start_backend.sh`) and to read `client/` and `docs/`. **Never take code from its `backend/` or `tools/`.**
+
+**Read:** the scope, section 5 "As built" of D, E1 and E4; the body of DIDSA-VR PR #140 (`gh api repos/DIDSA-UK/DIDSA-VR/pulls/140 -q .body`), which says what to call; `sketch3d/session.gd` (6k tokens) and `aim.gd`. In `scripts/design_table/` by `grep -n`, never whole (`table_editor.gd` is 48k tokens, `sketch_view.gd` 19k):
+
+| File | Symbols | For |
+|---|---|---|
+| `table_editor.gd` | `set_state` 199, `server_has` 380, `_process` 392, `_claim` 434, `_on_right_pressed` 894, `reopen_sketch` 1795, `new_sketch` 1860, `finish_sketch` 1880, `_build_view` 1913, `intent_back` 2429, `dimension_stick` 2735, `sync_undo_redo` to `redo` 3911-3985 | the state beside `sketch` |
+| `table_editor.gd`, `sketch_picks.gd` | `sync_rest_sketches` 1673 | a closed sketch on the part |
+| `table_ui.gd` | `_build_shell` 128, `_refresh_sketch_state` 502, `set_sketching` 607, `set_options` 674 | the deck |
+| `table_manip.gd` | from 170, `drive_input` | the grip, the stick, A and B |
+| `build_tree.gd` 11, 49, 88; `table_build.gd` 75, 412, 435, 461, 468 | | the BUILD row |
+| `design_table.gd` | 274, `editing_sketch` 841, `sketch_locked` 846, `pin_sketch_plane` 876 | |
+
+**Build,** in files of its own under `sketch3d/` (what is drawn, the hand, the pad), with only hooks in the files above:
+
+1. **Start.** "New 3D sketch" beside "New sketch", only where `server_has("sketch_3d")`. It needs a part on the table, and no plane. One sketch is open at a time, 2D or 3D. "Exit sketch" saves and closes; Cancel puts the sketch back as it was; both answer in words when the server does not do it, and the sketch stays open. Closing the table, "To arena" and opening another part go the way an open 2D sketch goes: nothing half open is left behind.
+2. **The hand.** With the controller's tip inside the sketch's reach, the tip draws; otherwise the laser. **The change between them must not flicker:** two distances, one to go in and a larger one to go out, and none while a line's trigger is down. The reach is a size in the world, turned into sketch mm at the table's scale. The deck and any window come first (`_claim`). The part can be moved, turned and scaled with the grips at any time, also in the middle of a run, unlike a 2D sketch, which locks its tilt: then `part_moved`.
+3. **Draw.** The lines, points, bends and joints; the line the next pull makes, before the pull; the plane as a faint glass sheet with its grid; where the line starts; a short text at the hand with what the pull does (`says`) and small marks for what is kept (`keeps`). Text faces the user and keeps its size when the part is scaled. A tip off the plane shows how far, and where the point would go.
+4. **Pad on the deck,** as E4 made it in the app: digits, point, delete; X, Y, Z locks; the plane (XY, YZ, XZ, or none) and tilt; **a tick that ends the run,** grey when none is under way; **a plus beside a typed number** that moves on by that number without drawing. The word "Walk" is never shown. Snap and Infer are the deck's switches.
+5. **Controller.** Trigger: draw, or select. B: ends the run; with no run, one step back; it never leaves the sketch. Right stick: the locks, one flick each way, only while a 3D sketch is open and the laser is not on a panel. Not the thumbstick clicks: they are taken (right: the keyboard; left: turning the part). Tell the manager if a button you need has another use.
+6. **Change.** A Draw / Select switch on the deck. Select: a pull picks a line, a point, a relation or a size, more pulls add; the options panel shows what is picked, with its length to type, the relations that can be made, and Delete. Holding the trigger on a point drags it, as far as it is free; one drag is one Undo. A refusal says why in words, and what is to blame lights up.
+7. **Undo and Redo** are the table's own buttons: while a 3D sketch is open they work inside it, and after it is closed on the feature, as with a 2D sketch.
+8. **At rest.** A closed 3D sketch is drawn on the part when it is visible, follows the eye and the BUILD tree's hidden rows, has its own name and icon in the BUILD tree, and opens from there. A server without 3D sketches, or a sketch with a kind this app does not know: it still shows what it can, and says so.
+9. **Speed.** 300 lines have to stay smooth on a Quest: one mesh for the lines rather than a node each, nothing rebuilt that did not change, no `look()` when neither the hand nor the sketch moved. Measure a frame's script time with 300 lines here, and say what it was.
+
+**Follow the 2D sketcher on the table** in colours, sizes, buttons, sounds and words, so that it feels like one tool. Where this brief and that differ, and it is not a rule of drawing in 3D, the 2D sketcher is right: say so in the PR.
+
+**Tests:** headless ones with `tests/helpers/table_rig.gd` and `fake_cad.gd` for each point above: tip to laser and back without flicker, the pad, B at each step, Undo across a drag, a refusal, exit and cancel with a failing server, another part opened in the middle; a 2D sketch before and after a 3D one works as before. One `e2e_` test on a real backend through the table: start, draw a portal, change a size, drag, undo, exit, reopen, exit. **Render pictures** (a `_render` test, Xvfb) of drawing, of Select with a size open, and of the closed sketch on a part: look at them yourself and put them in the PR. Run the whole headless suite and the render tests once at the end: you touch shared files.
+
+**Done when:** all of that passes, CI passes, both reviews are done, and the PR has: the pictures, a short list for the owner of what to try on the headset, and what G3 needs to know.
+
+**Say what you could not verify.** Nobody has tried any of this on a headset: reach, steadiness and text size are guesses, so keep them as named constants in one place.
+
+## Brief G3 (outline)
+
+The manager completes this when G2 is merged. Pull, Mirror, Box frame, Split, Bend; the part's corners, edges and faces; 3D lines and points in the table's other tools (`sketch_3d_ref` in point and axis refs, `sketch_3d_feature_id` and `sketch_3d_line_id` in path refs). A `guide_curves` entry can now be a 3D line: a table that reads it as 2D only will trip on it. Edges have `edge_ref_indices` in VR's topology already: check that every pick uses them. A Revolve's axis must lie in its sketch's plane. The server refuses a 3D line as the X axis of a 2D sketch, a plane across one, a loft's profile, and Split's tool. A `delete` answer can have ids in `made`. Fill `drawing.part` once and make a new `Targets.Part` when the bodies change. Corners, edges and faces of a real body have not been tried from VR's session yet.
 
 ## Not yet briefed
 
@@ -532,12 +567,10 @@ The manager completes these when G1 is merged. Known now:
 
 ## Hand-over
 
-**26 Dec 2026, manager.** A to F, S and E1 to E3 are merged. The manager ran every live test on a real server before merging (42 of 42 at E3's last PR), and 30,000 random deletes on S's rule. **In flight:** E4 (the tick and the plus), the edge numbers (a session of their own), G1.
-**DIDSA-VR `6b8808f` is still the head of its `main`:** the plan's base is right for both repos.
-**The owner owes:** whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. **They can try E1 to E3 now;** what they say goes to a small PR, or into the whole-plan fixes. **Next:** G2's brief when G1 is merged, then G3's, then the whole-plan review.
+**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers and G1 are merged. Before each merge the manager ran the live tests on a real server, or for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G2; DIDSA-CAD PR #578 (a second Undo on a slow server was lost; G1 found it).
+**DIDSA-VR `6b8808f` was the head of its `main` when G1 started:** the plan's base is right for both repos.
+**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** G3's brief when G2 is merged, then the whole-plan review.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
-
-**An older fault E3 found, to be fixed in a PR of its own by E3's session, after its own PR:** the mesh response does not send `edge_ref_indices`, so the app takes an edge's place in the mesh for its `SubShapeRef.index`. They differ after a degenerate edge: a box with one corner rounded has 21 edges, wrong from id 19 (checked by the manager). Every edge pick in the app has this. Check of that PR: the edge picked is the edge that gets rounded, on such a body.
 
 **To settle later:**
 - There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
