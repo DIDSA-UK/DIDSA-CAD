@@ -84,7 +84,7 @@ extension _Tools on Sketch3DScreenState {
     );
   }
 
-  /// In place of Done, Walk and Line.
+  /// In place of the tick and Line.
   Widget _toolEnd() {
     final active = session.mode == Sketch3DMode.draw, next = session.tool == DrawTool.box && !_drawing.isTyped;
     return Row(children: [

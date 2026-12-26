@@ -17,7 +17,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | Merged, PR #568. What it adds: scope, section 5, "As built (brief E1)" |
 | **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged | Merged, PR #570. What it adds: scope, section 5, "As built (brief E2)" |
 | **E3** | Flutter: faces and corners of the part in the sketch; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged; beside E2 | Merged, PRs #571 and #574. What it adds: scope, section 5, "As built (brief E3)" |
-| **E4** | Flutter: drawing ends with a tick, and Walk becomes a plus sign, as the owner agreed | Strongest, high | Small; by E2's session, which knows the pad | DIDSA-CAD | E2's PR is ready | |
+| **E4** | Flutter: drawing ends with a tick, and Walk becomes a plus sign, as the owner agreed | Strongest, high | Small; by E2's session, which knows the pad | DIDSA-CAD | E2's PR is ready | PR #575. What it adds: scope, section 5, "As built (brief E4)" |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
 | **G1** | VR: the drawing rules and the session, no scene | Strongest, high | A new way of working, in another language | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | |
 | **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | Brief in outline |
