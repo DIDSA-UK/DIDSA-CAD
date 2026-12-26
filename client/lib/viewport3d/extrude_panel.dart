@@ -536,7 +536,7 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   static const String _pickedItem = 'picked';
   static const String _keptItem = 'kept';
 
-  static bool _isPicked(AxisRefDto? direction) => direction?.edgeRef != null || direction?.sketchLineRef != null;
+  static bool _isPicked(AxisRefDto? direction) => direction?.edgeRef != null || direction?.sketchLineRef != null || direction?.sketch3DRef != null;
 
   static String? _directionItem(AxisRefDto? direction) =>
       direction == null ? null : direction.fixedAxis ?? (_isPicked(direction) ? _pickedItem : _keptItem);

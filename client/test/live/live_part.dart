@@ -23,11 +23,15 @@ class LivePart {
     await ApiConfig.load();
   }
 
-  Future<dynamic> call(String method, String path, [Object? body]) async {
+  Future<http.Response> tried(String method, String path, [Object? body]) async {
     final r = http.Request(method, Uri.parse('$liveServer$path'))
       ..headers.addAll({'X-API-Key': liveKey, 'X-Document-Session': ApiConfig.sessionId, 'Content-Type': 'application/json'})
       ..body = body == null ? '' : jsonEncode(body);
-    final answer = await http.Response.fromStream(await _client.send(r));
+    return http.Response.fromStream(await _client.send(r));
+  }
+
+  Future<dynamic> call(String method, String path, [Object? body]) async {
+    final answer = await tried(method, path, body);
     expect(answer.statusCode, inInclusiveRange(200, 299), reason: '$method $path ${answer.body}');
     return answer.body.isEmpty ? null : jsonDecode(answer.body);
   }
@@ -39,9 +43,9 @@ class LivePart {
     id = (await call('POST', '/document/parts', {'name': 'p'}))['id'] as String;
   }
 
-  /// A 2D sketch on XY with a closed run of lines through [corners], and maybe a circle.
-  Future<({String feature, String sketch, List<String> lines, String? circle})> outline(List<(num, num)> corners, {(num, num)? circle, num radius = 10}) async {
-    final made = await post('features/sketch', {'plane': 'XY'}), k = '/sketch/sketches/${made['sketch_id']}';
+  /// A 2D sketch on XY, or on the [plane] feature, with a closed run of lines through [corners], and maybe a circle.
+  Future<({String feature, String sketch, List<String> lines, String? circle})> outline(List<(num, num)> corners, {(num, num)? circle, num radius = 10, String? plane}) async {
+    final made = await post('features/sketch', plane == null ? {'plane': 'XY'} : {'plane_feature_id': plane}), k = '/sketch/sketches/${made['sketch_id']}';
     Future<String> point((num, num) at) async => (await call('POST', '$k/points', {'x': at.$1, 'y': at.$2}))['id'] as String;
     final points = [for (final c in corners) await point(c)], lines = <String>[];
     for (var i = 0; i < points.length; i++) {

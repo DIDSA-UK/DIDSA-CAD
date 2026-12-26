@@ -920,7 +920,7 @@ class PlanTranslator {
           targetBodyIds: [for (final t in step.targetBodyIds) _resolveId(t, ids)],
           thickness: step.thickness,
           guideCurves: [
-            for (final guide in step.guideCurves) _entityRefs(plan, ids, sketchIds, guide),
+            for (final guide in step.guideCurves) [for (final ref in _entityRefs(plan, ids, sketchIds, guide)) _asPathRef(ref)],
           ],
         );
         return feature.id;
@@ -1260,9 +1260,11 @@ class PlanTranslator {
       final names = ref.substring(slash + 1).split('-')..sort();
       return PathRefDto.sketch3DLine(featureId: _resolveId(ref.substring(0, slash), ids), lineId: names.join('-'));
     }
-    final r = _entityRefs(plan, ids, sketchIds, [ref]).single;
-    return PathRefDto.sketchEntity(sketchId: r.sketchId, entityType: r.entityType, entityId: r.entityId);
+    return _asPathRef(_entityRefs(plan, ids, sketchIds, [ref]).single);
   }
+
+  static PathRefDto _asPathRef(SketchEntityRefDto r) =>
+      PathRefDto.sketchEntity(sketchId: r.sketchId, entityType: r.entityType, entityId: r.entityId);
 
   /// Every plan axis (`AiAxisStep`: Revolve's axis, Pattern's directions and axis, Move Body's rotation axis): an Origin axis
   /// as it is, a sketch line as the Sketch Line it became.

@@ -4965,6 +4965,12 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - What departs from the brief is in `docs/3d-sketch-scope.md`, section 5, "As built (brief E2)". Taps, counted by `copies_test.dart`: portal frame 30, table 28 (the investigation had 31 and 30).
 - Tests: `copies_test.dart` and the live test (not in CI). Open: a phone, a real mouse.
 
+## 2026-12-26 — 3D sketch: its lines and points in other tools (3D sketch session E3, step 6)
+
+- **Sweep, Swept Surface, both Lofts' guides, both Revolves, Extrude's direction, Pattern, Move Body, Move Face and Fill Surface** take a 3D line; **Plane (three points) and a 2D sketch's origin** take a 3D point. Opened again, they show it as they show a 2D one. What is not taken, and why: `docs/3d-sketch-scope.md`, section 5, "As built (brief E3, step 6)".
+- **Mended on the way:** an Extrude with a 3D line as its direction broke the panel when opened; Move Body did not show its axis when opened; a Revolve about an axis off its sketch's plane was refused in code, not words.
+- Tests: `tools_3d.dart` holds the steps; `tools_3d_test.dart` runs them on a fake server, `live/tools_3d_live_test.dart` on a real one (not in CI). Open: a phone, a real mouse.
+
 ## 2026-12-26 — The edge picked is the edge that is used (3D sketch plan, edge numbers)
 
 - **The fault:** after a corner where three rounded edges meet, a cone's tip or a ball, Fillet, Chamfer, axes, paths and every other tool took another edge than the one picked, or none. Shown first with failing tests on a real server (Fillet, Chamfer, a Revolve's axis).
