@@ -1216,7 +1216,7 @@ def _fill_surface_dependencies(part: Part, feature: FillSurfaceFeature) -> tuple
 
 
 def used_up_sketch_ids(part: Part, excluded: frozenset[str] = frozenset()) -> frozenset[str]:
-    """The sketches, 2D and 3D, that a Feature of `part` (not one of `excluded`) is made from: its profile, a section, a path, a guide or
+    """The sketches, 2D and 3D, that a Feature of `part` (not one of `excluded`: rolled back, or nothing came of it) is made from: its profile, a section, a path, a guide or
     a boundary. An app takes them out of sight, as what was made from them stands there now. A line that only gives an axis or a direction,
     and what a plane or another sketch stands on, does not count; nor does a Curve, which no app but the flat one shows."""
     used: set[str | None] = set()

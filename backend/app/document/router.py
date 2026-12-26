@@ -10778,21 +10778,18 @@ def get_assembly_mesh_glb(
 
     sketches: dict[str, list[dict]] = {}
     if include_sketches:
-        for shown_part_id in dict.fromkeys(instance.part_id for instance in visible_instances):
-            shown_part = document.parts[shown_part_id]
-            own = shown_part is root_part  # the two sets are for the requested Part only
-            hidden = shown_part.hidden_feature_ids | (frozenset(hidden_feature_ids) if own else frozenset())
-            makers = [f for f in shown_part.features if f.produces in (Produces.BODY, Produces.SURFACE)]
-            # A Body that is hidden, or that the coarse tier leaves out, is one all the same.
-            out_of_the_mesh = bool(makers) and (tier == "coarse" or any(f.id in hidden for f in makers))
+        # What the presenter does not show is not an observer's to have, whatever the query asks: no sketch of a hidden component, none that
+        # is hidden, and no rollback to get at one that is used up.
+        observer = view_token is not None
+        for shown_part_id in dict.fromkeys(i.part_id for i in visible_instances if not (observer and i.hidden)):
+            own = shown_part_id == root_part.id  # the two sets are for the requested Part only
             found = part_sketch_lines(
-                shown_part,
-                has_body=bool(geometry_by_part_id[shown_part_id].vertices) or out_of_the_mesh,
-                excluded=frozenset(rollback_excluded_feature_ids) if own else frozenset(),
-                hidden=hidden,
-                whole_part=tier == "full",
+                document.parts[shown_part_id],
+                excluded=frozenset(rollback_excluded_feature_ids) if own and not observer else frozenset(),
+                hidden=frozenset(hidden_feature_ids) if own else frozenset(),
+                quick=tier == "coarse",
             )
-            if view_token is not None:  # what the presenter does not show is not an observer's to have
+            if observer:
                 found = [sketch for sketch in found if not sketch.hidden]
             if found:
                 sketches[shown_part_id] = [sketch_extras(s.feature_id, s.is_3d, s.hidden, s.polylines) for s in found]

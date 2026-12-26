@@ -172,7 +172,7 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 **As built (brief G4, the server), what it sends:**
 - **`GET .../assembly-mesh.glb?include_sketches=true`** (`glb.sketches` in `api_features`). The file's own `extras.sketches` is `{part_id: [{feature_id, is_3d, hidden, lines}]}`, once for a part however often it is placed. `lines` are polylines, each `[x1, y1, z1, x2, y2, z2, ...]`, in the part's own frame and in mm. The nodes of such a part have `extras.part_id`.
 - **Every placed part already had a node,** without a `mesh` when it has no body. The brief said it had none; it was the VR app that left those out. So that is unchanged.
-- **`hidden`** is saved hidden, or used up: as a profile, a section, a path, a guide or a boundary of a body or surface. A line that only gives an axis or a direction is not used up, nor is anything in a part of which no body came. **An observer of a live session gets the rest, not the hidden ones** (`docs/live-sessions-scope.md`, section 7).
+- **`hidden`** is saved hidden, or used up: as a profile, a section, a path, a guide or a boundary of a body or surface. A line that only gives an axis or a direction is not used up, nor is a sketch of which nothing came (an open profile, say). **An observer of a live session gets the rest, not the hidden ones** (`docs/live-sessions-scope.md`, section 7).
 - **Left out:** construction lines, loose points, and a sketch with nothing else in it. Text comes as its outlines.
 - **A sketch that no longer solves** keeps the shape it had. One whose plane is lost is left out: nothing says where it is.
 

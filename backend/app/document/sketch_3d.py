@@ -64,6 +64,7 @@ _UNUSABLE = {
 }
 LOST = "lost_reference"
 _SHORTEST_EDGE = 1e-6
+_FLATTEST_ARC = 1e-9
 
 
 class Sketch3DEntityLost(OwnReferenceUnresolved):
@@ -319,7 +320,7 @@ def _bent(solved: SolvedSketch3D, index_of: dict[str, int]) -> Iterator[tuple[in
         at = places[corner]
         out = [_unit(sub(places[_other(line, corner)], at)) for line in pair]
         tangent = bend_tangent(radius, at, *(add(at, way) for way in out))
-        if tangent <= _SHORTEST_EDGE:  # the lines are as good as straight on: there is no arc to make, and OCCT refuses to
+        if tangent**2 / (2 * radius) <= _FLATTEST_ARC:  # how far the arc stands out: OCCT makes none from three points in a row
             continue
         for line, way in zip(pair, out):
             cut[line.id, corner] = add(at, times(way, tangent))

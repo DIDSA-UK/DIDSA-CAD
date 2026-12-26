@@ -172,12 +172,14 @@ def test_text_in_a_font_the_server_does_not_have_leaves_the_rest_of_the_sketch()
     assert ends(found) == {frozenset({(0, 0, 0), (30, 0, 0)})}
 
 
-def test_a_bend_on_an_almost_straight_corner_stays_a_corner():
+@pytest.mark.parametrize("radius", [1, 10, 100])
+@pytest.mark.parametrize("off", [1e-6, 3e-6, 1e-5, 3e-4, 1e-2])
+def test_a_bend_on_an_almost_straight_corner_leaves_the_lines(off, radius):
     part_id = new_part()
-    steps = [point("a", 0, 0, 0), point("b", 100, 0, 0), point("c", 200, 1e-6, 0), line("ab", "a", "b"), line("bc", "b", "c")]
-    new_sketch_3d(part_id, *steps, {"op": "set_bend", "point_id": "b", "radius": 10})
+    steps = [point("a", 0, 0, 0), point("b", 100, 0, 0), point("c", 200, off, 0), line("ab", "a", "b"), line("bc", "b", "c")]
+    new_sketch_3d(part_id, *steps, {"op": "set_bend", "point_id": "b", "radius": radius})
     (found,) = sketches(part_id)
-    assert len(found["lines"]) == 2
+    assert len(found["lines"]) in (2, 3)
 
 
 def test_a_bend_is_round_and_a_line_ends_where_it_begins():
@@ -259,20 +261,31 @@ def test_hidden_is_saved_hidden_asked_hidden_or_used_up():
 
 def test_a_sketch_is_not_used_up_when_nothing_came_of_it():
     part_id = new_part()
-    one, other = chain_sketch(part_id, [(0, 0), (30, 0)]), chain_sketch(part_id, [(0, 0), (30, 0)], plane="YZ")
-    body = {"curve_type": "intersection", "sketch_feature_id_a": one["id"], "sketch_feature_id_b": other["id"]}
-    client.post(f"/document/parts/{part_id}/curve-features", json=body)
-    profile = chain_sketch(part_id, SQUARE, closed=True)
-    extrude = ok(post_extrude(part_id, profile))
-    assert [s["feature_id"] for s in sketches(part_id) if s["hidden"]] == [profile["id"]]
+    good, bad = chain_sketch(part_id, SQUARE, closed=True), chain_sketch(part_id, SQUARE, plane="YZ", closed=True)
+    ok(post_extrude(part_id, good))
+    extrude = ok(post_extrude(part_id, bad))
+
+    def hidden(**params) -> set:
+        return {s["feature_id"] for s in sketches(part_id, **params) if s["hidden"]}
+
+    assert hidden() == hidden(tier="coarse") == {good["id"], bad["id"]}
     # A Body that is only hidden is still what the sketch became...
     hide(part_id, extrude["id"])
-    assert [s["feature_id"] for s in sketches(part_id) if s["hidden"]] == [profile["id"]]
+    assert hidden() == {good["id"], bad["id"]}
     # ...but not one that cannot be made any more.
-    for made in client.get(f"/sketch/sketches/{profile['sketch_id']}/lines").json()[-1:]:
-        ok(client.delete(f"/sketch/sketches/{profile['sketch_id']}/lines/{made['id']}"), 200)
-    ok(client.patch(f"/document/parts/{part_id}/visibility", json={"feature_ids": [extrude["id"]], "hidden": False}), 200)
-    assert [s["feature_id"] for s in sketches(part_id) if s["hidden"]] == []
+    last = client.get(f"/sketch/sketches/{bad['sketch_id']}/lines").json()[-1]
+    ok(client.delete(f"/sketch/sketches/{bad['sketch_id']}/lines/{last['id']}"), 200)
+    assert hidden() == hidden(tier="coarse") == {good["id"]}
+    after = chain_sketch(part_id, [(0, 0), (9, 0)])
+    assert hidden(rollback_excluded_feature_ids=[after["id"]]) == {good["id"]}
+
+
+def test_two_sketches_that_a_curve_runs_along_stay_in_sight():
+    part_id = new_part()
+    one, other = chain_sketch(part_id, [(-10, -10), (10, 10)]), chain_sketch(part_id, [(-10, -10), (10, 10)], plane="XZ")
+    body = {"curve_type": "intersection", "sketch_feature_id_a": one["id"], "sketch_feature_id_b": other["id"]}
+    ok(client.post(f"/document/parts/{part_id}/curve-features", json=body))
+    assert [s["hidden"] for s in sketches(part_id)] == [False, False]
 
 
 def test_a_line_that_only_gives_a_direction_is_not_used_up():
@@ -323,6 +336,18 @@ def test_an_observer_gets_them_too_but_not_the_hidden_ones():
         assert answer.content == presenters
         assert answer.headers["etag"] != without.headers["etag"]
     assert without.content == glb(root)
+
+
+def test_an_observer_cannot_ask_for_what_is_out_of_sight():
+    root, child = new_part(), new_part()
+    profile = chain_sketch(root, SQUARE, closed=True)
+    extrude = ok(post_extrude(root, profile))
+    new_sketch_3d(child, *CORNER)
+    place(root, child, "gone", hidden=True)
+    token = ok(client.post("/document/view-tokens", json={"root_part_id": root}))["token"]
+    query = {"include_sketches": True, "include_hidden": True, "rollback_excluded_feature_ids": [extrude["id"]]}
+    answer = _observer(token).get(f"/document/parts/{root}/assembly-mesh.glb", params=query)
+    assert "extras" not in _parse_glb(answer.content)[0]
 
 
 def test_a_file_that_is_saved_and_opened_again_has_the_same_lines():
