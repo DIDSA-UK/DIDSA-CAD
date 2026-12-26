@@ -4970,3 +4970,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **Sweep, Swept Surface, both Lofts' guides, both Revolves, Extrude's direction, Pattern, Move Body, Move Face and Fill Surface** take a 3D line; **Plane (three points) and a 2D sketch's origin** take a 3D point. Opened again, they show it as they show a 2D one. What is not taken, and why: `docs/3d-sketch-scope.md`, section 5, "As built (brief E3, step 6)".
 - **Mended on the way:** an Extrude with a 3D line as its direction broke the panel when opened; Move Body did not show its axis when opened; a Revolve about an axis off its sketch's plane was refused in code, not words.
 - Tests: `tools_3d.dart` holds the steps; `tools_3d_test.dart` runs them on a fake server, `live/tools_3d_live_test.dart` on a real one (not in CI). Open: a phone, a real mouse.
+
+## 2026-12-26 — 3D sketch: a tick ends the run, and a plus adds a distance (3D sketch session E4)
+
+- **On the pad, "Done" is the 2D line tool's tick, and "Walk" is gone.** A plus stands beside a typed number while a line is under way; it does what Walk did. Shift+Enter does the same, also by eye. Only `sketch_3d_screen.dart` and the words in the shortcut list changed.
+- Details: `docs/3d-sketch-scope.md`, section 5, "As built (brief E4)". Picture: `docs/3d-sketch-screenshots/phone-plus.png`.
+- Tests: `sketch_3d_screen_test.dart`, the live test. Open: a phone, a real mouse.
