@@ -22,7 +22,9 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
 | **G1** | VR: the drawing rules and the session, no scene | Strongest, high | A new way of working, in another language | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | Merged, DIDSA-VR PR #140. What G2 and G3 call: the table in that PR |
 | **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | Merged, DIDSA-VR PR #141. Where it departs from the brief, and what G3 needs: that PR |
-| **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged | |
+| **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged || Steps 1 to 3 merged, DIDSA-VR PR #142; steps 4 and 5 under way |
+| **G4** | A part with only sketches lives in the VR world, its lines can be gripped, and the user chooses which sketches show | Strongest, high | Parts without a mesh are new everywhere in the world | DIDSA-VR, DIDSA-CAD | G3's first PR merged; beside G3 and G5 | |
+| **G5** | VR: zoom to any size on the design table, cut off at its edges, turning about what is in view | Strongest, high | How the part is handled is felt all the time | DIDSA-VR | G3's first PR merged; beside G3 and G4 | |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
@@ -583,19 +585,73 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **Say what you could not verify.**
 
+## Brief G4. Parts with only sketches in the VR world
+
+**What the owner asked for,** 26 Dec 2026: "VR should accept sketch only parts in the world and the sketch lines should show and be grabable. Sketch visibility should be controlled, if all sketches are visible it will be too busy."
+
+**Goal.** A part without a body, but with something drawn in it, stands in the world like any other part: its lines show, it can be gripped, moved, hidden, put on the table and back, saved and opened again. The user chooses which sketches show. **Not yours:** the table's zoom (G5), the flat app.
+
+**Repos:** DIDSA-CAD for the server (its own PR first), then DIDSA-VR, from `3ec95c4` or later. Read both `CLAUDE.md`s. **No code from DIDSA-CAD's `backend/` or `tools/` goes into DIDSA-VR.**
+
+**How it is today:** `assembly-mesh.glb` has no node for a part without a body, so such a part is not in the world at all after a file is opened. A new one is a placeholder box (`main.gd` `add_blank_part` 2963, `_blank_out` 3339) and the table discards it (`design_table.gd` `is_blank`, `_discard_blank`, `_keeps_sketches`). The world finds parts by the group `grabbable_parts` and takes it that they have a mesh.
+
+**Build:**
+
+1. **The server sends the lines.** `GET .../assembly-mesh.glb?include_sketches=true`: a node for every placed part, also one without a body when it has a sketch with something in it, and once per part the lines of its sketches in the part's own frame: for each sketch its feature id, whether it is 3D, whether it is hidden (saved hidden, or used up by a feature), and its polylines, with circles, arcs, splines and bends already as points; no construction lines. Per part, not per placement. Without the parameter the answer is byte for byte what it was. Announce it in `/health`'s features. Mind the size: a part with no sketch adds nothing. The view token's cache key has the query in it already: check that observers get it too.
+   Read `router.py` 10316-10800 by `grep -n` (`_walk_assembly_glb_instances`, `_assembly_glb_part_mesh_data`), `mesh_export.py`, `sketch_3d` in the scope, section 5. Say in the PR what a sketch that no longer solves gives.
+2. **The part in the world.** A part with only sketches is a node of its own, with no box. Its size, place, frame and thumbnail come from its lines; one flat or straight sketch gives a box with no thickness, so nothing may divide by it. Go through **every** reader of `grabbable_parts` and of a part's mesh (about 30 places) and list in the PR what each does with such a part: grip, laser, nudge, turn, two hands, undo, hide and show, isolate, frame, save pose, rooms and their walls, section, view modes, scenes, live sessions, the assembly tree. Mates, Measure, Section and Appearance may say in words that it has no body.
+3. **Gripping lines.** A line is thin: laser and grip take the nearest line within a reach that is a size in the world, named constants, and a real body in front wins. The whole part lights up as it does for a body, and moves by its lines.
+4. **Which sketches show.** A switch **Sketches** beside the other view choices on the wrist tablet, remembered in Settings:
+   - **Where there is no body** (the start value): only parts with only sketches show theirs;
+   - **All:** also the sketches of parts with bodies, except those saved hidden or used up by a feature;
+   - **None.**
+   And for one part, "Show sketches" / "Hide sketches" in its row menu in the assembly tree, which counts before the switch. A sketch hidden with the eye on the table is hidden in the world. A part that shows nothing can still be found in the tree. Thinner and quieter than on the table; one mesh for each part's lines, not a node for each line.
+5. **The table.** A part with something drawn goes back to the world like any part, so the question from G3 ("Do it again to discard it") goes. Only a part with nothing drawn is discarded, as before. When its last body is deleted but a sketch is left, the lines stand in for it; when the first body comes, the body does. A server without `include_sketches`: as before this brief, question included.
+
+**Tests:** the server's (a 2D and a 3D sketch, on a face, hidden, used by an extrude, an empty one, a part placed twice, a nested one, old answer unchanged); headless ones in VR for each point; an `e2e_` test: draw a frame on a new part, To arena, grip and move it, save, open the file again, it is there with its lines, put it on the table, sweep it, it has a body. Render pictures of the three choices with several parts: look at them and put them in the PR. Whole suites once at the end, in parts beside each other.
+
+**Done when:** all of that passes, CI passes in both repos, both reviews are done for each PR, and the PR has the pictures, the list of readers, and what to try on the headset. **Say what you could not verify.**
+
+## Brief G5. VR: zoom to any size on the design table
+
+**What the owner asked for,** 26 Dec 2026: "On the design table [...] the zoom level is restricted to keep the part on the table but this means small sketches become impossible to zoom to a usable size. It should be able to zoom to any level and the design table clips it similar to design rooms, check center of rotation when the centre of the part ends up being way off the table e.g. zooming in on the end of a long beam because the sketch is at one end."
+
+**Goal.** On the table a part can be made as large or as small as the user wants, with or without a sketch open. What does not fit is cut off at the table's edges. Turning, moving and letting go all go by what is in view, not by the middle of a part that may be metres away. **Not yours:** the world's own scale; rooms; which sketches show (G4).
+
+**Repo:** DIDSA-VR, from `3ec95c4` or later. Read its `CLAUDE.md`.
+
+**How it is today** (`scripts/design_table/`): with no sketch open the scale stops at 3 times the fitted size (`table_pose.gd` `MAX_SCALE`, Settings `table_max_scale`, `design_table.gd` `max_user_scale` 863); with a sketch open it goes from 0.02 to 200. A 2D sketch is cut off at its window (`sketch_clip.gd`); **a 3D sketch is not cut off at all,** so at a large scale the part fills the room. Everything else goes by the pivot, the middle of the part's box:
+- `table_manip.gd` `_finish`: with a sketch open, letting go pulls the **middle** back over the slab, so a beam zoomed in at its end jumps; with none open, a middle beyond the slab sends the part to the arena;
+- `drive_input`: the stick turns about the middle, and A and B push along the line to it and hold it over the slab;
+- `laser_on_part` and `part_radius`: a ball round the middle, which grows with the scale;
+- `_animate_pose` moves the middle and the scale separately, so the view swings when both are large.
+
+**Read:** `table_pose.gd`, `table_manip.gd`, `sketch_clip.gd`, `scripts/room/room_clip.gd` and `clip_common.gdshaderinc`, whole; `design_table.gd` 725-945 and 1340-1440 and `sketch3d/view.gd`, `hand.gd` by `grep -n`; `docs/design-table.md` "Handling the part".
+
+**Build:**
+
+1. **Any size.** The limits are only there to keep the numbers sound, and are sizes in the world, not multiples of the fitted size: from the whole part a few centimetres long to about 1 mm of the part shown as 25 cm. Measure where single precision starts to shake on a part of 10 m, and say so. The setting for the largest scale goes. Reset brings the fitted size back. With a 3D sketch open **Fit** fits the sketch; with none open and something selected, the selection.
+2. **The table cuts it off.** A box over the slab, its footprint and up to a height that suits a standing user, as a room does with its walls: the part, its edge lines, highlights, planes, axes, sketches at rest, and an open 3D sketch with its marks and texts. The same mechanism as the sketch window and the rooms, not a third one. An open 2D sketch keeps its own window. A part that fits is not cut and looks exactly as today. Show softly where it is cut, so that it does not look like the part's end. **What is cut off can not be pointed at, picked or snapped to,** by laser or tip, and does not stop the laser on its way to what is in view.
+3. **The middle of what is in view** takes the pivot's place wherever a hand or stick needs one: the part's own middle as long as that is over the slab, otherwise the point of the part nearest the middle of the box over the slab, on the open sketch if there is one. It stays the same during one turn of the stick, and changing it never moves the part. Two hands go on turning and zooming about the point between them, and a wrist turn about the hand.
+4. **Letting go** never makes the part jump. While it is larger than the table, sliding only slides, and it leaves by **To arena**; when it fits, it is carried off as today. If nothing of it would be left in view it comes back just far enough. The laser counts as on the part when it meets what is in view.
+5. **Sizes that must not grow with the scale:** the sketch planes' squares, axes, labels, reach, snap and line widths, checked at the smallest and the largest scale; and the time a frame takes when a large part is cut (say what it is).
+
+**Tests:** pure ones for the maths; headless with `table_rig.gd` for a beam of 6000 mm with a sketch at its end: zoom to 50 times there, let go, turn with the stick, slide, let go: the end stays in view and nothing jumps; the same with a 2D and a 3D sketch open; picking beyond the cut takes nothing; To arena and Reset from a large scale; a part that fits, as before. Render pictures of the beam's end at the fitted size, large, and with a 3D sketch open: look at them and put them in the PR. Whole headless suite and render tests once at the end, in parts beside each other.
+
+**Done when:** all of that passes, CI passes, both reviews are done, and the PR has the pictures and what to try on the headset. **Say what you could not verify.**
+
 ## Not yet briefed
 
 - **An idea of the owner's, not yet decided (25 Dec 2026): points from a file.** "A path to place points via CSV or importing ply [...] this would assist AI and allow imports from other software." What is known: CSV fits a 3D sketch well (`name, x, y, z`, and which points are joined); it has to ask for the unit and which way is up, because this app is Y up and much other software is Z up. A PLY is a mesh or a scan, often with very many points; a sketch holds 1,000 lines. The app reads PLY as a mesh today and refuses one without faces (`client/lib/mesh_viewer/mesh_data.dart:122-170`). AI plans can already place named points (F).
 
 ## Hand-over
 
-**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers, G1, G2 and the lost second Undo (#578) are merged. Before each merge the manager ran the live tests on a real server, for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G3.
+**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers, G1, G2 and the lost second Undo (#578) are merged. Before each merge the manager ran the live tests on a real server, for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G3's second PR (its steps 4 and 5), and G4 and G5, which the owner asked for on 26 Dec: their words are in the briefs.
 **DIDSA-VR `6b8808f` was the head of its `main` when G1 started:** the plan's base is right for both repos.
-**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** the whole-plan review when G3 is merged.
+**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** the whole-plan review when G3, G4 and G5 are merged.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
 
 **To settle later:**
-- **A part without a body can not go to the arena in VR:** it is discarded when it leaves the table, frame and all. G3 makes the table ask first. Whether the arena should hold such a part is the owner's to say; it is work of its own.
 - There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
 - When server processes overlap, numpy's threads get in each other's way: a 300-member edit took 2.7 s instead of 50 ms, and `OPENBLAS_NUM_THREADS=1` cured it (75 ms). For the whole-plan fixes: set it in the Docker image, and check that nothing else slows down.
 - An AI plan with a very large frame and every member sized is slow to check (F's review: 298 sized lines 58 s, 118 lines 2.8 s): sizes that say nothing new are dropped one solve at a time. For the whole-plan fixes.
