@@ -29,7 +29,7 @@
 The full rules, with the table of keys and buttons, are in the investigation, 4.1. In short:
 
 1. **3D Sketch** in the Add menu opens on the part, with the origin as the only point. The view turns a little to one side.
-2. Point, type a length, press **Line**. **Walk** moves without drawing. **Plane** turns a visible plane on; then type a length and an angle, or across and up.
+2. Point, type a length, press **Line**; the tick ends the run, as in the 2D line tool. The small **plus** beside a typed number adds another distance before drawing: 6000, plus, 1500, Line. **Plane** turns a visible plane on; then type a length and an angle, or across and up.
 3. A line goes to the point it is aimed at, on the plane or off it, and the plane moves there too. **Snap** and **Infer** are two switches, as on the VR table: Snap is what catches the cursor, Infer is what is kept.
 4. The view always says what the next tap does, and what will be kept.
 5. A finished run stays selected: **Pull** and **Mirror** copy it.
@@ -134,7 +134,7 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **Each tool is a mode of its own** (`DrawTool`, `sketch_3d_tools.dart`) with its boxes on the pad, a dashed preview, "Will make n lines", and Cancel. Afterwards the app is back in the mode the tool was started from. Turn keeps the tool open.
 - **Pull has two boxes, Apart and Copies.** Joined corners get a third line, so a bend there is taken off, and the app says so.
 - **A mirror goes through the point under the cursor,** and the view does not follow the preview while you aim: the far side can be out of sight until it is made.
-- **Box frame starts from the picked point,** or from the origin in an empty sketch. Its three directions are X, Y and −Z at first; the axis keys turn them round. They show no plus sign: that is kept for Walk (brief E4).
+- **Box frame starts from the picked point,** or from the origin in an empty sketch. Its three directions are X, Y and −Z at first; the axis keys turn them round. They show no plus sign: that is for adding a distance (brief E4).
 - **Split leaves the line whole** and puts points on it, as the server does. The app offers 200 bays at most.
 - **Bend shows the largest radius that fits.** The faint sharp corner stays, because it is the point the sizes hold.
 - **What a step made is selected,** unless you selected something else before the answer came.
@@ -151,6 +151,12 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **Not done: step 6,** 3D lines and points in other tools. It is a PR of its own.
 - **By itself the view goes no closer than it was** on a part, and the origin only counts for it once a line uses it. Zoom to fit shows the sketch.
 - **The numbers of the edges** (found by E3, put right afterwards): an edge's number in the mesh is not its number in the body after an edge without length, which the mesh leaves out: the tip of a cone, the pole of a ball, a corner where three rounded edges meet. The JSON of `/mesh` now has `edge_ref_indices` and `edge_kinds` ("line", "circle", "ellipse", "other"), and `MeshDto.fromJson` turns every edge id into the body's number, for all tools. The sketch then catches every straight edge and every round one's centre. From an older server, without the lists, it leaves out what it cannot be sure of, as before.
+
+**As built (brief E4), where it says more than the brief or departs from it:**
+- **The word "Walk" is only in the code now** (`walk`, `walked`), and in the names and notes of `docs/3d-sketch-cases.json`, which no user sees. Those are unchanged, so VR's reading of them is too.
+- **The plus has a place of its own that is kept free while a line is under way,** so nothing moves when it comes. On a plane it is the place of the button that changes between length and angle, and across and up: that button is there until something is typed. It would have wiped the number anyway.
+- **By touch there is no moving by eye any more:** the plus needs a number. Shift+Enter still does both.
+- **The tick stands on the pad all the time,** grey when no line is under way. In 2D it comes and goes.
 
 **As built (brief F), AI plans:**
 - **The server turns a plan's `sketch_3d` step into the sketch** (`ai_plan_sketch_3d.py`), for the dry run and for `POST .../ai-sketch-3d-features`, so the two cannot differ. A line's id is its two point names, sorted and joined by `-`.

@@ -4971,6 +4971,12 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **Mended on the way:** an Extrude with a 3D line as its direction broke the panel when opened; Move Body did not show its axis when opened; a Revolve about an axis off its sketch's plane was refused in code, not words.
 - Tests: `tools_3d.dart` holds the steps; `tools_3d_test.dart` runs them on a fake server, `live/tools_3d_live_test.dart` on a real one (not in CI). Open: a phone, a real mouse.
 
+## 2026-12-26 — 3D sketch: a tick ends the run, and a plus adds a distance (3D sketch session E4)
+
+- **On the pad, "Done" is the 2D line tool's tick, and "Walk" is gone.** A plus stands beside a typed number while a line is under way; it does what Walk did. Shift+Enter does the same, also by eye. Only `sketch_3d_screen.dart` and the words in the shortcut list changed.
+- Details: `docs/3d-sketch-scope.md`, section 5, "As built (brief E4)". Picture: `docs/3d-sketch-screenshots/phone-plus.png`.
+- Tests: `sketch_3d_screen_test.dart`, the live test. Open: a phone, a real mouse.
+
 ## 2026-12-26 — The edge picked is the edge that is used (3D sketch plan, edge numbers)
 
 - **The fault:** after a corner where three rounded edges meet, a cone's tip or a ball, Fillet, Chamfer, axes, paths and every other tool took another edge than the one picked, or none. Shown first with failing tests on a real server (Fillet, Chamfer, a Revolve's axis).
