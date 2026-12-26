@@ -163,6 +163,60 @@ void main() {
       ]);
     });
 
+    group("an edge's id is the server's number for it:", () {
+      // Three edges, the middle one of two pieces; the server counts one without length after the first.
+      MeshDto read(Map<String, dynamic> lists) => MeshDto.fromJson({
+            'vertices': <List<double>>[],
+            'normals': <List<double>>[],
+            'triangle_indices': <List<int>>[],
+            'edges': List.filled(24, 0.0),
+            'edge_ids': [0, 1, 1, 2],
+            'face_edge_ids': [
+              [0, 1],
+              <int>[],
+              [1, 2],
+            ],
+            ...lists,
+          });
+      const asSent = [0, 1, 1, 2];
+
+      test('edge_ref_indices is used for the edges and those round a face alike', () {
+        final mesh = read({
+          'edge_ref_indices': [0, 2, 3],
+          'edge_kinds': ['line', 'circle', 'other'],
+        });
+        expect(mesh.edgeIds, [0, 2, 2, 3]);
+        expect(mesh.faceEdgeIds, [
+          [0, 2],
+          <int>[],
+          [2, 3],
+        ]);
+        expect(mesh.edgeKinds, {0: 'line', 2: 'circle', 3: 'other'});
+      });
+
+      test('they stay as they are from an older server, and for a body that is only a mesh', () {
+        for (final lists in [
+          <String, dynamic>{},
+          {'edge_ref_indices': <int>[], 'edge_kinds': <String>[]},
+          {'edge_ref_indices': null, 'edge_kinds': null},
+        ]) {
+          final mesh = read(lists);
+          expect(mesh.edgeIds, asSent);
+          expect(mesh.faceEdgeIds.last, [1, 2]);
+          expect(mesh.edgeKinds, isEmpty);
+        }
+      });
+
+      test('a list that is too short is not used at all', () {
+        final mesh = read({
+          'edge_ref_indices': [0, 2],
+          'edge_kinds': ['line', 'line'],
+        });
+        expect(mesh.edgeIds, asSent);
+        expect(mesh.edgeKinds, isEmpty);
+      });
+    });
+
     test('defaults face_edge_ids to [] when the key is absent (older fixtures)', () {
       final dto = BodyMeshDto.fromJson({
         'body_id': 'boss-1',

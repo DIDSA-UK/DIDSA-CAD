@@ -79,15 +79,24 @@ void main() {
     expect(shapes.faces.any((f) => f.covers(Vector3(60, 50, 80))), isFalse, reason: 'the hole');
   });
 
-  live('nothing is wrong after three rounded edges that meet', (part, api) async {
+  live('all is read, and right, after three rounded edges that meet', (part, api) async {
     final box = await part.outline(const [(0, 0), (100, 0), (100, 60), (0, 60)]);
     await part.extrude(box.feature, 20);
     final corner = Vector3(100, 60, 20);
     await round(part, 5, [(corner, Vector3(0, 60, 20)), (corner, Vector3(100, 0, 20)), (corner, Vector3(100, 60, 0))]);
     final shapes = await agrees(part, api);
-    // ignore: avoid_print
-    print('${shapes.edges.length} of 15 straight edges');
-    expect(shapes.edges, isNotEmpty);
+    expect(shapes.edges, hasLength(15));
+    // Of the arcs at both ends of the three rounds.
+    expect(shapes.points.where((p) => p.kind == PartPointKind.centre), hasLength(6));
+  });
+
+  live('all is read, and right, when every edge is rounded', (part, api) async {
+    final box = await part.outline(const [(0, 0), (100, 0), (100, 60), (0, 60)]);
+    await part.extrude(box.feature, 20);
+    await round(part, 3, [for (final e in PartShapes(await part.bodies()).edges) (e.a, e.b)]);
+    final shapes = await agrees(part, api);
+    expect(shapes.edges, hasLength(24));
+    expect(shapes.points.where((p) => p.kind == PartPointKind.centre), hasLength(24));
   });
 
   live('a short arc is not taken for a straight edge', (part, api) async {
@@ -97,6 +106,7 @@ void main() {
     await round(part, 5, [(Vector3(100, 0, 0), Vector3(100, 0, 30))]);
     final shapes = await agrees(part, api);
     expect(shapes.edges.where((e) => (e.a - e.b).length < 2), isEmpty);
-    expect(shapes.edges.length, greaterThanOrEqualTo(13));
+    // Five upright edges less one, two along the round, and five at each end.
+    expect(shapes.edges, hasLength(16));
   });
 }

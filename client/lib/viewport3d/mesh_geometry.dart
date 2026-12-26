@@ -159,6 +159,7 @@ MeshDto renderMirrorCorrectedMesh(MeshDto mesh) {
     topologyVertices: negateZTriples(mesh.topologyVertices),
     topologyVertexIds: mesh.topologyVertexIds,
     faceEdgeIds: mesh.faceEdgeIds,
+    edgeKinds: mesh.edgeKinds,
   );
 }
 

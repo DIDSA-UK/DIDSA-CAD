@@ -119,6 +119,7 @@ List<(MeshDto, Json)> splitMeshByLook(MeshDto mesh, String bodyId, Json whole, M
           topologyVertexIds: mesh.topologyVertexIds,
           faceEdgeIds: mesh.faceEdgeIds,
           faceIsPlanar: mesh.faceIsPlanar,
+          edgeKinds: mesh.edgeKinds,
         ),
         g.$1,
       ),

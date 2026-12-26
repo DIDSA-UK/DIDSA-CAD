@@ -1755,6 +1755,8 @@ class MeshDto {
   // const [] for backward compatibility with fixtures/fakes that predate
   // this stage and omit these keys entirely (same pattern as `edges` above).
   final List<int> faceIds;
+  // Each is the `SubShapeRef.index` of its edge, so a picked edge can be sent as it is and a saved one found again: [MeshDto.fromJson] sees to it.
+  // They can have gaps, so none is a place in a list.
   final List<int> edgeIds;
   final List<List<double>> topologyVertices;
   final List<int> topologyVertexIds;
@@ -1775,6 +1777,10 @@ class MeshDto {
   // every other id list here.
   final List<bool> faceIsPlanar;
 
+  /// "line", "circle" (an arc too), "ellipse" or "other" for each of [edgeIds]. Empty when the server does not say, and then the numbers of the
+  /// edges are not certain either: see [MeshDto.fromJson].
+  final Map<int, String> edgeKinds;
+
   MeshDto({
     required this.vertices,
     required this.normals,
@@ -1786,30 +1792,44 @@ class MeshDto {
     this.topologyVertexIds = const [],
     this.faceEdgeIds = const [],
     this.faceIsPlanar = const [],
+    this.edgeKinds = const {},
   });
 
-  factory MeshDto.fromJson(Map<String, dynamic> json) => MeshDto(
-        vertices: _triples(json['vertices'] as List),
-        normals: _triples(json['normals'] as List),
-        triangleIndices: (json['triangle_indices'] as List)
-            .map((t) => (t as List).map((v) => v as int).toList())
-            .toList(),
-        // Defaults to empty rather than required: older fixtures/fakes in
-        // tests predate Stage 11 and omit this key entirely.
-        edges: (json['edges'] as List?)?.map((v) => (v as num).toDouble()).toList() ?? const [],
-        faceIds: (json['face_ids'] as List?)?.map((v) => v as int).toList() ?? const [],
-        edgeIds: (json['edge_ids'] as List?)?.map((v) => v as int).toList() ?? const [],
-        topologyVertices: json['topology_vertices'] == null
-            ? const []
-            : _triples(json['topology_vertices'] as List),
-        topologyVertexIds:
-            (json['topology_vertex_ids'] as List?)?.map((v) => v as int).toList() ?? const [],
-        faceEdgeIds: (json['face_edge_ids'] as List?)
-                ?.map((ids) => (ids as List).map((v) => v as int).toList())
-                .toList() ??
-            const [],
-        faceIsPlanar: (json['face_is_planar'] as List?)?.map((v) => v as bool).toList() ?? const [],
-      );
+  /// The server's `edge_ids` leave out edges without length (where three rounded edges meet, the tip of a cone), but a `SubShapeRef` counts them.
+  /// `edge_ref_indices` has the right number for each id, and here, and nowhere else, the one becomes the other. An older server does not send it,
+  /// and a body that is only a mesh has none: then the ids stay as they are, which is wrong after such an edge.
+  factory MeshDto.fromJson(Map<String, dynamic> json) {
+    final edgeIds = (json['edge_ids'] as List?)?.cast<int>() ?? const <int>[];
+    final faceEdgeIds = [for (final ids in json['face_edge_ids'] as List? ?? const []) (ids as List).cast<int>()];
+    final numbers = (json['edge_ref_indices'] as List?)?.cast<int>() ?? const <int>[];
+    final kinds = (json['edge_kinds'] as List?)?.cast<String>() ?? const <String>[];
+    // All of them or none: a mix would give two edges one number.
+    final known = numbers.isNotEmpty && [edgeIds, ...faceEdgeIds].every((ids) => ids.every((id) => id < numbers.length));
+    List<int> numbered(List<int> ids) => [for (final id in ids) known ? numbers[id] : id];
+    return MeshDto(
+      vertices: _triples(json['vertices'] as List),
+      normals: _triples(json['normals'] as List),
+      triangleIndices: (json['triangle_indices'] as List)
+          .map((t) => (t as List).map((v) => v as int).toList())
+          .toList(),
+      // Defaults to empty rather than required: older fixtures/fakes in
+      // tests predate Stage 11 and omit this key entirely.
+      edges: (json['edges'] as List?)?.map((v) => (v as num).toDouble()).toList() ?? const [],
+      faceIds: (json['face_ids'] as List?)?.map((v) => v as int).toList() ?? const [],
+      edgeIds: numbered(edgeIds),
+      topologyVertices: json['topology_vertices'] == null
+          ? const []
+          : _triples(json['topology_vertices'] as List),
+      topologyVertexIds:
+          (json['topology_vertex_ids'] as List?)?.map((v) => v as int).toList() ?? const [],
+      faceEdgeIds: [for (final ids in faceEdgeIds) numbered(ids)],
+      faceIsPlanar: (json['face_is_planar'] as List?)?.map((v) => v as bool).toList() ?? const [],
+      edgeKinds: {
+        if (known && kinds.length == numbers.length)
+          for (final (id, kind) in kinds.indexed) numbers[id]: kind,
+      },
+    );
+  }
 
   static List<List<double>> _triples(List raw) =>
       raw.map((t) => (t as List).map((v) => (v as num).toDouble()).toList()).toList();

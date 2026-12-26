@@ -2056,6 +2056,8 @@ def _mesh_vertex_data(mesh_data: MeshData) -> MeshVertexData:
         topology_vertex_ids=mesh_data.topology_vertex_ids,
         face_edge_ids=mesh_data.face_edge_ids,
         face_is_planar=mesh_data.face_is_planar,
+        edge_ref_indices=mesh_data.edge_ref_indices,
+        edge_kinds=mesh_data.edge_kinds,
     )
 
 

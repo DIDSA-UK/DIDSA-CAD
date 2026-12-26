@@ -3473,6 +3473,11 @@ class MeshVertexData(BaseModel):
     # `face_edge_ids` above. Defaults to [] for the same backward-
     # compatibility reason as every other id list here.
     face_is_planar: list[bool] = []
+    # `edge_ref_indices[edge id]` is that edge's `SubShapeRef.index`: `edge_ids` leaves out edges without length, a reference counts them. Empty
+    # for a body that is only a mesh, whose edges no reference can name. An app that does not know this list still sends the edge id, as before.
+    edge_ref_indices: list[int] = []
+    # `edge_kinds[edge id]`: "line", "circle" (an arc too), "ellipse" or "other". Empty when `edge_ref_indices` is.
+    edge_kinds: list[str] = []
 
 
 class BodyMeshResponse(BaseModel):
