@@ -1215,6 +1215,22 @@ def _fill_surface_dependencies(part: Part, feature: FillSurfaceFeature) -> tuple
     return tuple(deps)
 
 
+def used_up_sketch_ids(part: Part, excluded: frozenset[str] = frozenset()) -> frozenset[str]:
+    """The sketches, 2D and 3D, that a Feature of `part` (not one of `excluded`) is made from: its profile, a section, a path, a guide or
+    a boundary. An app takes them out of sight, as what was made from them stands there now. A line that only gives an axis or a direction,
+    and what a plane or another sketch stands on, does not count."""
+    used: set[str | None] = set()
+    for feature in part.features:
+        if feature.id in excluded:
+            continue
+        used.update(getattr(feature, name, None) for name in ("sketch_feature_id", "sketch_feature_id_a", "sketch_feature_id_b"))
+        used.update(section.sketch_feature_id for section in getattr(feature, "sections", ()))
+        guides = (ref for guide in getattr(feature, "guide_curves", ()) for ref in guide)
+        for ref in (*getattr(feature, "path_refs", ()), *getattr(feature, "boundary_refs", ()), *guides):
+            used.add(_sketch_or_edge_ref_dependency(part, ref))
+    return frozenset(f.id for f in part.features if f.id in used and isinstance(f, (SketchFeature, Sketch3DFeature)))
+
+
 def transitive_dependents(nodes: list[GraphNode], feature_id: str) -> set[str]:
     """B2: every node that transitively depends on `feature_id` - directly,
     or via a chain of `depends_on` edges - plus `feature_id` itself. This is

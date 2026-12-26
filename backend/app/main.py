@@ -108,6 +108,7 @@ API_FEATURES = [
     "sweep.thin",
     # docs/3d-sketch-scope.md: `/sketch-3d-features`, and `sketch_3d_ref` wherever an axis or a point is taken, `sketch_3d_line_id` in a path.
     "sketch_3d",
+    "glb.sketches",  # assembly-mesh.glb takes `include_sketches`: the lines of every Part's sketches, so a Part without a Body can be shown
     # The same in an AI plan's steps: `thickness` / `thickness_direction` (extrude, revolve, sweep), extrude `draft_angle` / `draft_outward`,
     # `end_type` "through_all" / `end_side`, and `direction`.
     "ai_plan.thin_wall",

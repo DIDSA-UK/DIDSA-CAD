@@ -288,6 +288,17 @@ def path_segments(
     return made
 
 
+def drawn_edges(solved: SolvedSketch3D) -> list[TopoDS_Edge]:
+    """Every line of a sketch as it is drawn: not the construction lines, and with its bends. A corner where one of the two lines is a
+    construction line stays sharp, as in a path."""
+    places = solved.places()
+    lines = {line.id: line for line in solved.answer.state.lines if not line.construction}
+    index_of = {line_id: index for index, line_id in enumerate(lines)}
+    made = {index_of[line.id]: [line_edge(places[line.a], places[line.b])] for line in lines.values()}
+    made.update((index, bent.edges) for index, bent in _bent(solved, index_of))
+    return [edge for edges in made.values() for edge in edges]
+
+
 def _bends_that_fit(state: Sketch3D) -> dict[str, float]:
     bends = {bend.point_id: bend.radius for bend in state.bends}
     while (bad := check_bends(dataclasses.replace(state, bends=[b for b in state.bends if b.point_id in bends]))) is not None:
