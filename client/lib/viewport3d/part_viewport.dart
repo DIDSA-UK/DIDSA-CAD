@@ -827,7 +827,8 @@ class PartViewport extends StatefulWidget {
   /// controlled-widget pattern [selectedPlane] already uses.
   final Set<ReferencePlaneKind> hiddenReferencePlanes;
 
-  /// A plane is what is asked for now (a new sketch, a mirror): the default planes are picked all over, also in front of or behind the model.
+  /// A plane is what is asked for now (a new sketch, a mirror, a section): the default planes are picked all over, not only by their border, where
+  /// the model is behind them. Where it is in front, the nearer is picked as ever.
   final bool planesFirst;
 
   /// Every default plane is hidden.

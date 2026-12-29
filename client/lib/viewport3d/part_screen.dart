@@ -1594,6 +1594,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   bool get _referencePlanesForcedVisible =>
       _planeSelectionMode || _confirmingSketchOrientation || _mirrorStep == _MirrorStep.pickingPlane || _extrudeEndPicking;
 
+  /// What is picked now is most often a plane ([PartViewport.planesFirst]). Not Measure and mates, which take a face as often: for them an
+  /// Origin plane is picked by its border where the model is behind it.
+  bool get _planeAskedFor =>
+      _referencePlanesForcedVisible || _splitStep == _SplitStep.pickingTool || (_sectionPanelOpen && _activeSectionId != null);
+
   /// Sectioning Tool: every live section plane - transient VIEW state, never
   /// a `Feature` (see `section_plane.dart`'s own doc comment for the full
   /// "why"). Persisted only as a client-only stash in the native save file
@@ -34790,7 +34795,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   onCreatePlaneTap: _onCreatePlaneFeatureTap,
                   selectedCreatePlaneFeatureId: _selectedCreatePlaneFeatureId,
                   onPlaneTap: _onPlaneTap,
-                  planesFirst: _referencePlanesForcedVisible,
+                  planesFirst: _planeAskedFor,
                   onBackgroundTap: _onViewportBackgroundTap,
                   // Sectioning Tool - see `section_plane.dart`/`section_gizmo.dart`.
                   // Placement is live for the whole time [SectionPanel] is

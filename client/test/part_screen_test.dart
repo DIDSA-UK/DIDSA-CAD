@@ -2874,6 +2874,19 @@ void main() {
       expect(find.byKey(const ValueKey('start-tile-Section')), findsOneWidget);
     });
 
+    for (final (tool, wanted) in [('Section', true), ('Measure', false)]) {
+      testWidgets('$tool ${wanted ? 'asks for a plane, so an origin plane is picked all over' : 'takes faces as often as planes'}', (tester) async {
+        await pumpScreen(tester);
+        expect(tester.widget<PartViewport>(find.byType(PartViewport)).planesFirst, isFalse);
+        await tapStartCommand(tester, tool, tab: 'evaluate');
+        if (tool == 'Section') {
+          await tester.tap(find.widgetWithText(FilledButton, 'Add Section'));
+          await tester.pump();
+        }
+        expect(tester.widget<PartViewport>(find.byType(PartViewport)).planesFirst, wanted);
+      });
+    }
+
     testWidgets('the lens switch swaps the tabs in place, and the Assembly lens drops the Part-only tabs', (tester) async {
       await pumpScreen(tester);
       await openStartMenu(tester);
@@ -13429,6 +13442,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ribbon-New Sketch')));
       await tester.pump();
       expect(find.text('Tap a reference plane for the new sketch'), findsOneWidget);
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).planesFirst, isTrue);
     });
 
     testWidgets('the tree pane can be folded away and brought back, and dragged wider', (tester) async {
