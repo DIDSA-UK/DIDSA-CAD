@@ -646,16 +646,13 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 ## Hand-over
 
-**26 Dec 2026, manager.** Every session is merged, G4 and G5 (which the owner asked for on 26 Dec: their words are in the briefs) included, and the lost second Undo (#578). Before each merge the manager ran the PR's tests against a real server where it had any. **In flight:** the whole-plan review, one session for each repo.
+**26 Dec 2026, manager.** Every session is merged, G4 and G5 (which the owner asked for on 26 Dec: their words are in the briefs) included, and the lost second Undo (#578). Before each merge the manager ran the PR's tests against a real server where it had any. **In flight:** nothing. The whole-plan review is done and its fixes are merged (29 Dec: DIDSA-CAD PR #586, DIDSA-VR PR #146).
 **The owner decided on 26 Dec:** guests in a live session may see sketch lines (`docs/live-sessions-scope.md`, section 7).
-**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying the app and the headset goes to a small PR. **Next:** check and merge the two sessions' fixes, then give the owner one list of checks for their devices (from the PRs' "to try" lists), tell the planning session, and stop. Fabrications waits for the owner to say that the 3D sketch works.
+**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying the app and the headset goes to a small PR. **Next:** the owner tries it ("What the owner is asked to check", below). Fabrications waits for the owner to say that the 3D sketch works.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
 
 **To settle later:**
-- `tests/table_zoom.gd` in DIDSA-VR ("a Fit that is under way") takes the slab to be 60 cm wide, and fails when another test has left a smaller table in the test settings. For the whole-plan fixes.
 - There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
-- When server processes overlap, numpy's threads get in each other's way: a 300-member edit took 2.7 s instead of 50 ms, and `OPENBLAS_NUM_THREADS=1` cured it (75 ms). For the whole-plan fixes: set it in the Docker image, and check that nothing else slows down.
-- An AI plan with a very large frame and every member sized is slow to check (F's review: 298 sized lines 58 s, 118 lines 2.8 s): sizes that say nothing new are dropped one solve at a time. For the whole-plan fixes.
 
 ## Whole-plan review
 
@@ -698,3 +695,52 @@ Two sessions beside each other, each with a fresh view: **R1** for DIDSA-CAD, **
 - **The last fixes of #562, #567, #568, #571, #574 and #575, and all of #578,** had tests but no review of their own. This review saw them only as part of the whole.
 
 ### R2. DIDSA-VR
+
+(Copied from DIDSA-VR PR #146, which is merged.)
+
+**Looked at:** `6b8808f` to `8ba6d9a` (PRs 140 to 145) as one change, with `/code-review high` and by hand. The tool's second look did not finish, so its two findings are from its first pass. By hand: the joins between the PRs, the seam with the server, and the joins named as not reviewed again (#143 `a457fc1`, `6113675`; #144 `620b60f`; #145 `f96f53e`, `9a794d2`, and `laser_pick.gd`). No fault found in those joins. Not read by hand line by line: the 3D sketch's own drawing rules (`drawing`, `proposal`, `steps`, `targets`, `view`, `pad` and the like) and most shaders.
+
+**Found and fixed** (each shown by a failing check first):
+- Left the table with a sketch open, or before the part was made again: the bodies in the world stayed old. Shown on a real server too.
+- A new shape on its way went onto the next part on the table.
+- A part with only points or construction lines was discarded if it left before its features were read.
+- Redo of a feature on one of several bodies was refused. Shown on a real server too.
+- A script error when an axis was asked for too early.
+- `tests/table_zoom.gd` failed after a test that left a smaller table.
+- A changed 2D sketch that was left open when the part went did not count as something to save, so another file could be opened over it without a question.
+- From R1: a bend between a line and a construction line was drawn round. The server keeps that corner sharp (compared on a real server). Now VR does too.
+
+**Found right:** the shared cases are the same file in both repos; the flags in `/health` have the same names on both sides; where three rounded edges meet, VR and the server mean the same edges and corners by their numbers (new check on a real server).
+
+**Left, small:**
+- Paint that the assembly puts on a part goes from it after any real change of its shape, until the paint tool or a load puts it back. Older than this plan. (Read, not run.)
+- Leaving right after Apply, before the server has answered, still leaves the old shape in the world. Older than this plan. (Read, not run.)
+- Joining a session while calls of a 3D sketch still wait could send the last ones to the presenter's address. (Read, not run.)
+- A used sketch that is shown with the eye on the table stays hidden in the world.
+- The Bend tool still shows an arc before you confirm it at such a corner, and does not say that it stays sharp.
+- The two that #145 named: a guest sees the sketch of a part whose bodies are all hidden; a sub-assembly held by its own line can not be let go on the table.
+
+`/code-review medium` ran twice on this PR; what it found important is fixed. The fixes for its second run, and the bend from R1 (the last two commits), were tested but not reviewed again.
+
+**Never tested, or only on a computer:** everything here ran without a headset. How the late change of a part in the world looks, and the time it takes on a Quest, are not known. Not tried: an old server or an old app with files from the new one, and the other way round; the flags for that were only read.
+
+### What the owner is asked to check
+
+The owner drew a few examples during the plan (25 Dec). Nothing since then was tried by a person, and nothing on a headset. Update the server, the app and VR together first.
+
+**Phone or computer**
+1. New 3D Sketch, draw a portal: tap, tap, tap, tick. Swipe along an axis, type a length.
+2. Select: tap a line, type its length; tap a second line, set an angle; drag a white point. Are lines and labels easy to hit with a finger, and does the bar leave enough room?
+3. Pull the portal into three copies, Split the beam, Bend a corner. Undo all, Redo all.
+4. On a box: draw from a corner, make the box taller. Does the line follow?
+5. Sweep a small circle along the lines.
+6. A sketch of a real size, on the server the owner uses: is it quick enough?
+
+**Headset**
+1. Draw the same portal by hand and with the laser. Does the change between the two come where one expects it? Is the text readable?
+2. Draw on the corners of a part; Sweep along the lines.
+3. Table: zoom in on the end of a long part, turn it, Fit, Reset.
+4. To arena with only a sketch: see it, grip it near a line (3 cm), point at it from 1 m and 4 m. Sketches: All, in a real assembly.
+5. Leave the table with a sketch open: the part in the arena is up to date.
+6. If there are two headsets: a guest sees the lines, and not the hidden sketches.
+
