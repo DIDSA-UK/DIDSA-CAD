@@ -9,7 +9,7 @@ import time
 import numpy as np
 import pytest
 
-from app.sketch3d.models import ORIGIN, Bend3D, PlaneAt, PointAt, Sketch3D, Sketch3DError
+from app.sketch3d.models import ORIGIN, Bend3D, Line3D, PlaneAt, Point3D, PointAt, Sketch3D, Sketch3DError
 from app.sketch3d.solver import Problem
 from app.sketch3d.steps import edit, solve
 from app.sketch3d.validate import check_state
@@ -471,8 +471,23 @@ def test_a_bend_that_the_part_left_no_room_for_stands_in_the_way_of_nothing():
     still = {"op": "set_bend", "point_id": "c", "radius": 4000}
     assert refusal(stuck, still) == {"type": "invalid_step", "index": 0, "reason": "bend_too_short", "point_id": "c"}
     state.bends = [Bend3D("b", 5000), Bend3D("c", 500)]
-    crowd = [point("n", 1, 2, 3), {"op": "set_bend", "point_id": "b", "radius": 500}]  # b fits now, and c, which did, does not
-    assert refusal(edit(state, []), *crowd) == {"type": "invalid_step", "index": 1, "reason": "bend_too_short", "point_id": "c"}
+    crowd = [point("n", 1, 2, 3), {"op": "set_bend", "point_id": "b", "radius": 500}]  # each fits alone, and c was there first
+    assert refusal(edit(state, []), *crowd) == {"type": "invalid_step", "index": 1, "reason": "bend_too_short", "point_id": "b"}
+
+
+@pytest.mark.parametrize("step", [{"op": "set_bend", "point_id": "x", "radius": None}, point("n", 1, 2, 3), {"op": "move", "points": {"x": [-130, 0, 0]}}])
+def test_a_bend_that_was_left_out_does_not_push_out_one_that_is_made(step):
+    """x and z are made, and y between them is not. When there is room beside x, y would fit, but then z would not."""
+    places = {"w": (-100, 900, 0), "x": (-100, 0, 0), "y": (0, 0, 0), "z": (0, 0, 100), "v": (0, 900, 100)}
+    names = list(places)
+    state = Sketch3D(
+        points=[Point3D(name, *at) for name, at in places.items()],
+        lines=[Line3D(f"l{a}{b}", a, b) for a, b in zip(names, names[1:])],
+        bends=[Bend3D(name, 60) for name in "xyz"],
+    )
+    answer = edit(state, [step])
+    assert [w["point_id"] for w in answer.warnings if w["type"] == "bend_too_short"] == ["y"]
+    assert {b.point_id for b in answer.state.bends} >= {"y", "z"}
 
 
 @pytest.mark.parametrize(

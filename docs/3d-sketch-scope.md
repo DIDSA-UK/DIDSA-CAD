@@ -183,7 +183,7 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **A part with only points or construction lines** is kept, but nothing of it shows in the world.
 
 **As built (whole-plan review), where it changes the above:**
-- **A bend that was left out already stands in the way of nothing.** An edit is refused only for a bend that it sets itself, or that fitted before it. `warnings` names every bend that is left out, not just the first.
+- **A bend that was left out already stands in the way of nothing.** An edit is refused only for a bend that it sets itself, or that fitted before it. It comes back when there is room beside the bends that are made. `warnings` names every bend that is left out, not just the first.
 - **A corner with a construction line stays sharp everywhere,** also when the other line is not one. The app drew half an arc there.
 - **A `dry_run` of `edit` is no change** to a live session: `X-Document-Revision` stays.
 - **An app from before this plan** can not list the features of a part in which a Loft is guided by a 3D line: it takes every guide for a line of a 2D sketch. Nor can it show the warning of a 3D sketch. The server can not tell which app asks. So the apps have to be updated with the server.

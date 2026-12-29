@@ -555,10 +555,12 @@ class Work:
         problem = self._solve_with_ties()
         if self.added or any(self.made.values()):
             dropped = self._leave_out_implied(problem)
+        # A bend that was left out before this edit (the part has changed since it was made) stands in the way of nothing: it stays a warning, and
+        # goes behind the others, so that it takes only the room they leave.
+        before = {point_id for point_id in bends_left_out(self._first) if "bend " + point_id not in self.step_of}
+        self.bends = dict(sorted(self.bends.items(), key=lambda bend: bend[0] in before))
         sketch = self.state()
         if left_out := bends_left_out(sketch):
-            # One that was left out before this edit (the part has changed since it was made) stands in the way of nothing: it stays a warning.
-            before = bends_left_out(self._first)
             for point_id, why in left_out.items():
                 index = self.step_of.get("bend " + point_id)
                 if index is not None or point_id not in before:

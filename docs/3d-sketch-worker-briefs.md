@@ -671,7 +671,7 @@ Two sessions beside each other, each with a fresh view: **R1** for DIDSA-CAD, **
 29 Dec 2026, on `a154633`. Everything between `75c3859` and that belongs to the plan. The review's own second look did not finish; its first gave five findings, and the joins between sessions were then read and tried by hand (deleting what others use, OCCT errors, old and new files, mates, both apps' rules). Each finding was run before it was fixed.
 
 **Found and fixed**
-1. **A bend that no longer fits locked the sketch** (A, B, E2). When the part got smaller under it, every edit was refused, also one that had nothing to do with it, and with two such bends neither could be taken off. Now only a bend that the edit itself sets or breaks is refused.
+1. **A bend that no longer fits locked the sketch** (A, B, E2). When the part got smaller under it, every edit was refused, also one that had nothing to do with it, and with two such bends neither could be taken off. Now only a bend that the edit itself sets or breaks is refused. The review of these fixes found a gap in this one (a bend that came back could push out a third, and the edit was refused); that is fixed too, with a test and 7,079 random edits.
 2. **The app drew half an arc where a line meets a construction line** (E2 against B and G4). The server makes that corner sharp in a Sweep and in what it sends to VR. Now the app does too.
 3. **The list of features failed (500) when OCCT threw in another feature** and the part had a 3D sketch (B). The sketch now opens, and says what it lost.
 4. **A dry run counted as a change** (A against live sessions): each guest fetched the whole model again. No app sends one today.
