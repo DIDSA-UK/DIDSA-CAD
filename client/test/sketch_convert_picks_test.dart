@@ -118,6 +118,10 @@ void main() {
       expect(preferOpenSketch(theirLine, ownPoint, 'open'), same(ownPoint));
       expect(preferOpenSketch(theirPoint, ownLine, 'open'), same(theirPoint));
       expect(preferOpenSketch(theirPoint, null, 'open'), same(theirPoint));
+      // Aimed at theirs, ten pixels off this sketch's: theirs, unless the tap would take this sketch's anyway.
+      final farPoint = HoverHit(entity: ownPoint.entity, rayT: 1, pixelDistance: 11);
+      expect(preferOpenSketch(theirPoint, farPoint, 'open'), same(theirPoint));
+      expect(preferOpenSketch(theirPoint, farPoint, 'open', slackPixels: double.infinity), same(farPoint));
     });
 
     test("the viewport's hit test (what preferEntityPickIncludesOtherSketches turns on) finds another sketch's entity with the id the backend knows", () {

@@ -1303,6 +1303,24 @@ void main() {
       expect(pick(occlude: true, active: 'sketch-feature-1')?.entity.kind, SelectionEntityKind.sketchPoint);
     });
 
+    test("occludeOtherSketches: another sketch's hidden Point does not take the pick from one in view", () {
+      // The hidden Point is 4 px from the cursor; a second sketch's Point in front of the face is 9 px from it.
+      final inFront = vm.Vector3(0.05, 0, 4);
+      final hit = hitTestBodies(
+        ray: straightDownZ,
+        viewportSize: viewportSize,
+        bodies: [occludingFaceOnly()],
+        sketchGeometries: {
+          ...sketchBehindFace,
+          'in-front': SketchGeometry3D(lineSegments: const [], lineIds: const [], points: [inFront], pointIds: const ['seen'], circlePolygons: const [], circleIds: const []),
+        },
+        filter: const SelectionFilterState(vertex: true, edge: true, face: false, body: false),
+        facesOccludeOtherHits: true,
+        occludeOtherSketches: true,
+      );
+      expect(hit?.entity.sketchEntityId, 'seen');
+    });
+
     test('a Body vertex is still occluded even when activeSketchFeatureId is set - only Sketch entities '
         'in the named Sketch are exempt, Bodies never are', () {
       final occludingWithVertex = BodyMeshDto(

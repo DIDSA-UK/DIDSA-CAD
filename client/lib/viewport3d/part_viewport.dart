@@ -6238,7 +6238,14 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         orthographicHalfHeight: _orthographicHalfHeightOf(camera),
         fovRadiansY: _perspectiveFovOf(camera),
       );
-      meshHit = preferOpenSketch(meshHit, own, widget.activeSketchFeatureId);
+      // Where a tap asks first whether this sketch has something near (the draw cursor, [PartViewport.preferEntityPick]), so does the highlight.
+      final tapTakesOwnFirst = widget.preferEntityPick && !widget.selectionMode;
+      meshHit = preferOpenSketch(
+        meshHit,
+        own,
+        widget.activeSketchFeatureId,
+        slackPixels: tapTakesOwnFirst ? double.infinity : kOpenSketchPreferencePixels,
+      );
     }
     // Assembly support Phase 4: a third candidate, competed by [HoverHit.
     // rayT] the exact same way [meshHit]/[planeHit] already compete against

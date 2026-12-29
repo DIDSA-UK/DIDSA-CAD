@@ -15621,8 +15621,8 @@ class SketchController extends ChangeNotifier {
       if (flat > 0) flat == 1 ? '1 item has no length or radius' : '$flat items have no length or radius',
       if (square > 0)
         square == 1
-            ? '1 line is square to this sketch (take one of its ends as a point)'
-            : '$square lines are square to this sketch (take their ends as points)',
+            ? '1 line is square to this sketch (take one of its ends as a point; an outline it was part of stays open there)'
+            : '$square lines are square to this sketch (take their ends as points; an outline they were part of stays open there)',
       if (skipped.length > text + gone + flat + square) '${skipped.length - text - gone - flat - square} more skipped',
     ];
     return 'Not converted: ${parts.join('; ')}.';
