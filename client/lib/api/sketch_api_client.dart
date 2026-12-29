@@ -363,7 +363,7 @@ class ConvertSketchResultDto {
       );
 }
 
-/// One source entity `convert-entities/sketch` did not convert: [reason] is `text`, `not_found` or `degenerate`; [message] says it in words.
+/// One source entity `convert-entities/sketch` did not convert: [reason] is `text`, `not_found`, `degenerate` or `square_line`; [message] says it in words.
 class ConvertSketchSkippedDto {
   final String entityId;
   final String reason;

@@ -216,6 +216,14 @@ List<SelectionContextAction> contextActionsFor(
     return const [SelectionContextAction('Create Plane (Three Points)', enabled: true)];
   }
 
+  // A line of a 3D sketch that starts at the part origin, with the Origin's point ('origin', as [isPointOnLine] knows it).
+  if (originPoints == 1 && sketchLines.length == 1 && selection.length == 2) {
+    final line = sketchLines.single;
+    if (isPointOnLine?.call(line.sketchFeatureId, line.sketchEntityId, 'origin') ?? false) {
+      return const [SelectionContextAction('Create Plane', enabled: true)];
+    }
+  }
+
   if (sketchPoints.isNotEmpty || sketchLines.isNotEmpty || sketchArcs.isNotEmpty) {
     // C2: the one sketch-entity combo this prompt wires (normal-to-line-at-
     // point) - everything else involving a Sketch Point/Line (a lone Point,

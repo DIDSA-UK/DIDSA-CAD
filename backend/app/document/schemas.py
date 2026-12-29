@@ -737,7 +737,7 @@ class ConvertSketchCreate(BaseModel):
 
 class ConvertSketchSkipped(BaseModel):
     """A source entity `convert-entities/sketch` did not convert, and why: `text` (a Text entity: its outlines are a font's, not sketch geometry),
-    `not_found` (no such entity or Point in the source), `degenerate` (a shape with no length or radius)."""
+    `not_found` (no such entity or Point in the source), `degenerate` (a shape with no length or radius), `square_line` (a 3D sketch's line square to this Sketch: only its ends can be taken)."""
 
     entity_id: str
     reason: str

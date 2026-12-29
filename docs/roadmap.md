@@ -22,7 +22,7 @@ Three sessions to run, one after another: A, hide one body of a feature; B, 3D s
 Later, not in either plan:
 - **Bodies to parts and back,** for any bodies: "Send out as parts" (each different piece becomes one part file, placed as many times as it occurs, in a new assembly) and "Bring in as a body". To decide: whether a sent-out part stays linked. Investigation 4.3.
 - T-slot, timber, Japanese and Australian sections; weld symbols; notch templates to wrap round a tube; arcs and splines in 3D sketches.
-- **Open from the 3D sketch, for the owner:** points from a PLY file (CSV is built); a plane square to a sloping 3D line, for a tube's profile. What the review left: the briefs, "Whole-plan review".
+- **Open from the 3D sketch, for the owner:** points from a PLY file (CSV is built). What the review left: the briefs, "Whole-plan review".
 
 ---
 

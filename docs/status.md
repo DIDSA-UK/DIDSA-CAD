@@ -5021,3 +5021,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `face_owner.py` still asks for hidden features only: its question is which cut made a face, not whether a body is hidden.
 - VR shows it and keeps it in a save with no change; its Show all needed one (a PR of its own in DIDSA-VR).
 - Tests: `test_part_visibility.py`, `test_slicer_files.py`, `part_screen_test.dart` ("one Body of a Feature that made two"). Open: a phone, a headset, the owner's files.
+
+## 2026-12-29 — 3D sketch lines and points for New Plane and 2D sketches (bug report of 29 Dec, brief B)
+
+- **Plane:** a 3D sketch's line and one of its ends (or the Origin it starts at) make a plane square to the line there (`sketch_3d_line_ref` with `sketch_3d_point_ref`).
+- **The 404:** a tap in Select, a draw tool or Dimension on another sketch's point or curve (2D or 3D; a draw tool takes points only) makes a pinned reference that follows it, and uses that. Convert takes from 3D sketches too. `convert_sketch_entities` in `router.py`.
+- VR shows and rebuilds such a plane; it cannot make one yet. Tests: `test_create_plane_sketch_3d.py`, `test_convert_sketch_entities.py`, `sketch_controller_test.dart`, `part_screen_sketch_3d_test.dart`. Open: a phone, the owner's files, how it feels to pick.

@@ -665,8 +665,12 @@ class PartViewport extends StatefulWidget {
   /// Bug report 2026-11-18 part C3: whether [preferEntityPick]'s hit test also lands on the drawn geometry of OTHER sketches ([sketchGeometries]
   /// without [activeSketchFeatureId]'s own entry): their Points, Lines, Circles, Arcs, Ellipses, elliptical Arcs, Splines and Text, reported through
   /// [onSketchEntityTap] as `sketch*` entities tagged with that sketch's Feature id and the entity's id (a pattern / mirror copy by its expanded id).
-  /// Only Convert Entities sets it. A body face in front still hides them, as it hides a body edge behind it.
+  /// The sketcher's Select, draw tools, Dimension and Convert Entities set it. A body face in front still hides them, as it hides a body edge
+  /// behind it.
   final bool preferEntityPickIncludesOtherSketches;
+
+  /// Of the other sketches only the Points are taken (a draw tool snaps to them; a tap on anything else of another sketch draws).
+  final bool preferEntityPickOtherSketchPointsOnly;
 
   /// P10: fired instead of [onSketchPlaneTap] when [preferEntityPick] is
   /// true and the tap resolves to a real Body vertex/edge (via
@@ -1213,6 +1217,7 @@ class PartViewport extends StatefulWidget {
     this.preferEntityPickIncludesEdge = true,
     this.preferEntityPickIncludesVertex = true,
     this.preferEntityPickIncludesOtherSketches = false,
+    this.preferEntityPickOtherSketchPointsOnly = false,
     this.onSketchEntityTap,
     this.hasEntityNearSketchTap,
     this.sectionPlanes = const [],
@@ -5364,12 +5369,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
               viewportSize: _viewportSize,
               bodies: widget.bodies,
               sketchGeometries: _otherSketchPickGeometries,
-              filter: SelectionFilterState(
-                vertex: widget.preferEntityPickIncludesVertex,
-                edge: widget.preferEntityPickIncludesEdge,
-                face: widget.preferEntityPickIncludesFace,
-                body: false,
-              ),
+              filter: _preferEntityPickFilter,
               facesOccludeOtherHits: widget.renderMode.showsFilledFaces && !widget.bodiesHidden,
               orthographicHalfHeight: _orthographicHalfHeightOf(camera),
               fovRadiansY: _perspectiveFovOf(camera),
@@ -5387,6 +5387,24 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // Empty space: also puts the rotation pivot back to the view target.
     if (setsPivot && _touchPivot != null) setState(() => _touchPivot = null);
     widget.onBackgroundTap();
+  }
+
+  /// What [PartViewport.preferEntityPick]'s hit test takes: Body corners, edges and faces as asked, and every kind of sketch entity or only Points.
+  SelectionFilterState get _preferEntityPickFilter {
+    final curves = !widget.preferEntityPickOtherSketchPointsOnly;
+    return SelectionFilterState(
+      vertex: widget.preferEntityPickIncludesVertex,
+      edge: widget.preferEntityPickIncludesEdge,
+      face: widget.preferEntityPickIncludesFace,
+      body: false,
+      sketchLine: curves,
+      sketchCircle: curves,
+      sketchArc: curves,
+      sketchEllipse: curves,
+      sketchEllipseArc: curves,
+      sketchSpline: curves,
+      sketchText: curves,
+    );
   }
 
   /// [PartViewport.preferEntityPickIncludesOtherSketches]'s geometry: every sketch but the one being edited (which the controller picks itself).
@@ -7193,12 +7211,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             viewportSize: _viewportSize,
             bodies: widget.bodies,
             sketchGeometries: _otherSketchPickGeometries,
-            filter: SelectionFilterState(
-              vertex: widget.preferEntityPickIncludesVertex,
-              edge: widget.preferEntityPickIncludesEdge,
-              face: widget.preferEntityPickIncludesFace,
-              body: false,
-            ),
+            filter: _preferEntityPickFilter,
             facesOccludeOtherHits: widget.renderMode.showsFilledFaces && !widget.bodiesHidden,
             orthographicHalfHeight: _orthographicHalfHeightOf(camera),
             fovRadiansY: _perspectiveFovOf(camera),

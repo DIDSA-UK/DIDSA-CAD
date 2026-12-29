@@ -7133,12 +7133,12 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
         else:
             reason, projected = project_source_entity(part, sketch, source_feature.id, source_id, basis, cache=source_cache)
             if reason is not None:
-                message = (
-                    "This line is square to the sketch, so it has no length here: take one of its ends as a point."
+                why, message = (
+                    ("square_line", "This line is square to the sketch, so it has no length here: take one of its ends as a point.")
                     if isinstance(source_feature, Sketch3DFeature)
-                    else "This entity has no length or radius to convert."
+                    else ("degenerate", "This entity has no length or radius to convert.")
                 )
-                skipped.append(ConvertSketchSkipped(entity_id=source_id, reason="degenerate", message=message))
+                skipped.append(ConvertSketchSkipped(entity_id=source_id, reason=why, message=message))
                 continue
             made_ids = []
             for piece, entity in enumerate(projected):

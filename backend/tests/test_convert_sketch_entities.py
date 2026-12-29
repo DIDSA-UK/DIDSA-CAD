@@ -409,7 +409,7 @@ def test_a_whole_3d_sketch_converts_as_its_lines_and_loose_points():
     data = _json(_convert(part_id, target, source))
     items = _by_source(data["items"])
     assert set(items) == {"ab", "p"}  # the construction line was not asked for, the one square to XY is skipped
-    assert [(s["entity_id"], s["reason"]) for s in data["skipped"]] == [("bc", "degenerate")]
+    assert [(s["entity_id"], s["reason"]) for s in data["skipped"]] == [("bc", "square_line")]
     assert "one of its ends" in data["skipped"][0]["message"]
     assert _line_ends(target, items["ab"]) == (pytest.approx((0, 0)), pytest.approx((30, 20)))
     assert _xy(_points(target), items["p"]["point"]["id"]) == pytest.approx((4, 8))

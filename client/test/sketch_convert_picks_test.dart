@@ -55,9 +55,14 @@ void main() {
       return (controller, () => tester.widget<PartViewport>(find.byType(PartViewport)));
     }
 
-    testWidgets("the viewport picks other sketches' geometry only in Convert mode", (tester) async {
+    testWidgets("the viewport picks other sketches' geometry in every mode but Offset, and only their Points while drawing", (tester) async {
       final (controller, viewport) = await openOrbit(tester);
-      expect(viewport().preferEntityPickIncludesOtherSketches, isFalse);
+      expect(viewport().preferEntityPickIncludesOtherSketches, isTrue);
+      expect(viewport().preferEntityPickOtherSketchPointsOnly, isFalse);
+      controller.selectDrawTool(SketchTool.line);
+      await tester.pump();
+      expect(viewport().preferEntityPickIncludesOtherSketches, isTrue);
+      expect(viewport().preferEntityPickOtherSketchPointsOnly, isTrue);
 
       controller.enterConvertEntitiesMode();
       await tester.pump();
@@ -66,7 +71,8 @@ void main() {
 
       controller.enterDimensionMode();
       await tester.pump();
-      expect(viewport().preferEntityPickIncludesOtherSketches, isFalse);
+      expect(viewport().preferEntityPickIncludesOtherSketches, isTrue);
+      expect(viewport().preferEntityPickOtherSketchPointsOnly, isFalse);
       controller.enterOffsetMode();
       await tester.pump();
       expect(viewport().preferEntityPickIncludesOtherSketches, isFalse);
