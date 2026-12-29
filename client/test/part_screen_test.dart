@@ -144,6 +144,11 @@ class _FakeDocumentBackend {
   /// that makes the route fail.
   final Map<String, Set<String>> hiddenByPart = {};
 
+  /// The single Bodies hidden (`body_ids`), by the real route's rules, for the Bodies of [meshBodies]. Only with `visibility.bodies` in
+  /// [healthFeatures]: a server from before it leaves `body_ids` unread and answers no `hidden_body_ids`.
+  final Map<String, Set<String>> hiddenBodiesByPart = {};
+  bool get _hidesBodies => healthFeatures?.contains('visibility.bodies') ?? false;
+
   /// The hidden Origin items an `origin_item_ids` PATCH sets ("origin", "x", "y", "z", "XY", "XZ", "YZ"); the three planes are the
   /// default planes.
   final Map<String, Set<String>> hiddenOriginByPart = {};
@@ -287,6 +292,7 @@ class _FakeDocumentBackend {
 
   Map<String, dynamic> _visibilityFields(String partId) => {
         'hidden_feature_ids': (hiddenByPart[partId] ?? <String>{}).toList()..sort(),
+        if (_hidesBodies) 'hidden_body_ids': (hiddenBodiesByPart[partId] ?? <String>{}).toList()..sort(),
         'hidden_origin_items': [
           for (final id in kOriginItemIds)
             if (_hiddenOrigin(partId).contains(id)) id,
@@ -811,7 +817,8 @@ class _FakeDocumentBackend {
       final ids = ((body['feature_ids'] as List?) ?? const []).cast<String>();
       final categories = ((body['categories'] as List?) ?? const []).cast<String>();
       final originIds = ((body['origin_item_ids'] as List?) ?? const []).cast<String>();
-      if (ids.isEmpty && categories.isEmpty && originIds.isEmpty) {
+      final bodyIds = _hidesBodies ? ((body['body_ids'] as List?) ?? const []).cast<String>() : const <String>[];
+      if (ids.isEmpty && bodyIds.isEmpty && categories.isEmpty && originIds.isEmpty) {
         return http.Response(jsonEncode({'detail': 'no target'}), 422);
       }
       final known = features.map((f) => f['id']).toSet();
@@ -827,6 +834,25 @@ class _FakeDocumentBackend {
       };
       final set = hiddenByPart.putIfAbsent(partId, () => <String>{});
       hidden ? set.addAll(targets) : set.removeAll(targets);
+      final alone = hiddenBodiesByPart.putIfAbsent(partId, () => <String>{})..removeWhere((b) => targets.contains(b.split('#').first));
+      for (final id in bodyIds) {
+        final feature = id.split('#').first;
+        final all = {
+          for (final b in meshBodies ?? const <Map<String, dynamic>>[])
+            if ((b['body_id'] as String).split('#').first == feature) b['body_id'] as String,
+        };
+        if (hidden && !set.contains(feature)) {
+          alone.add(id);
+          if (alone.containsAll(all)) {
+            set.add(feature);
+            alone.removeAll(all);
+          }
+        } else if (!hidden && set.remove(feature)) {
+          alone.addAll(all.difference({id}));
+        } else if (!hidden) {
+          alone.remove(id);
+        }
+      }
       if (originIds.isNotEmpty) {
         final current = {..._hiddenOrigin(partId)};
         hidden ? current.addAll(originIds) : current.removeAll(originIds);
@@ -986,7 +1012,11 @@ class _FakeDocumentBackend {
       };
       return _json([
         for (final b in meshBodies!)
-          {...b, 'hidden': hiddenNow.contains((b['body_id'] as String).split('#').first)},
+          {
+            ...b,
+            'hidden': hiddenNow.contains((b['body_id'] as String).split('#').first) ||
+                (hiddenBodiesByPart['part-1'] ?? const <String>{}).contains(b['body_id']),
+          },
       ], 200);
     }
     if (path == '/document/parts/part-1/mesh' && method == 'GET') {
@@ -3305,8 +3335,11 @@ void main() {
       _FakeDocumentBackend backend, {
       String? initialPartId,
       bool sketchesHaveALine = false,
+      Future<http.Response?> Function(http.Request request)? instead,
     }) async {
-      final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
+      final documentApi = DocumentApiClient(
+        httpClient: MockClient((request) async => await instead?.call(request) ?? backend.handle(request)),
+      );
       final sketchBackend = _FakeSketchBackend();
       await tester.pumpWidget(
         MaterialApp(
@@ -3571,6 +3604,186 @@ void main() {
       await _settleSheet(tester);
       expect(tester.widget<PartViewport>(find.byType(PartViewport)).bodies, isEmpty);
       expect(chipData(tester, 'body').state, VisibilityChipState.hidden);
+    });
+
+    // Bug report 2026-12-29, brief A: one Extrude of two shapes makes two Bodies, and each hides on its own.
+    group('one Body of a Feature that made two', () {
+      _FakeDocumentBackend twoBodies({List<String>? health = const ['visibility.bodies']}) => _FakeDocumentBackend(
+            seedFeatures: [
+              {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': true, 'produces': 'sketch'},
+              {'type': 'extrude', 'id': 'feature-2', 'locked': false, 'produces': 'body'},
+            ],
+          )
+            ..healthFeatures = health
+            ..meshBodies = [
+              for (final id in ['feature-2#0', 'feature-2#1'])
+                {'body_id': id, 'source': 'computed', 'mesh': _FakeDocumentBackend._placeholderMesh},
+            ];
+
+      List<String> drawn(WidgetTester tester) =>
+          [for (final b in tester.widget<PartViewport>(find.byType(PartViewport)).bodies) b.bodyId];
+
+      AssemblyTreeRow rowOf(WidgetTester tester, String label) =>
+          tester.widget<AssemblyTreeView>(find.byType(AssemblyTreeView)).model.visibleRows().firstWhere((r) => r.label == label);
+
+      /// The row's eye, by the callback the tree calls (a phone row draws none).
+      Future<void> tapEye(WidgetTester tester, String label) async {
+        tester.widget<AssemblyTreeView>(find.byType(AssemblyTreeView)).onVisibilityToggle!(rowOf(tester, label));
+        await settleRequests(tester);
+        await _settleSheet(tester);
+      }
+
+      Future<_FakeDocumentBackend> openTree(
+        WidgetTester tester,
+        _FakeDocumentBackend backend, {
+        String? initialPartId,
+        Future<http.Response?> Function(http.Request request)? instead,
+      }) async {
+        await pumpScreen(tester, backend, initialPartId: initialPartId, instead: instead);
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await _settleSheet(tester);
+        await tester.tap(find.textContaining('Bodies'));
+        await _settleSheet(tester);
+        return backend;
+      }
+
+      testWidgets('its eye hides that Body only, and the last one hidden makes it the Feature', (tester) async {
+        final backend = await openTree(tester, twoBodies());
+        await tapEye(tester, 'Body 1');
+        expect(backend.visibilityRequests.single, {
+          'part_id': 'part-1',
+          'hidden': true,
+          'feature_ids': <String>[],
+          'categories': <String>[],
+          'body_ids': ['feature-2#0'],
+        });
+        expect(drawn(tester), ['feature-2#1']);
+        expect(rowOf(tester, 'Body 1').hidden, isTrue);
+        expect(rowOf(tester, 'Body 2').hidden, isFalse);
+        expect(rowOf(tester, 'Extrude 1').hidden, isFalse);
+
+        await tapEye(tester, 'Body 2');
+        expect(backend.hiddenByPart['part-1'], {'feature-2'});
+        expect(drawn(tester), isEmpty);
+        expect(rowOf(tester, 'Extrude 1').hidden, isTrue);
+
+        // Showing one of a hidden Feature's Bodies leaves the other hidden.
+        await tapEye(tester, 'Body 2');
+        expect(backend.visibilityRequests.last, containsPair('body_ids', ['feature-2#1']));
+        expect(backend.hiddenBodiesByPart['part-1'], {'feature-2#0'});
+        expect(drawn(tester), ['feature-2#1']);
+
+        // The Feature's own row: hides both, then shows both.
+        await tapEye(tester, 'Extrude 1');
+        expect(drawn(tester), isEmpty);
+        await tapEye(tester, 'Extrude 1');
+        expect(backend.visibilityRequests.last, containsPair('feature_ids', ['feature-2']));
+        expect(backend.hiddenBodiesByPart['part-1'], isEmpty);
+        expect(drawn(tester), ['feature-2#0', 'feature-2#1']);
+      });
+
+      testWidgets('the change is shown before the server answers, and a refusal puts it back', (tester) async {
+        final backend = await openTree(tester, twoBodies());
+        backend.failVisibility = true;
+        final tree = tester.widget<AssemblyTreeView>(find.byType(AssemblyTreeView));
+        await tapEye(tester, 'Body 1'); // the server's features are read here
+        expect(drawn(tester), hasLength(2));
+        expect(find.textContaining('visibility refused'), findsOneWidget);
+        backend.failVisibility = false;
+        tree.onVisibilityToggle!(rowOf(tester, 'Body 1'));
+        await tester.pump();
+        expect(drawn(tester), ['feature-2#1']);
+        await settleRequests(tester);
+        expect(drawn(tester), ['feature-2#1']);
+      });
+
+      testWidgets('the menu says Show for the hidden one and Hide for the other', (tester) async {
+        final backend = await openTree(tester, twoBodies()..hiddenBodiesByPart['part-1'] = {'feature-2#0'}, initialPartId: 'part-1');
+        expect(drawn(tester), ['feature-2#1']);
+        for (final (label, action) in [('Body 2', 'Hide'), ('Body 1', 'Show')]) {
+          await tester.longPress(find.text(label));
+          await _settleSheet(tester);
+          await tester.tap(find.byTooltip('More actions'));
+          await _settleSheet(tester);
+          expect(find.widgetWithText(ListTile, action), findsOneWidget, reason: label);
+          if (action == 'Show') {
+            await tester.tap(find.widgetWithText(ListTile, 'Show'));
+          } else {
+            await tester.tapAt(const Offset(5, 5));
+          }
+          await settleRequests(tester);
+          await _settleSheet(tester);
+        }
+        expect(backend.visibilityRequests.single, containsPair('body_ids', ['feature-2#0']));
+        expect(drawn(tester), hasLength(2));
+      });
+
+      testWidgets('the Solids chip is partial and shows all of it; the badge is on', (tester) async {
+        final backend = twoBodies()..hiddenBodiesByPart['part-1'] = {'feature-2#0'};
+        await pumpScreen(tester, backend, initialPartId: 'part-1');
+        await openQuickColumn(tester);
+        expect(find.byKey(const ValueKey('quick-badge')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('quick-visibility-fab')));
+        await _settleSheet(tester);
+        expect(chipData(tester, 'body').state, VisibilityChipState.partial);
+        await tapChip(tester, 'body');
+        await settleRequests(tester);
+        expect(backend.visibilityRequests.single, containsPair('hidden', false));
+        expect(chipData(tester, 'body').state, VisibilityChipState.shown);
+        expect(drawn(tester), hasLength(2));
+      });
+
+      testWidgets('multi-select hides the selected one of two', (tester) async {
+        final backend = await openTree(tester, twoBodies());
+        await tester.longPress(find.text('Body 2'));
+        await _settleSheet(tester);
+        await tester.tap(find.text('Hide'));
+        await settleRequests(tester);
+        await _settleSheet(tester);
+        expect(backend.visibilityRequests.single, containsPair('body_ids', ['feature-2#1']));
+        expect(backend.visibilityRequests.single, containsPair('feature_ids', isEmpty));
+        expect(drawn(tester), ['feature-2#0']);
+        expect(find.text('Show'), findsOneWidget);
+      });
+
+      testWidgets('a mesh asked for before the hide does not bring the Body back', (tester) async {
+        Completer<void>? hold;
+        final late = <http.Response>[];
+        final backend = twoBodies();
+        await openTree(tester, backend, instead: (request) async {
+          final gate = hold;
+          if (gate == null || !request.url.path.endsWith('/mesh')) return null;
+          // The mesh asked for with the hide answers last, as the server was before it.
+          final before = {...backend.hiddenBodiesByPart};
+          backend.hiddenBodiesByPart.clear();
+          late.add(backend.handle(request));
+          backend.hiddenBodiesByPart.addAll(before);
+          await gate.future;
+          return late.last;
+        });
+        await tester.longPress(find.text('Body 2'));
+        await _settleSheet(tester);
+        hold = Completer<void>();
+        await tester.tap(find.text('Hide'));
+        await settleRequests(tester);
+        expect(late, hasLength(1));
+        hold.complete();
+        await settleRequests(tester);
+        await _settleSheet(tester);
+        expect(drawn(tester), ['feature-2#0']);
+      });
+
+      testWidgets('an older server: the Feature, as before', (tester) async {
+        for (final health in [null, const ['occurrence_moves']]) {
+          final backend = await openTree(tester, twoBodies(health: health));
+          await tapEye(tester, 'Body 1');
+          expect(backend.visibilityRequests.single, containsPair('feature_ids', ['feature-2']));
+          expect(backend.visibilityRequests.single.containsKey('body_ids'), isFalse);
+          expect(drawn(tester), isEmpty);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 1));
+        }
+      });
     });
 
     // Selected things that are hidden are drawn see-through (`hidden_selection.dart`): the viewport is handed them apart from what it shows.

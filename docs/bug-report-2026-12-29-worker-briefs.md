@@ -9,7 +9,7 @@ Base commit for the review of both together: the commit on `main` that brings th
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
-| **A** | Hide and show one body of a feature | Strongest, high | Saved files, a shared API, and two apps | DIDSA-CAD, DIDSA-VR (check; a PR only if needed) | This document is on `main` | Not started |
+| **A** | Hide and show one body of a feature | Strongest, high | Saved files, a shared API, and two apps | DIDSA-CAD, DIDSA-VR (check; a PR only if needed) | This document is on `main` | In review (one PR in each repo; DIDSA-CAD first) |
 | **B** | 3D sketch lines and points for New Plane and for 2D sketches | Strongest, medium | The design is settled below; many call sites | DIDSA-CAD | A merged (both change `router.py`, `native_format.py` and `part_screen.dart`) | Not started |
 | **C** | Planes made with New Plane: a size that suits the part, and handles to change it | Strongest, high | A new touch control on top of the busiest gestures; saved with the part | DIDSA-CAD | B merged (the same files, and B adds a kind of plane) | Not started |
 

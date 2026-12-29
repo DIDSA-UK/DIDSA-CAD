@@ -3,6 +3,7 @@
 legacy top-level `hidden_feature_ids` key."""
 
 import copy
+import json
 
 from fastapi.testclient import TestClient
 
@@ -98,6 +99,7 @@ def test_new_part_has_nothing_hidden():
     part = _create_part()
     response = client.get(f"/document/parts/{part['id']}").json()
     assert response["hidden_feature_ids"] == []
+    assert response["hidden_body_ids"] == []
     assert response["hidden_origin_items"] == []
 
 
@@ -107,6 +109,7 @@ def test_hide_and_show_explicit_feature_ids():
     assert response.status_code == 200
     assert response.json() == {
         "hidden_feature_ids": sorted([s["sketch_1"], s["extrude"]]),
+        "hidden_body_ids": [],
         "hidden_origin_items": [],
     }
     # PartResponse carries the same state.
@@ -139,7 +142,7 @@ def test_categories_resolve_from_produces_at_call_time():
 def test_the_three_planes_as_origin_items():
     s = _scene()
     response = _patch(s["part_id"], hidden=True, origin_item_ids=["XY", "XZ", "YZ"])
-    assert response.json() == {"hidden_feature_ids": [], "hidden_origin_items": ["XY", "XZ", "YZ"]}
+    assert response.json() == {"hidden_feature_ids": [], "hidden_body_ids": [], "hidden_origin_items": ["XY", "XZ", "YZ"]}
     assert client.get(f"/document/parts/{s['part_id']}").json()["hidden_origin_items"] == ["XY", "XZ", "YZ"]
     assert _patch(s["part_id"], hidden=False, origin_item_ids=["XY", "XZ", "YZ"]).json()["hidden_origin_items"] == []
 
@@ -300,3 +303,164 @@ def test_an_unknown_origin_item_in_a_file_is_dropped():
     assert client.post("/document/import/native", json=data).status_code == 200
     assert _planes(part_id) == {"ids": ["YZ"], "all": False}
     assert client.get(f"/document/parts/{part_id}").json()["hidden_origin_items"] == ["x", "YZ"]
+
+
+# One Body of a Feature that made several (bug report 2026-12-29, brief A). `<extrude>#0`, `#1`, `#2`, left to right.
+
+
+def _rectangle(sketch_id: str, x: float, width: float = 10.0) -> None:
+    corners = [
+        client.post(f"/sketch/sketches/{sketch_id}/points", json={"x": px, "y": py}).json()["id"]
+        for px, py in [(x, 0.0), (x + width, 0.0), (x + width, 10.0), (x, 10.0)]
+    ]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        assert client.post(f"/sketch/sketches/{sketch_id}/lines", json={"start_point_id": a, "end_point_id": b}).status_code == 201
+
+
+def _several(count: int = 2) -> tuple[str, str, list[str]]:
+    """A Part whose one Extrude makes `count` separate Bodies: the ids of the Part, the Extrude and the Bodies."""
+    part_id = _create_part()["id"]
+    sketch = _sketch(part_id)
+    for i in range(count):
+        _rectangle(sketch["sketch_id"], 20.0 * i)
+    extrude = _extrude(part_id, sketch["id"])["id"]
+    bodies = list(_hidden_in_mesh(part_id))
+    assert bodies == [f"{extrude}#{i}" for i in range(count)]
+    return part_id, extrude, bodies
+
+
+def _hidden_in_mesh(part_id: str, **params) -> dict[str, bool]:
+    response = client.get(f"/document/parts/{part_id}/mesh", params=params)
+    assert response.status_code == 200, response.text
+    return {b["body_id"]: b["hidden"] for b in response.json()}
+
+
+def _state(part_id: str) -> tuple[list[str], list[str]]:
+    part = client.get(f"/document/parts/{part_id}").json()
+    return part["hidden_feature_ids"], part["hidden_body_ids"]
+
+
+def _glb_extras(part_id: str, **params) -> dict:
+    data = client.get(f"/document/parts/{part_id}/assembly-mesh.glb", params=params).content
+    gltf = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
+    return gltf["meshes"][0]["primitives"][0]["extras"]
+
+
+def test_one_of_two_bodies_is_hidden_in_every_mesh():
+    part_id, extrude, (a, b) = _several()
+    response = _patch(part_id, hidden=True, body_ids=[a])
+    assert response.status_code == 200
+    assert response.json() == {"hidden_feature_ids": [], "hidden_body_ids": [a], "hidden_origin_items": []}
+    assert _state(part_id) == ([], [a])
+    assert _hidden_in_mesh(part_id) == {a: True, b: False}
+    assert set(_hidden_in_mesh(part_id, tier="coarse").items()) <= {(a, True), (b, False)}
+    assert _hidden_in_mesh(part_id, hidden_feature_ids=[extrude]) == {a: True, b: True}
+    geometry = client.get(f"/document/parts/{part_id}/assembly-mesh").json()["geometry"][0]
+    assert {body["body_id"]: body["hidden"] for body in geometry["bodies"]} == {a: True, b: False}
+    kept = _glb_extras(part_id, include_hidden_bodies="true")
+    assert kept["hidden_body_ids"] == [a]
+    left_out = _glb_extras(part_id)
+    assert "hidden_body_ids" not in left_out and a in json.dumps(kept) and b in json.dumps(left_out) and a not in json.dumps(left_out)
+    assert _patch(part_id, hidden=False, body_ids=[a]).json()["hidden_body_ids"] == []
+    assert _hidden_in_mesh(part_id) == {a: False, b: False}
+
+
+def test_showing_one_body_of_a_hidden_feature_leaves_the_others_hidden():
+    part_id, extrude, (a, b, c) = _several(3)
+    _patch(part_id, hidden=True, feature_ids=[extrude])
+    _patch(part_id, hidden=True, body_ids=[a])  # it is hidden already
+    assert _state(part_id) == ([extrude], [])
+    _patch(part_id, hidden=False, body_ids=[b])
+    assert _state(part_id) == ([], [a, c])
+    assert _hidden_in_mesh(part_id) == {a: True, b: False, c: True}
+
+
+def test_hiding_or_showing_the_feature_or_its_category_forgets_its_single_bodies():
+    part_id, extrude, (a, b) = _several()
+    for target in ({"feature_ids": [extrude]}, {"categories": ["body"]}):
+        for hidden, expected in ((True, [extrude]), (False, [])):
+            _patch(part_id, hidden=False, feature_ids=[extrude])
+            _patch(part_id, hidden=True, body_ids=[a])
+            assert _state(part_id) == ([], [a])
+            _patch(part_id, hidden=hidden, **target)
+            assert _state(part_id) == (expected, [])
+
+
+def test_the_last_body_hidden_makes_it_the_hidden_feature():
+    part_id, extrude, (a, b) = _several()
+    _patch(part_id, hidden=True, body_ids=[a])
+    assert _patch(part_id, hidden=True, body_ids=[b]).json()["hidden_feature_ids"] == [extrude]
+    assert _state(part_id) == ([extrude], [])
+    _patch(part_id, hidden=False, feature_ids=[extrude])
+    _patch(part_id, hidden=True, body_ids=[a, b])
+    assert _state(part_id) == ([extrude], [])
+
+
+def test_the_only_body_of_a_feature_is_the_feature():
+    s = _scene()
+    _patch(s["part_id"], hidden=True, body_ids=[s["extrude"]])
+    assert _state(s["part_id"]) == ([s["extrude"]], [])
+    _patch(s["part_id"], hidden=False, body_ids=[s["extrude"]])
+    assert _state(s["part_id"]) == ([], [])
+
+
+def test_a_body_that_no_longer_exists_hides_nothing_and_is_no_error():
+    part_id, extrude, (a, b) = _several()
+    for gone in (f"{extrude}#7", "no-such-feature#0", "no-such-feature"):
+        for hidden in (True, False):
+            assert _patch(part_id, hidden=hidden, body_ids=[gone]).status_code == 200
+            assert _state(part_id) == ([], [])
+    # Nor does it, for a Feature that is hidden, show the rest.
+    _patch(part_id, hidden=True, feature_ids=[extrude])
+    _patch(part_id, hidden=False, body_ids=[f"{extrude}#7"])
+    assert _state(part_id) == ([extrude], [])
+
+
+def test_an_unknown_feature_beside_a_body_changes_nothing():
+    part_id, _, (a, _b) = _several()
+    assert _patch(part_id, hidden=True, body_ids=[a], feature_ids=["nope"]).status_code == 422
+    assert _state(part_id) == ([], [])
+
+
+def test_deleting_the_feature_forgets_its_hidden_bodies():
+    for cascade in ("", "/cascade"):
+        part_id, extrude, (a, _) = _several()
+        _patch(part_id, hidden=True, body_ids=[a])
+        assert client.delete(f"/document/parts/{part_id}/features/{extrude}{cascade}").status_code in (200, 204)
+        assert _state(part_id) == ([], [])
+
+
+def test_the_bodies_are_those_of_the_mesh_the_client_shows():
+    # A bridge joins the first two Bodies, so the second is only there with the bridge rolled back.
+    part_id, extrude, (a, b, c) = _several(3)
+    sketch = _sketch(part_id)
+    _rectangle(sketch["sketch_id"], 5.0, 20.0)
+    bridge = client.post(
+        f"/document/parts/{part_id}/extrude-features",
+        json={"sketch_feature_id": sketch["id"], "extrude_type": "boss", "start_distance": 0.0, "end_distance": 10.0, "target_body_ids": [a, b]},
+    ).json()["id"]
+    assert b not in _hidden_in_mesh(part_id)
+    _patch(part_id, hidden=True, feature_ids=[extrude])
+    _patch(part_id, hidden=False, body_ids=[b], rollback_excluded_feature_ids=[bridge])
+    assert _state(part_id) == ([], [a, c])
+    assert _hidden_in_mesh(part_id, rollback_excluded_feature_ids=[bridge]) == {a: True, b: False, c: True}
+
+
+def test_native_round_trip_keeps_the_hidden_bodies_and_an_old_file_opens():
+    part_id, extrude, (a, b) = _several()
+    _patch(part_id, hidden=True, body_ids=[b])
+    exported = client.get("/document/export/native", params={"part_id": part_id}).json()
+    assert exported["document"]["parts"][0]["hidden_body_ids"] == [b]
+    assert "hidden_feature_ids" not in exported and "hidden_body_ids" not in exported  # the top-level copy names Features only
+    assert client.post("/document/import/native", json=exported).status_code == 200
+    assert _state(part_id) == ([], [b])
+    assert _hidden_in_mesh(part_id) == {a: False, b: True}
+    old = copy.deepcopy(exported)
+    del old["document"]["parts"][0]["hidden_body_ids"]
+    assert client.post("/document/import/native", json=old).status_code == 200
+    assert _state(part_id) == ([], [])
+    assert "hidden_body_ids" not in client.get("/document/export/native", params={"part_id": part_id}).json()["document"]["parts"][0]
+
+
+def test_the_server_says_that_it_hides_single_bodies():
+    assert "visibility.bodies" in client.get("/health").json()["api_features"]

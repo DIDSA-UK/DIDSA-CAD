@@ -5013,3 +5013,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **Menus** of the Home and slicer screens have a solid background. **Feature tree:** during multi-select it can be put at any height.
 - Left for three sessions (one body of a feature hidden alone; 3D sketch lines and points in New Plane and 2D sketches; size and handles of made planes): `docs/bug-report-2026-12-29-worker-briefs.md`.
 - Tests: `test_feature_offset_chain.py`, `offset_chain_sides_test.dart`, `orbit_slide_target_test.dart`, `reference_planes_test.dart`, `home_theme_menu_test.dart`, `part_screen_test.dart`. Open: a phone, and anything drawn by the GPU.
+
+## 2026-12-29 — One body of a feature hides and shows on its own (bug report of 29 Dec, brief A)
+
+- One Extrude of two shapes makes two bodies: Hide or Show of one, in the tree, by long-press or in a multi-selection, is of that body only. It is saved (`hidden_body_ids` on a Part, only when there is one) and is so in the meshes, the assembly glb and the slicer's bodies.
+- **The rule** is in `backend/app/document/body_visibility.py`: hidden is its feature or itself; all bodies hidden is the feature hidden; Hide or Show of a feature or a category forgets its single bodies. `PATCH /visibility` takes `body_ids`, and with them `rollback_excluded_feature_ids` (which bodies there are depends on the rollback bar). `visibility.bodies` in `api_features`; with an older server the app hides the feature, as before.
+- `face_owner.py` still asks for hidden features only: its question is which cut made a face, not whether a body is hidden.
+- VR shows it and keeps it in a save with no change; its Show all needed one (a PR of its own in DIDSA-VR).
+- Tests: `test_part_visibility.py`, `test_slicer_files.py`, `part_screen_test.dart` ("one Body of a Feature that made two"). Open: a phone, a headset, the owner's files.

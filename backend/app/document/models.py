@@ -3523,6 +3523,9 @@ class Part:
     # are hidden. Purely cosmetic - every Body is still computed against the real history; the
     # mesh routes only flag a hidden Body. Saved in the file (`native_format._part_to_dict`).
     hidden_feature_ids: set[str] = field(default_factory=set)
+    # The Bodies hidden one by one, of Features that made several (`<feature id>#0`...). A Body is hidden when its Feature is in the set
+    # above or it is in this one: ask `body_visibility.body_is_hidden`, and change either only through that module.
+    hidden_body_ids: set[str] = field(default_factory=set)
     # Which Origin items are hidden, each one of `ORIGIN_ITEM_IDS` (`docs/origin-scope.md` section 4.1); empty = all seven
     # shown.
     hidden_origin_items: set[str] = field(default_factory=set)
@@ -3588,7 +3591,9 @@ class Part:
         defensive double-check rather than the primary enforcement point."""
         if self.is_locked(feature_id):
             raise ValueError("Only the last Feature in a Part can be deleted")
-        self.hidden_feature_ids.discard(self.features.pop().id)
+        self.features.pop()
+        self.hidden_feature_ids.discard(feature_id)
+        self.forget_hidden_bodies({feature_id})
 
     def delete_features(self, feature_ids: set[str]) -> list[Feature]:
         """B2: deletes exactly the Features named in `feature_ids` (in their
@@ -3616,7 +3621,12 @@ class Part:
         deleted = [f for f in self.features if f.id in feature_ids]
         self.features = [f for f in self.features if f.id not in feature_ids]
         self.hidden_feature_ids -= feature_ids
+        self.forget_hidden_bodies(feature_ids)
         return deleted
+
+    def forget_hidden_bodies(self, feature_ids: set[str]) -> None:
+        """Takes every Body of these Features out of `hidden_body_ids` (the id up to `#` is the Feature's: `graph.base_feature_id`)."""
+        self.hidden_body_ids = {bid for bid in self.hidden_body_ids if bid.split("#", 1)[0] not in feature_ids}
 
 
 @dataclass(frozen=True)

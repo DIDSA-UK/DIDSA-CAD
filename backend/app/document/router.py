@@ -16,6 +16,7 @@ from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
 from OCC.Core.GeomAbs import GeomAbs_Circle, GeomAbs_Line
 from OCC.Core.TopoDS import TopoDS_Shape, topods
 
+from app.document.body_visibility import body_is_hidden, set_bodies_hidden, set_features_hidden
 from app.document.feature_insert import held_back_features, takes_insert_before
 from app.document.ai_plan import validate_ai_plan as validate_ai_plan_steps
 from app.document.appearance import resolve_appearance, resolve_faces, split_path
@@ -581,6 +582,7 @@ def _part_response(part: Part) -> PartResponse:
             for body_id, assignment in part.body_material_assignments.items()
         },
         hidden_feature_ids=sorted(part.hidden_feature_ids),
+        hidden_body_ids=sorted(part.hidden_body_ids),
         **_origin_visibility_fields(part),
         **part_appearance_fields(part),
     )
@@ -3925,11 +3927,12 @@ def set_part_visibility(part_id: str, payload: PartVisibilityUpdate) -> PartVisi
     (`hidden=false`) every target named: explicit `feature_ids`, whole `categories` (every Feature whose `produces`, resolved
     through `resolve_feature_produces` so a Mirror / Pattern of a Surface counts as a surface, matches at call time), and the
     Origin items (`origin_item_ids`, `docs/origin-scope.md` section 4.2). At least one target is required and an unknown Feature id is a 422, not ignored; nothing is
-    changed on a 422. Purely cosmetic: it never changes what is computed, only what the mesh routes flag `hidden`. Returns
+    changed on a 422. `body_ids` hides or shows single Bodies of a Feature that made several; one that no longer exists changes nothing and is
+    no error (its number moves with an edit of the Feature). Purely cosmetic: it never changes what is computed, only what the mesh routes flag `hidden`. Returns
     the Part's whole state so the client replaces its copy."""
     part = get_part_or_404(part_id)
-    if not (payload.feature_ids or payload.categories or payload.origin_item_ids):
-        raise HTTPException(status_code=422, detail="At least one of feature_ids, categories or origin_item_ids is required")
+    if not (payload.feature_ids or payload.body_ids or payload.categories or payload.origin_item_ids):
+        raise HTTPException(status_code=422, detail="At least one of feature_ids, body_ids, categories or origin_item_ids is required")
     known_ids = {f.id for f in part.features}
     unknown = sorted(set(payload.feature_ids) - known_ids)
     if unknown:
@@ -3938,16 +3941,22 @@ def set_part_visibility(part_id: str, payload: PartVisibilityUpdate) -> PartVisi
     if payload.categories:
         categories = {Produces(c) for c in payload.categories}
         targets |= {f.id for f in part.features if resolve_feature_produces(f, part) in categories}
-    if payload.hidden:
-        part.hidden_feature_ids |= targets
-    else:
-        part.hidden_feature_ids -= targets
+    body_ids = set(payload.body_ids)
+    # Before anything is changed: it can fail (a broken Feature). Not asked for when every id is a Feature's own.
+    current = compute_part_bodies(part, frozenset(payload.rollback_excluded_feature_ids)) if body_ids - known_ids else {}
+    set_features_hidden(part, targets, payload.hidden)
+    if body_ids:
+        set_bodies_hidden(part, body_ids, payload.hidden, current)
     origin_targets = set(payload.origin_item_ids)
     if payload.hidden:
         part.hidden_origin_items |= origin_targets
     else:
         part.hidden_origin_items -= origin_targets
-    return PartVisibilityResponse(hidden_feature_ids=sorted(part.hidden_feature_ids), **_origin_visibility_fields(part))
+    return PartVisibilityResponse(
+        hidden_feature_ids=sorted(part.hidden_feature_ids),
+        hidden_body_ids=sorted(part.hidden_body_ids),
+        **_origin_visibility_fields(part),
+    )
 
 
 @router.put("/parts/{part_id}/default-material", response_model=PartResponse)
@@ -10235,8 +10244,8 @@ def get_part_mesh(
             )
         ]
 
-    # The Part's saved Hide / Show set, unioned with the query parameter older clients still send.
-    hidden = frozenset(hidden_feature_ids) | part.hidden_feature_ids
+    # The query parameter older clients still send, on top of the Part's saved Hide / Show state.
+    also_hidden = frozenset(hidden_feature_ids)
 
     if tier == "coarse":
         rollback_excluded = frozenset(rollback_excluded_feature_ids)
@@ -10247,7 +10256,7 @@ def get_part_mesh(
                 body_id=body_id,
                 source="coarse",
                 mesh=_mesh_vertex_data(tessellate_shape(shape, mesh_quality)),
-                hidden=base_feature_id(body_id) in hidden,
+                hidden=body_is_hidden(part, body_id, also_hidden),
             )
             for body_id, shape in bodies.items()
             if base_feature_id(body_id) in coarse_eligible
@@ -10262,7 +10271,7 @@ def get_part_mesh(
                 body_id=body_id,
                 source="computed",
                 mesh=_mesh_vertex_data(tessellate_shape(shape, mesh_quality)),
-                hidden=base_feature_id(body_id) in hidden,
+                hidden=body_is_hidden(part, body_id, also_hidden),
                 # Bug fix: owning_feature.produces alone is always BODY for a
                 # MirrorFeature/PatternFeature regardless of source - resolve
                 # through the actual sources instead, so a Mirror/Pattern of
@@ -10304,7 +10313,7 @@ def _assembly_body_mesh_responses(part: Part, mesh_quality: MeshQuality) -> list
                 body_id=body_id,
                 source="computed",
                 mesh=_mesh_vertex_data(tessellate_shape(shape, mesh_quality)),
-                hidden=base_feature_id(body_id) in part.hidden_feature_ids,
+                hidden=body_is_hidden(part, body_id),
                 is_surface=owning_feature is not None
                 and resolve_feature_produces(owning_feature, part) == Produces.SURFACE,
                 is_curve=owning_feature is not None
@@ -10519,8 +10528,7 @@ def _assembly_glb_part_mesh_data(
         }
     else:
         bodies = compute_part_bodies(part, rollback_excluded)
-    hidden = hidden | part.hidden_feature_ids  # the Part's saved Hide / Show set, for every Part in the scene
-    hidden_body_ids = [body_id for body_id in bodies if base_feature_id(body_id) in hidden]
+    hidden_body_ids = [body_id for body_id in bodies if body_is_hidden(part, body_id, hidden)]  # with the saved state, for every Part in the scene
     if include_hidden_bodies:
         merged = _merged_body_mesh_data(bodies, mesh_quality)
         merged.hidden_body_ids = hidden_body_ids

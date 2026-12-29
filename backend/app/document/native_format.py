@@ -2658,6 +2658,8 @@ def _part_to_dict(part: Part) -> dict:
     # Hide / Show (`docs/touch-viewport-ux-plan.md` section 6.1): likewise only when there is something hidden.
     if part.hidden_feature_ids:
         data["hidden_feature_ids"] = sorted(part.hidden_feature_ids)
+    if part.hidden_body_ids:
+        data["hidden_body_ids"] = sorted(part.hidden_body_ids)
     # User folders (`docs/assembly-tree/spec.md` section 15): likewise only when there is one, so an older file and an older
     # client see nothing new.
     if part.tree_folders:
@@ -2906,6 +2908,7 @@ def _part_from_dict(data: dict) -> Part:
     part.scenes = [_scene_from_dict(sc) for sc in data.get("scenes") or []]
     part.tree_folders = _tree_folders_from_dict(data.get("tree_folders") or [], part)
     part.hidden_feature_ids = {fid for fid in data.get("hidden_feature_ids") or [] if isinstance(fid, str)}
+    part.hidden_body_ids = {bid for bid in data.get("hidden_body_ids") or [] if isinstance(bid, str)}
     part.hidden_origin_items = {item for item in data.get("hidden_origin_items") or [] if item in ORIGIN_ITEM_IDS}
     return part
 

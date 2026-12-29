@@ -123,6 +123,8 @@ class PartResponse(BaseModel):
     face_appearances: list["FaceAppearanceSchema"] = []
     # Hide / Show state (`PATCH /parts/{id}/visibility`); see `Part.hidden_feature_ids`.
     hidden_feature_ids: list[str] = []
+    # Bodies hidden one by one, of a Feature that made several and is not hidden itself; see `Part.hidden_body_ids`.
+    hidden_body_ids: list[str] = []
     # The hidden Origin items (`docs/origin-scope.md` section 4.2), in `ORIGIN_ITEM_IDS` order; empty = all seven shown.
     hidden_origin_items: list[str] = []
 
@@ -147,12 +149,17 @@ _REMOVED_VISIBILITY_FIELDS = {
 
 class PartVisibilityUpdate(BaseModel):
     """`PATCH /parts/{part_id}/visibility`: hides (`hidden=True`) or shows (`hidden=False`) every named target. `feature_ids`
-    are explicit Features, `categories` are resolved on the server from each Feature's `produces` at call time, and
+    are explicit Features, `body_ids` single Bodies (`body_visibility.set_bodies_hidden`), `categories` are resolved on the server from each Feature's `produces` at call time, and
     `origin_item_ids` names Origin items (the point, the axes, the planes: `docs/origin-scope.md` section 3). Each list is optional but at
-    least one target is required."""
+    least one target is required.
+
+    `rollback_excluded_feature_ids` is no target: the Features the client leaves out of the mesh it shows (as on the mesh routes). Which Bodies
+    a Feature has can depend on it, so it goes with `body_ids`."""
 
     hidden: bool
     feature_ids: list[str] = []
+    body_ids: list[str] = []
+    rollback_excluded_feature_ids: list[str] = []
     categories: list[Literal["plane", "sketch", "curve", "body", "surface"]] = []
     origin_item_ids: list[Literal["origin", "x", "y", "z", "XY", "XZ", "YZ"]] = []
 
@@ -166,6 +173,7 @@ class PartVisibilityResponse(BaseModel):
     """A Part's whole Hide / Show state; the client replaces its copy with this, never patches it."""
 
     hidden_feature_ids: list[str]
+    hidden_body_ids: list[str]
     hidden_origin_items: list[str]
 
 
