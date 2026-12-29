@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart' hide OrthographicCamera, OrthographicProjection;
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:vector_math/vector_math_64.dart' show Vector3;
 
 import '../api/document_api_client.dart';
 import 'gpu_unavailable.dart';
@@ -826,6 +827,10 @@ class PartViewport extends StatefulWidget {
   /// controlled-widget pattern [selectedPlane] already uses.
   final Set<ReferencePlaneKind> hiddenReferencePlanes;
 
+  /// A plane is what is asked for now (a new sketch, a mirror, a section): the default planes are picked all over, not only by their border, where
+  /// the model is behind them. Where it is in front, the nearer is picked as ever.
+  final bool planesFirst;
+
   /// Every default plane is hidden.
   bool get referencePlanesHidden => hiddenReferencePlanes.length >= ReferencePlaneKind.values.length;
 
@@ -1226,6 +1231,7 @@ class PartViewport extends StatefulWidget {
     this.transientCoarsePreviewBodies = const [],
     this.skippedPreviewBodyIds = const {},
     this.hiddenReferencePlanes = const {},
+    this.planesFirst = false,
     this.hiddenOriginItems = const {},
     this.inHandOriginEnabled = false,
     this.renderMode = ViewportRenderMode.shaded,
@@ -1816,6 +1822,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _stopFit();
     _noteViewMoving();
     final pivot = _touchPivot;
+    if (pivot == null && !_turnsAboutSpace) _turnAboutSpace();
+    _turnsAboutSpace = true;
     if (pivot != null) {
       _camera.orbitAboutPointByScreenDelta(dx, dy, pivot);
     } else {
@@ -3443,7 +3451,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// widens/narrows which zoom levels are *reachable*, exactly like the
   /// Sketch-bounds case above already relies on, never moving the camera's
   /// own current position on its own.
-  void _syncZoomBounds(MeshBounds? bodyBounds) {
+  void _syncZoomBounds(MeshBounds? bodyBounds, {bool keepSize = false}) {
     // The sketch grid's corners count as sketch content: the camera's depth
     // range is fitted to these bounds, and the grid must not be clipped.
     final sketchPoints = [
@@ -3470,7 +3478,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       radius = all.boundingSphereRadius;
       center = all.center;
     }
-    _camera.setZoomBoundsForRadius(radius, center: center);
+    if (keepSize) {
+      _camera.setZoomBoundsKeepingSize(radius, center: center);
+    } else {
+      _camera.setZoomBoundsForRadius(radius, center: center);
+    }
     // The orbit sphere must clear the scene or the camera sits inside a long part - see
     // [OrbitCamera.keepOrbitOutsideScene] (the visible window at the target is preserved).
     _camera.keepOrbitOutsideScene();
@@ -3722,11 +3734,44 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         (e) => e.kind == SelectionEntityKind.createPlane && e.planeFeatureId == featureId,
       );
 
+  double _lastReferencePlaneHalfSize = referencePlaneSize / 2;
+
+  /// Half the side of the default planes in world units, for the view as it is now ([OrbitCamera.referencePlaneHalfSizeAt]); as it last was
+  /// while the origin is behind the camera.
+  double get _referencePlaneHalfSize {
+    final now = _viewportSize.isEmpty
+        ? null
+        : _camera.referencePlaneHalfSizeAt(originWorldPoint(widget.focusWorldTransformMatrix), _viewportSize);
+    return _lastReferencePlaneHalfSize = now ?? _lastReferencePlaneHalfSize;
+  }
+
+  /// Before every render: the default planes, and a highlight on one, get their size for the view as it is now.
+  void _updateReferencePlanes(Size canvasSize) {
+    final focus = widget.focusWorldTransformMatrix, half = _referencePlaneHalfSize, camera = _camera.cameraFor(canvasSize);
+    for (final MapEntry(key: plane, value: node) in _planeNodes.entries) {
+      final transform = referencePlaneTransform(plane, half, focus: focus);
+      node.localTransform = transform;
+      for (final primitive in node.mesh?.primitives ?? const <MeshPrimitive>[]) {
+        if (primitive.geometry case final PolylineGeometry border) border.updateForCamera(CameraInNode(camera, transform), canvasSize);
+      }
+    }
+    for (final node in [if (_hoverNode case final hover?) hover, ..._treeHoverNodes]) {
+      for (final plane in ReferencePlaneKind.values) {
+        if (node.name == _referencePlaneHighlightName(plane)) node.localTransform = referencePlaneTransform(plane, half, focus: focus);
+      }
+    }
+  }
+
+  static String _referencePlaneHighlightName(ReferencePlaneKind plane) => 'reference-plane-highlight-${plane.apiValue}';
+
   /// Rebuilds all three reference-plane nodes from scratch - cheap enough
   /// (three small rectangles) to redo wholesale on every selection change,
   /// rather than reaching into [UnlitMaterial] to mutate an existing node's
   /// tint in place.
   void _syncReferencePlaneNodes() {
+    _camera.referencePlanesAt = ReferencePlaneKind.values.any((plane) => !widget.hiddenReferencePlanes.contains(plane) || _isPlaneSelected(plane))
+        ? originWorldPoint(widget.focusWorldTransformMatrix)
+        : null;
     final scene = _scene;
     if (scene == null) return;
     for (final node in _planeNodes.values) {
@@ -3744,7 +3789,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             selected: _isPlaneSelected(plane),
             ghost: widget.hiddenReferencePlanes.contains(plane),
           )
-            ..localTransform = focusTransform == null ? plane.localTransform : focusTransform * plane.localTransform,
+            ..localTransform = referencePlaneTransform(plane, _referencePlaneHalfSize, focus: focusTransform),
     };
     for (final node in _planeNodes.values) {
       scene.add(node);
@@ -4614,6 +4659,40 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// What the 3D sketch reaches to, for the zoom and depth range: its lines are painted over the scene and are not in it.
   MeshBounds? _spaceBounds;
 
+  /// Whether this drag has had [_turnAboutSpace].
+  bool _turnsAboutSpace = false;
+
+  static vm.Vector3 _narrow(Vector3 v) => vm.Vector3(v.x, v.y, v.z);
+
+  /// Before a drag turns the view of a 3D sketch: about what is seen of it ([OrbitCamera.slideTargetToWhatIsSeen]).
+  void _turnAboutSpace() {
+    final space = widget.spaceCursor;
+    if (space == null || _viewportSize.isEmpty) return;
+    final bodies = boundsOfBodies(widget.bodies);
+    _camera.slideTargetToWhatIsSeen(
+      [
+        for (final (a, b) in space.drawn) (_narrow(a), _narrow(b)),
+        for (final sketch in widget.sketchGeometries.values) ...sketch.lineSegments,
+      ],
+      _viewportSize.aspectRatio,
+      balls: [if (bodies != null && !widget.bodiesHidden) (bodies.center, bodies.boundingSphereRadius)],
+    );
+    _forgetFarSpace();
+  }
+
+  /// [_spaceBounds] grows with every fit. After one to something enormous, a length typed wrongly, the zoom limits and the depth range would
+  /// stay as wide for as long as the sketch is open: once the sketch and the view are both much smaller again, they follow.
+  void _forgetFarSpace() {
+    final space = widget.spaceCursor, was = _spaceBounds;
+    if (space == null || was == null || _viewportSize.isEmpty) return;
+    final drawn = boundsOfPoints([for (final (a, b) in space.drawn) ...[_narrow(a), _narrow(b)]]);
+    final reach = _camera.visibleHalfHeight * math.max(1, _viewportSize.aspectRatio);
+    final now = _enclosingBounds(drawn, MeshBounds(center: _camera.target, boundingSphereRadius: reach))!;
+    if (now.boundingSphereRadius * 4 > was.boundingSphereRadius) return;
+    _spaceBounds = now;
+    _syncZoomBounds(boundsOfBodies(widget.bodies), keepSize: true);
+  }
+
   /// [byHand]: because the user moves or zooms the view, not because it is going somewhere else or turning.
   void _stopFit({bool byHand = false}) {
     _fitting?.dispose();
@@ -4813,6 +4892,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   void orbitByDegrees(double yawDegrees, double pitchDegrees) {
     const perPixel = OrbitCamera.orbitSensitivity;
     setState(() {
+      _turnAboutSpace();
       _camera.orbitByScreenDelta(yawDegrees * math.pi / 180 / perPixel, pitchDegrees * math.pi / 180 / perPixel);
       _resyncCameraDependentOverlays();
     });
@@ -5169,7 +5249,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // no effect for Create Plane's own `offsetFace` mode).
     if (widget.sectionPlacementActive && widget.onSectionPlacementTap != null) {
       // Origin O3a (code review): the default planes are drawn in the focused part's frame under Make Focus; a section plane is world.
-      final referenceHit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes);
+      final referenceHit = hitTestReferencePlanes(localRay, halfSize: _referencePlaneHalfSize, hidden: widget.hiddenReferencePlanes);
       if (referenceHit != null) {
         final focusTransform = widget.focusWorldTransformMatrix;
         final normal = _referencePlaneNormal(referenceHit.plane);
@@ -5218,7 +5298,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // ordinary meaning below, same as every other picking flow in this
       // app when a tap lands on empty space or an ineligible target.
     }
-    final hit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes); // the focused part's planes (Origin O3a)
+    final pivotHit = widget.sketchPlaneBasis == null ? _orbitPivotHitAt(localPosition) : null;
+    // The plane hits' rayT is along the raw (non-unit) picking ray; the pivot's is a distance.
+    final scale = ray.direction.length;
+    var hit = _referencePlaneHit(localRay, overModel: pivotHit != null); // the focused part's planes (Origin O3a)
+    // The model in front of a plane hides it, unless a plane is what is wanted.
+    if (!widget.planesFirst && hit != null && pivotHit != null && pivotHit.distance < hit.rayT * scale) hit = null;
     // Orbit mode on the part / assembly screens (not the sketcher, where a tap means sketch): a tap on the model sets
     // the rotation pivot there, unless a plane is nearer on the same ray, which keeps its own meaning.
     // F-2: a touch feature. With a mouse the click falls through to its ordinary meaning (plane tap, background tap).
@@ -5230,9 +5315,6 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     );
     final createPlaneHit = hitTestCreatePlanes(localRay, widget.createPlanes);
     if (setsPivot) {
-      final pivotHit = _orbitPivotHitAt(localPosition);
-      // The plane hits' rayT is along the raw (non-unit) picking ray; the pivot's is a distance.
-      final scale = ray.direction.length;
       final planeDistances = [
         if (hit != null) hit.rayT * scale,
         if (createPlaneHit != null) createPlaneHit.rayT * scale,
@@ -5346,6 +5428,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   void _zoomCameraToward(double scaleFactor, Offset screenPoint) {
     _stopFit(byHand: true);
     _noteViewMoving();
+    _forgetFarSpace();
     if (_camera.isPerspective) {
       _camera.zoomFovTowardScreenPoint(scaleFactor, screenPoint, _viewportSize);
     } else {
@@ -5384,6 +5467,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _noteViewMoving();
 
     setState(() {
+      _forgetFarSpace();
       _camera.panByScreenDelta(panDelta.dx, panDelta.dy);
       if (beforeSpread > 1e-6) {
         final scaleFactor = beforeSpread / afterSpread;
@@ -5427,6 +5511,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
 
   void _onPointerDown(PointerDownEvent event) {
     if (_turntable.running) setTurntable(false);
+    _turnsAboutSpace = false;
     _lastPointerLocal = event.localPosition;
     _noteDeviceKind(event.kind);
     InputDebug.note('down', event, navPointer: _mouseNavPointer);
@@ -5902,6 +5987,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           if (pivot != null) {
             _camera.orbitAboutPointByScreenDelta(delta.dx, delta.dy, pivot);
           } else {
+            if (!_turnsAboutSpace) _turnAboutSpace();
+            _turnsAboutSpace = true;
             _camera.orbitByScreenDelta(delta.dx, delta.dy);
           }
         case MouseNavAction.pan:
@@ -6116,7 +6203,6 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             orthographicHalfHeight: _orthographicHalfHeightOf(camera),
             fovRadiansY: _perspectiveFovOf(camera),
           );
-    final planeHit = _hoverHitTestPlanes(ray, localRay);
     // Assembly support Phase 4: a third candidate, competed by [HoverHit.
     // rayT] the exact same way [meshHit]/[planeHit] already compete against
     // each other just below - see [_hoverHitTestComponents]'s own doc
@@ -6136,6 +6222,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // (the root Part's own geometry) while this only ever sees placed
     // instances.
     var componentEntityHit = _hoverHitTestComponentEntities(ray, camera);
+    final planeHit = _hoverHitTestPlanes(ray, localRay, overModel: meshHit != null || componentHit != null || componentEntityHit != null);
     // Item 5 (2026-10-14 bug report): the root Part's own drawn geometry also
     // occludes. [hitTestComponentInstanceEntities] only sees placed
     // instances, so a vertex/edge on one of them that lies behind the root
@@ -6425,11 +6512,20 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     );
   }
 
-  HoverHit? _hoverHitTestPlanes(vm.Ray worldRay, vm.Ray localRay) {
+  /// The default plane under [localRay]. They are as large on the screen at every zoom, so [overModel] only their border is picked: a tap
+  /// inside means the model, unless a plane is what is asked for ([PartViewport.planesFirst]).
+  ReferencePlaneHit? _referencePlaneHit(vm.Ray localRay, {required bool overModel}) => hitTestReferencePlanes(
+        localRay,
+        halfSize: _referencePlaneHalfSize,
+        hidden: widget.hiddenReferencePlanes,
+        border: overModel && !widget.planesFirst ? _referencePlaneHalfSize * kReferencePlaneBorderPx / referencePlaneHalfSizePx(_viewportSize) : null,
+      );
+
+  HoverHit? _hoverHitTestPlanes(vm.Ray worldRay, vm.Ray localRay, {required bool overModel}) {
     if (!widget.selectionFilter.plane) return null;
     // Origin O3a (code review): the default planes are the focused part's under Make Focus, so they are hit in its frame (the local
     // ray's rayT is the world one's).
-    final referenceHit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes);
+    final referenceHit = _referencePlaneHit(localRay, overModel: overModel);
     if (referenceHit != null) {
       return HoverHit(
         entity: SelectionEntityRef(
@@ -6567,7 +6663,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             fovRadiansY: _perspectiveFovOf(camera),
           );
     return meshHit != null ||
-        _hoverHitTestPlanes(ray, localRay) != null ||
+        _hoverHitTestPlanes(ray, localRay, overModel: false) != null ||
         _hoverHitTestOrigin(screenPosition, ray, camera) != null;
   }
 
@@ -8306,11 +8402,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         final plane = entity.referencePlaneKind;
         // Origin O3a: another part's plane (its tree row, for Measure) is not the drawn one.
         if (plane == null || entity.occurrenceId.isNotEmpty) return null;
-        final focusTransform = widget.focusWorldTransformMatrix;
         return _buildPlaneHighlightNode(
-          focusTransform == null ? plane.localTransform : focusTransform * plane.localTransform,
+          referencePlaneTransform(plane, _referencePlaneHalfSize, focus: widget.focusWorldTransformMatrix),
           referencePlaneSize / 2,
           color,
+          name: _referencePlaneHighlightName(plane),
         );
       case SelectionEntityKind.createPlane:
         final geometry = widget.createPlanes[entity.planeFeatureId];
@@ -8366,7 +8462,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// only ever render their own fixed unselected/selected tints, not an
   /// arbitrary [color]), reusing the same [doubleSidedQuadBuffers] geometry
   /// those build from.
-  Node _buildPlaneHighlightNode(vm.Matrix4 transform, double halfSize, vm.Vector4 color) {
+  Node _buildPlaneHighlightNode(vm.Matrix4 transform, double halfSize, vm.Vector4 color, {String name = 'plane-highlight'}) {
     final material = NormalDepthUnlitMaterial()
       ..alphaMode = AlphaMode.blend
       ..baseColorFactor = color;
@@ -8377,7 +8473,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       indices: buffers.indices,
     );
     return Node(
-      name: 'plane-highlight',
+      name: name,
       localTransform: transform,
       mesh: Mesh.primitives(primitives: [MeshPrimitive(geometry, material)]),
     );
@@ -8494,9 +8590,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                     scene: scene,
                     camera: _camera,
                     size: size,
-                    beforeRender: _updateBatchedEdges,
+                    beforeRender: (canvasSize) {
+                      _updateReferencePlanes(canvasSize);
+                      _updateBatchedEdges(canvasSize);
+                    },
                     polylineCarryingNodes: [
-                      ..._planeNodes.values,
                       // Bug report ("the triad for moving and rotating the
                       // section plane is not visible at all"): the section
                       // gizmo/quad are built from `PolylineGeometry` too (see
@@ -8929,7 +9027,7 @@ class _ScenePainter extends CustomPainter {
   /// before [Scene.render], per [PolylineGeometry]'s own contract.
   final List<Node> polylineCarryingNodes;
 
-  /// Runs with the canvas size right before [Scene.render]: per-frame, build-free updates (the batched edges' width).
+  /// Runs with the canvas size right before [Scene.render]: per-frame, build-free updates (the default planes' size, the batched edges' width).
   final void Function(Size canvasSize)? beforeRender;
 
   /// See [PartViewport.showTriad].

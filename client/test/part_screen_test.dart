@@ -2874,6 +2874,19 @@ void main() {
       expect(find.byKey(const ValueKey('start-tile-Section')), findsOneWidget);
     });
 
+    for (final (tool, wanted) in [('Section', true), ('Measure', false)]) {
+      testWidgets('$tool ${wanted ? 'asks for a plane, so an origin plane is picked all over' : 'takes faces as often as planes'}', (tester) async {
+        await pumpScreen(tester);
+        expect(tester.widget<PartViewport>(find.byType(PartViewport)).planesFirst, isFalse);
+        await tapStartCommand(tester, tool, tab: 'evaluate');
+        if (tool == 'Section') {
+          await tester.tap(find.widgetWithText(FilledButton, 'Add Section'));
+          await tester.pump();
+        }
+        expect(tester.widget<PartViewport>(find.byType(PartViewport)).planesFirst, wanted);
+      });
+    }
+
     testWidgets('the lens switch swaps the tabs in place, and the Assembly lens drops the Part-only tabs', (tester) async {
       await pumpScreen(tester);
       await openStartMenu(tester);
@@ -3445,6 +3458,26 @@ void main() {
       expect(backend.hiddenOriginByPart['part-1']!.intersection({'XY', 'XZ', 'YZ'}), {'XY', 'XZ', 'YZ'});
       expect(tester.widget<PartViewport>(find.byType(PartViewport)).referencePlanesHidden, isTrue);
       expect(chipData(tester, 'reference-planes').state, VisibilityChipState.hidden);
+    });
+
+    testWidgets('the Ref planes chip hides and shows the three default planes and leaves the origin point and axes (bug report 2026-12-29)', (tester) async {
+      final backend = await pumpScreen(tester, _FakeDocumentBackend(seedFeatures: twoSketches));
+      await openPanel(tester);
+      expect(chipData(tester, 'default-planes').state, VisibilityChipState.shown);
+      await tapChip(tester, 'default-planes');
+      await settleRequests(tester);
+      expect(backend.visibilityRequests.single, containsPair('origin_item_ids', ['XY', 'XZ', 'YZ']));
+      expect(backend.visibilityRequests.single, containsPair('hidden', true));
+      final viewport = tester.widget<PartViewport>(find.byType(PartViewport));
+      expect(viewport.hiddenReferencePlanes, kAllReferencePlanes);
+      expect(viewport.hiddenOriginItems, isEmpty);
+      expect(chipData(tester, 'default-planes').state, VisibilityChipState.hidden);
+      expect(chipData(tester, 'reference-planes').state, VisibilityChipState.partial);
+      await tapChip(tester, 'default-planes');
+      await settleRequests(tester);
+      expect(backend.visibilityRequests.last, containsPair('hidden', false));
+      expect(chipData(tester, 'default-planes').state, VisibilityChipState.shown);
+      expect(chipData(tester, 'reference-planes').state, VisibilityChipState.shown);
     });
 
     Set<ReferencePlaneKind> hiddenPlanes(WidgetTester tester) =>
@@ -13409,6 +13442,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ribbon-New Sketch')));
       await tester.pump();
       expect(find.text('Tap a reference plane for the new sketch'), findsOneWidget);
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).planesFirst, isTrue);
     });
 
     testWidgets('the tree pane can be folded away and brought back, and dragged wider', (tester) async {
@@ -17887,12 +17921,29 @@ void main() {
         await settle(tester);
         expect(_TreeProbe(tester).view.isMultiSelectMode, isTrue);
         expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.half, reason: 'the rows are needed');
+        // Bug report 2026-12-29: moved during the multi-select, it stays where it is put, lower than half too; also at peek.
+        final sheet = find.byKey(const ValueKey('tree-sheet')), handle = find.byKey(const ValueKey('tree-sheet-handle'));
+        final half = tester.getSize(sheet).height;
+        await tester.drag(handle, const Offset(0, 250));
+        await settle(tester);
+        expect(tester.getSize(sheet).height, closeTo(half - 250, 1.5));
+        await tester.drag(handle, const Offset(0, 500));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek);
+        expect(_TreeProbe(tester).view.isMultiSelectMode, isTrue);
+        await tester.drag(handle, Offset(0, tester.getSize(sheet).height - low));
+        await settle(tester);
+        expect(tester.getSize(sheet).height, closeTo(low, 1.5));
         // Out of the multi-select (Back): the person's free height is back, not half.
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await settle(tester);
         expect(_TreeProbe(tester).view.isMultiSelectMode, isFalse);
         expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.free);
         expect(tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height, closeTo(low, 1.5));
+        // The next multi-select lifts it again.
+        await tester.longPress(find.byKey(const ValueKey('tree-row:plate')));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.half);
       });
 
       testWidgets('E2: Select Other on a 390 x 844 phone is drawn above the open sheet (hit-testable there), the sheet at peek meanwhile, and back after',

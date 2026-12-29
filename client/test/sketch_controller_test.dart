@@ -16265,6 +16265,29 @@ void main() {
       expect(flipped.any((g) => g.startY == -1.0), isTrue);
     });
 
+    test('offsetPreviewGhosts keeps a connected chain on one side when its Lines were drawn in different directions', () async {
+      final (freshController, freshBackend) = await adoptedControllerWithTwoConnectedLines();
+      // line-b drawn towards the corner: its own left is outside the corner, line-a's is inside.
+      freshBackend.lines['line-b']!['start_point_id'] = 'point-b';
+      freshBackend.lines['line-b']!['end_point_id'] = 'point-corner';
+      await freshController.adoptSketch('sketch-offset-chain-1');
+      freshController.enterOffsetMode();
+      await freshController.handleCanvasTap(5, 0);
+      await freshController.handleCanvasTap(10, 5);
+      freshController.finishOffsetChain();
+
+      freshController.updateOffsetPreviewDistance(1.0);
+      final inside = freshController.offsetPreviewGhosts.cast<LineGhost>();
+      expect(inside, hasLength(2));
+      expect(inside[0].startY, closeTo(1.0, 1e-9));
+      expect(inside[1].startX, closeTo(9.0, 1e-9));
+
+      freshController.updateOffsetPreviewDistance(-1.0);
+      final outside = freshController.offsetPreviewGhosts.cast<LineGhost>();
+      expect(outside[0].startY, closeTo(-1.0, 1e-9));
+      expect(outside[1].startX, closeTo(11.0, 1e-9));
+    });
+
     test('confirmOffsetPreview with a single target calls the single-entity offset endpoint, not offsetChain',
         () async {
       final (freshController, freshBackend) = await adoptedControllerWithTwoConnectedLines();

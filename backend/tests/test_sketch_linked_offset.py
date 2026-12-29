@@ -619,9 +619,28 @@ def _four_centre_oval(sketch: Sketch) -> list[str]:
     return [sketch.add_arc(c.id, a.id, b.id).id for c, a, b in [(cr, q1, q2), (ct, q2, q3), (cl, q3, q4), (cb, q4, q1)]]
 
 
+def _u_in_mixed_directions(sketch: Sketch) -> list[str]:
+    """Bug report 2026-12-29: three connected Lines, the first drawn so that its left is inside and the other two so that it is outside."""
+    br, tr, bl, tl = (sketch.add_point(x, y) for x, y in [(65.0, 0.0), (65.0, 70.0), (-65.0, 0.0), (-65.0, 70.0)])
+    return [sketch.add_line(a.id, b.id).id for a, b in [(br, tr), (br, bl), (bl, tl)]]
+
+
+def _tangent_through_a_coincident_constraint(sketch: Sketch) -> list[str]:
+    """A Line into a tangent Arc whose ends are two Points held together by a Coincident constraint; the Line is drawn away from the corner."""
+    centre, t1 = sketch.add_point(17.0, 7.0), sketch.add_point(20.0, 7.0)
+    arc = sketch.add_arc(centre.id, t1.id, end_angle=math.pi / 2)
+    line = sketch.add_line(sketch.add_point(20.0, 7.0).id, sketch.add_point(20.0, 0.0).id)
+    sketch.add_coincident_constraint(t1.id, line.start_point_id)
+    return [line.id, arc.id]
+
+
 @pytest.mark.parametrize(
     "builder, distance, smooth_corners",
     [
+        (_u_in_mixed_directions, 20.0, 0),
+        (_u_in_mixed_directions, -20.0, 0),
+        (_tangent_through_a_coincident_constraint, 1.0, 1),
+        (_tangent_through_a_coincident_constraint, -1.0, 1),
         (_rounded_rectangle, 2.0, 8),
         (_rounded_rectangle, -2.0, 8),
         (_line_into_arc_at_an_angle, 1.5, 0),

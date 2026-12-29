@@ -198,6 +198,9 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
   @override
   void fitAsked() => session.fitAll();
 
+  @override
+  Iterable<(Vector3, Vector3)> get drawn => session.pointer?.drawn ?? const [];
+
   Color get _ink =>
       ThemeData.estimateBrightnessForColor(colorFromHex(ViewPreferences.bgColourHex)) == Brightness.light ? const Color(0xFF1A1C1E) : Colors.white;
 

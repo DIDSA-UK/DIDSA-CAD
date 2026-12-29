@@ -131,6 +131,14 @@ class DrawingPointer {
         for (final made in drawing.making) ...made.places,
       ];
 
+  /// Every line there is, and every point as a line without length.
+  Iterable<(Vector3, Vector3)> get drawn => [
+        for (final l in drawing.state.lines)
+          if ((drawing.state.placeOf(l.a), drawing.state.placeOf(l.b)) case (final a?, final b?)) (a, b),
+        for (final made in drawing.making) ...made.lines,
+        for (final p in _points) (p, p),
+      ];
+
   /// Nothing is drawn, or walked to, away from the origin.
   bool get isBlank => _points.every((p) => p.length2 == 0);
 
