@@ -750,6 +750,37 @@ class Drawing {
     return steps;
   }
 
+  /// Puts points at [places], as they are typed by hand: free to move. Where there is one already, that one is used. [join]: with a line from each
+  /// to the next, and these are selected. A run that is open ends. Null when there is nothing new.
+  DrawingEdit? addPlaces(List<Vector3> places, {bool join = false}) {
+    cancelTool();
+    final before = _snapshot(), steps = _finishRun();
+    final known = [..._state.places], ids = <String>[], added = <Sketch3DStep>[], drawn = <String>[], pairs = <(String, String)>{};
+    for (final at in places) {
+      var id = known.where((p) => p.value.distanceTo(at) <= samePlace).firstOrNull?.key;
+      if (id == null) {
+        id = _newId();
+        known.add(MapEntry(id, at));
+        added.add(addPoint(id, at));
+      }
+      ids.add(id);
+    }
+    final newPoints = added.length;
+    for (var i = 1; join && i < ids.length; i++) {
+      final a = ids[i - 1], b = ids[i];
+      if (a == b || pairs.contains((b, a)) || !pairs.add((a, b)) || _state.lineBetween(a, b) != null) continue;
+      final id = _newId();
+      drawn.add(id);
+      added.add(addLine(id, a, b));
+    }
+    _add(added);
+    steps.addAll(added);
+    selection = {...drawn};
+    if (added.isNotEmpty) cursorPlace = _state.placeOf(ids.last)!;
+    note = added.isEmpty ? 'All of these points are there already' : 'Added $newPoints ${newPoints == 1 ? 'point' : 'points'}${join ? ' and ${drawn.length} ${drawn.length == 1 ? 'line' : 'lines'}' : ''}';
+    return steps.isEmpty ? null : _edit(steps, before);
+  }
+
   // Pull and Mirror.
 
   /// Whether [tool] fits what is selected or, for a box frame, whether a run has a start and no line yet.

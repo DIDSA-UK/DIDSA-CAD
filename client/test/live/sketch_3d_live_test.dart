@@ -97,6 +97,29 @@ void main() {
     }, skip: _server == null);
   }
 
+  testWidgets('1,000 points from a file, joined', (tester) async {
+    final h = ScreenHand(tester);
+    final opened = (await tester.runAsync(() async {
+      await post('/document/new', {});
+      part = (await post('/document/parts', {'name': 'p'}))['id'] as String;
+      return api.create(part);
+    }))!;
+    await h.open(api, part, opened, csv: [
+      'x (m),y (m),z (m)',
+      for (var i = 0; i < 1000; i++) '${2 * math.cos(i / 20)},${i * 0.005},${2 * math.sin(i / 20)}',
+    ].join('\n'));
+    await h.press('csv');
+    await h.press('csv-add');
+    await h.answered();
+    expect(h.session.notice, isEmpty);
+    await h.press('close');
+    await h.isLeft();
+    final got = (await tester.runAsync(() => api.get(part, opened.id)))!.state;
+    expect(got.lines, hasLength(999));
+    expect(got.points.last.at, near(Vector3(2000 * math.cos(999 / 20), 4995, 2000 * math.sin(999 / 20))));
+    api.close();
+  }, skip: _server == null);
+
   for (final (screen, size) in [('phone', phoneSize), ('desktop', deskSize)]) {
     group(screen, () {
       final foot = 900 * math.cos(75 * math.pi / 180), high = 900 * math.sin(75 * math.pi / 180);

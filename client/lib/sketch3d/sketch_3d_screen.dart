@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as vm;
-import 'package:vector_math/vector_math_64.dart' show Vector2;
+import 'package:vector_math/vector_math_64.dart' show Vector2, Vector3;
 
 import '../api/document_api_client.dart' show BodyMeshDto;
 import '../api/sketch_3d_api.dart';
@@ -24,6 +25,7 @@ import '../viewport3d/view_preferences.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'part_shapes.dart';
+import 'points_csv.dart';
 import 'proposal.dart';
 import 'selection_bar.dart';
 import 'sketch_3d_painter.dart';
@@ -54,6 +56,7 @@ class Sketch3DScreen extends StatefulWidget {
     this.planes,
     this.featureTreeBuilder,
     this.newId,
+    this.pickCsv = _pickCsv,
   });
 
   final Sketch3DApi api;
@@ -67,6 +70,12 @@ class Sketch3DScreen extends StatefulWidget {
 
   /// As [SketchScreen.featureTreeBuilder]: without it there is no button for the tree.
   final Widget Function(BuildContext context, VoidCallback onClose)? featureTreeBuilder;
+
+  /// Asks for a file and gives what is in it. Null when the user changed their mind.
+  final Future<List<int>?> Function() pickCsv;
+
+  // Any file: Android does not know every CSV as one, and would grey it out.
+  static Future<List<int>?> _pickCsv() async => (await FilePicker.pickFile(type: FileType.any))?.readAsBytes();
 
   final bool slopeAsRatio;
 
@@ -291,6 +300,73 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
       ) ??
       false;
 
+  // Points from a file.
+
+  Future<void> _importCsv() async {
+    final List<Vector3> points;
+    try {
+      final bytes = await widget.pickCsv();
+      if (bytes == null) return;
+      points = pointsFromCsv(bytes);
+    } on PointsCsvException catch (e) {
+      return _sayNoCsv(e.message);
+    } catch (_) {
+      return _sayNoCsv('The file could not be read');
+    }
+    if (!mounted || _leaving) return;
+    var join = points.length > 1, zUp = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, setState) {
+        final shown = zUp ? fromZUp(points) : points, low = shown.first.clone(), high = shown.first.clone();
+        for (final p in shown) {
+          Vector3.min(low, p, low);
+          Vector3.max(high, p, high);
+        }
+        final size = high - low;
+        return AlertDialog(
+          title: Text(points.length == 1 ? '1 point' : '${points.length} points'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('They reach over ${[for (var k = 0; k < 3; k++) '${axisNames[k]} ${plainNumber(size[k])}'].join(', ')} mm.', key: const ValueKey('sketch3d-csv-size')),
+              if (points.length > 1)
+                CheckboxListTile(
+                    key: const ValueKey('sketch3d-csv-join'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Join them with lines, in the order of the file'),
+                    value: join,
+                    onChanged: (to) => setState(() => join = to!)),
+              CheckboxListTile(
+                  key: const ValueKey('sketch3d-csv-z-up'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Z is up in the file'),
+                  subtitle: const Text('Here Y is up'),
+                  value: zUp,
+                  onChanged: (to) => setState(() => zUp = to!)),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+            FilledButton(key: const ValueKey('sketch3d-csv-add'), onPressed: () => Navigator.of(context).pop(true), child: const Text('Add')),
+          ],
+        );
+      }),
+    );
+    if (ok == true && mounted && !_leaving) session.addPlaces(zUp ? fromZUp(points) : points, join: join);
+  }
+
+  void _sayNoCsv(String why) {
+    if (!mounted) return;
+    unawaited(showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('No points were added'),
+        content: Text('$why.'),
+        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK'))],
+      ),
+    ));
+  }
+
   // What is on the screen. The frame is that of the 2D sketcher (`SketchScreen`).
 
   static const double _wideFrom = 720;
@@ -414,6 +490,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
           tooltip: 'More',
           padding: EdgeInsets.zero,
           itemBuilder: (context) => [
+            PopupMenuItem(key: const ValueKey('sketch3d-csv'), onTap: () => unawaited(_importCsv()), child: const Text('Points from a CSV file')),
             PopupMenuItem(key: const ValueKey('sketch3d-cancel'), onTap: () => unawaited(_cancel()), child: const Text('Cancel: put the sketch back')),
           ],
         ),
@@ -460,6 +537,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
                 selected: drawing.snap,
                 onPressed: _toggleSnap),
             RibbonCommand(label: 'Infer', icon: drawing.infer ? Icons.link : Icons.link_off, tooltip: _inferWords, selected: drawing.infer, onPressed: _toggleInfer),
+            RibbonCommand(label: 'CSV', icon: Icons.upload_file, tooltip: 'Points from a CSV file', onPressed: () => unawaited(_importCsv())),
           ]),
           RibbonGroup([
             RibbonCommand(

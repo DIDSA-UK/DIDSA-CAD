@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/sketch/sketch_screen.dart' show SketchReferenceSource;
@@ -41,7 +43,7 @@ class ScreenHand {
   /// How the screen was left.
   Sketch3DLeft? left;
 
-  Future<void> open(Sketch3DApi api, String partId, Sketch3DAnswer opened, {Size size = phoneSize, String Function()? newId, bool snap = true, bool infer = true, bool? desktop, SketchReferenceSource? source, List<PartPlane> Function()? planes, Widget Function(BuildContext, VoidCallback)? tree}) async {
+  Future<void> open(Sketch3DApi api, String partId, Sketch3DAnswer opened, {Size size = phoneSize, String Function()? newId, bool snap = true, bool infer = true, bool? desktop, SketchReferenceSource? source, List<PartPlane> Function()? planes, Widget Function(BuildContext, VoidCallback)? tree, String? csv}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
@@ -56,7 +58,7 @@ class ScreenHand {
         builder: (context) => TextButton(
           onPressed: () async => left = await Navigator.of(context).push(MaterialPageRoute<Sketch3DLeft>(
               builder: (_) => Sketch3DScreen(
-                  api: api, partId: partId, opened: opened, newId: newId, snap: snap, infer: infer, source: source, planes: planes, featureTreeBuilder: tree))),
+                  api: api, partId: partId, opened: opened, newId: newId, pickCsv: () async => csv == null ? null : utf8.encode(csv), snap: snap, infer: infer, source: source, planes: planes, featureTreeBuilder: tree))),
           child: const Text('open'),
         ),
       ),
@@ -222,7 +224,7 @@ class ScreenHand {
 
   Future<void> press(String key) async {
     actions++;
-    if (key == 'cancel') {
+    if (key == 'cancel' || key == 'csv') {
       // It is in the menu at the end of the bar.
       await tester.tap(find.byKey(const ValueKey('sketch3d-menu')));
       await settle();

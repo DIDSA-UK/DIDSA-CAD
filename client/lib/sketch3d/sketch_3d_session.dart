@@ -870,6 +870,13 @@ class Sketch3DSession extends ChangeNotifier {
     pickingPlane = false;
   }
 
+  /// Points from a file: see [Drawing.addPlaces].
+  void addPlaces(List<Vector3> places, {bool join = false}) {
+    draw();
+    _doAndSit(() => drawing.addPlaces(places, join: join));
+    fitAll();
+  }
+
   /// A change of how the next line is drawn: a plane, a lock, a box, a switch.
   void set(void Function(Drawing drawing) how) {
     _pickingPlane = false;
