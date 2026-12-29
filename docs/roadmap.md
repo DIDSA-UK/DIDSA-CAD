@@ -10,7 +10,7 @@ project spec, see `docs/project-brief.md`.
 
 ## Bug report, 29 Dec 2026
 
-Two sessions to run, A then B: hide one body of a feature; 3D sketch lines and points for New Plane and for 2D sketches (now a 404). `docs/bug-report-2026-12-29-worker-briefs.md`. The other six findings are fixed.
+Three sessions to run, one after another: A, hide one body of a feature; B, 3D sketch lines and points for New Plane and for 2D sketches (now a 404); C, planes made with New Plane at a size that suits the part, with handles. `docs/bug-report-2026-12-29-worker-briefs.md`. The other six findings are fixed.
 
 ---
 

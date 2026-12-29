@@ -1,6 +1,6 @@
 # Bug report 29 Dec 2026: worker briefs
 
-Scope: the owner's nine findings while testing the app. Six were small and are fixed on the branch this document came with (`docs/status.md`, 29 Dec 2026, "Bug report"). The other three need a session: **A** (one of them) and **B** (two that share their code).
+Scope: the owner's nine findings while testing the app. Six were small and are fixed on the branch this document came with (`docs/status.md`, 29 Dec 2026, "Bug report"). The other three need a session: **A** (one of them) and **B** (two that share their code). **C** is what the owner decided the same day about planes made with New Plane.
 Method: `docs/how-we-build.md`.
 
 ## Progress
@@ -11,6 +11,7 @@ Base commit for the review of both together: the commit on `main` that brings th
 |---|---|---|---|---|---|---|
 | **A** | Hide and show one body of a feature | Strongest, high | Saved files, a shared API, and two apps | DIDSA-CAD, DIDSA-VR (check; a PR only if needed) | This document is on `main` | Not started |
 | **B** | 3D sketch lines and points for New Plane and for 2D sketches | Strongest, medium | The design is settled below; many call sites | DIDSA-CAD | A merged (both change `router.py`, `native_format.py` and `part_screen.dart`) | Not started |
+| **C** | Planes made with New Plane: a size that suits the part, and handles to change it | Strongest, high | A new touch control on top of the busiest gestures; saved with the part | DIDSA-CAD | B merged (the same files, and B adds a kind of plane) | Not started |
 
 ## Reading as little as possible
 
@@ -18,7 +19,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 - Do not read this document whole. Your start line prints the part you need.
 - Read only the line ranges your brief gives. They are for the commit that brought this document to `main`. If a line has moved, `grep -n` the symbol and read as many lines from there.
 - Files too big to read whole, besides those in `CLAUDE.md`: `backend/app/document/native_format.py`, `models.py`, `create_plane.py`, `graph.py` and `schemas.py` in the same folder, `client/lib/sketch/sketch_screen.dart`. `docs/3d-sketch-scope.md` is not needed: what matters is below.
-- Tests: only your own while working. Both sessions run the backend core suite, `flutter analyze` and `flutter test` once at the end.
+- Tests: only your own while working. Each session runs the backend core suite, `flutter analyze` and `flutter test` once at the end.
 
 ## Facts every worker needs
 
@@ -32,6 +33,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 
 - A adds `Part.hidden_body_ids` and `body_ids` on `PATCH /visibility`. B does not touch visibility.
 - B adds `sketch_3d_line_ref` and `sketch_3d_point_ref` to a Create Plane. A does not touch planes.
+- C adds `extent` to a Create Plane, for every kind of plane, B's too.
 
 ## Brief A. Hide and show one body of a feature
 
@@ -130,10 +132,64 @@ App: `part_screen_test.dart` (Plane, then 3D line and point), `sketch_controller
 
 **Cannot be verified by you:** a phone, the owner's own files, how it feels to pick.
 
+## Brief C. Planes made with New Plane: size and handles
+
+**Goal** (owner, 29 Dec 2026). A plane made with New Plane is always 20 mm wide, which is lost on a large part and in the way on a small one. "They should be made at a proportional size and have resize handles." The three origin planes are another matter (one size on the screen, done).
+
+**The rule to build (settled, do not redesign)**
+1. **The size is saved with the plane, in mm:** `CreatePlaneFeature.extent: tuple[float, float, float, float] | None` = `(min_x, min_y, max_x, max_y)` in the plane's own `x_axis` / `y_axis`, from its `origin`. Not a width: the origin of a plane on a face is often a corner of it, and a corner can be dragged by itself.
+2. **It only says how the plane is drawn and picked.** The plane is still endless for sketches, splits, mirrors and mates, and no body changes.
+3. **The server picks the size when the plane is made** (so also for planes made by VR and the AI), unless the request has one. After that it does not change by itself when the part grows.
+   - From Body faces (`OFFSET_FACE`, `MIDPLANE`, `PARALLEL_TO_FACE_THROUGH_VERTEX`): the rectangle round the faces, seen along the plane's normal, and round the vertex; plus 10 % of its longer side all round.
+   - From another made plane: that plane's extent, seen the same way.
+   - From an origin plane only: the rectangle round the part, seen the same way, plus 10 %.
+   - `THREE_POINTS`: the rectangle round the points plus 10 %, and at least the next rule's square.
+   - Square to a line, edge or curve: a square about the origin, its side a quarter of the part's largest dimension.
+   - "The part" is its bodies and its sketches **before** this plane (a frame can be a 3D sketch and nothing else). Nothing there: 20 mm. Never less than 1 mm.
+   - Put these numbers together as named constants: the owner will want to tune them.
+4. **A plane from an older file** has none: work it out when the plane is first answered, and keep it on the feature.
+5. `PATCH .../create-plane-features/{id}` takes `extent`, and `fit_extent: true` to work it out again. With only these two in it, the update skips the checks and `resolve_create_plane`, so a plane whose reference is lost can still be sized. Refuse numbers that are not finite, or a side under 0.1 mm (422 in words). Feature flag: `plane.extent`.
+
+**The trap.** `body_cache.feature_fingerprint` (`backend/app/document/body_cache.py` 102-120) is the feature's `repr`. An ordinary new field would rebuild every later feature on each resize. Declare it `field(default=None, repr=False, compare=False)` and test that a resize keeps the cached bodies.
+
+**Where, backend** (`backend/app/document/`)
+- `models.py` 623-705 (the class; the fields are at its end), `schemas.py` 938-1030 (three classes), `router.py` 1010-1040 (answer), 8020-8070 (create), 8085-8170 (update: `extent` must survive an update of other fields; `candidate` is copied field by field), `native_format.py` 1570-1585 and 2009-2025 (optional key, only when set).
+- A new small module for the sizes, `plane_extent.py`. `create_plane.py` 170-212 and 1190-1235 show how a face and each kind of plane are resolved; a box round a shape: `extrude_end.py` 45-60. A rectangle seen along the plane: transform the face to the plane's axes and take its box, not the box's corners. `sketch_lines.py` gives a part's sketches as lines in the part's frame.
+- Bodies come from the snapshot the plane's own answer uses (`excluded_feature_ids_after`), which is cached. Do not add a rebuild to the list of features.
+
+**Where, app** (`client/lib/viewport3d/`)
+- `create_plane_geometry_3d.dart` whole (it is short): `createPlaneSize`, `ResolvedPlaneGeometry` (gets the extent, 20 mm square when the server sends none), `buildCreatePlaneNode`, `hitTestCreatePlanes`. The fill and border helpers are in `reference_planes.dart` (`doubleSidedQuadBuffers`, `closedLoopBorderPoints`); the origin planes use them too, so leave their behaviour alone.
+- `part_viewport.dart`: 3852-3897 (nodes), 8393-8403 (hover highlight; `grep -n "createPlaneSize"` finds the only other use), 5257, 5306 and 6524 (hits).
+- `part_screen.dart`: 12201-12232 (geometry from the features), 23020-23160 (edit panel, and Cancel puts the old values back: also the extent). `api/document_api_client.dart` 5992-6075, and `FeatureDto` (`grep -n "xAxis"`).
+- The 3D sketch draws made planes only while one is picked, at a size that suits its view (`sketch_3d_session.dart` 171-174). No change there.
+
+**Handles**
+- **When:** exactly one made plane is selected and nothing else, or the Plane panel is open on it. Its tap menu (`part_screen.dart` 16651, `_showCreatePlaneContextSheet`) gets **Resize**, which selects it, so that it can be found without Selection mode. Not in a sketch, not while another tool is open, not for a hidden plane.
+- **What:** a square dot at each corner, and one in the middle of each side; the middle ones only where that side is at least 120 px long on the screen. Drawn over the scene in screen space, 12 px, as the origin point is (`OriginItemsPainter`, `origin_items.dart` 205), so they need no GPU and can be tested. To take one: within 22 px with a finger, 10 px with a mouse; the nearest wins, a corner before a side.
+- **Drag:** a corner moves two sides, a side one; the opposite ones stay. The place is where the pointer's ray meets the plane, from where it was taken, so it does not jump. No side under 24 px at the zoom at the start of the drag, or 0.1 mm; it does not turn inside out. A plane seen nearly edge on (under about 5 degrees) has no handles. Remember the focus transform of a part in an assembly (`_toLocalRay`).
+- **Gestures:** take the section gizmo's way of owning a pointer exactly, with its fixes: `_tryBeginSectionGizmoDrag` 3982-4075, and the branches at 5545-5575 (down), 5668-5684 (move), 5800-5820 (up), 2405-2420 (when the tool goes away). A second finger must still pinch, and a cancelled pointer must end the drag. The plane follows the finger in the viewport; **one `PATCH` when it is let go,** and if that fails the old size comes back with the message.
+- **Panel:** one button, "Fit size" (`fit_extent`). No number fields.
+- A server without `plane.extent`: no handles, the size as before.
+
+**A larger plane must not get in the way.** A plane offset from a face now covers that face. So in ordinary picking (not while a plane is asked for: a new sketch, a section, New Plane, Mirror and the like) **the inside of a made plane gives way to a body, edge, corner or sketch line behind it;** within 12 px of its border it is always the plane, and over empty space too. Where: `_recomputeHover` 6183-6260 (they compete by `rayT`) and the tap in Orbit 5275-5325 (`resolveOrbitTap`).
+Only made planes: the origin planes keep their rule.
+
+**Tests.** Backend, `test_plane_extent.py`: each line of rule 3 (a face whose origin is its corner, a sloping face, a part that is only a 3D sketch, an empty part), save and open, an old file, an update of the offset keeps it, a plane with a lost reference, refused numbers, the cache. App: `create_plane_geometry_3d_test.dart` (exists; hits off centre), the handles' places, hits and drag arithmetic as pure functions, with and without perspective and under a focus transform; `part_viewport` gesture tests in the style of the section drag's (`section_gizmo_touch_test.dart`, `debugForceSectionDrag`); `part_screen_test.dart`: Resize shows the handles, one `PATCH`, Cancel in the panel, a failed `PATCH`, an older server; picking a face under a plane, and the plane by its border.
+
+**Done when**
+- [ ] A plane on a 10 mm part and on a 2 m frame is made at a size that suits each, and is the same after save and open.
+- [ ] Corners and sides can be dragged with one finger and with a mouse; two fingers still zoom; nothing turns or is selected during a drag.
+- [ ] Resizing does not rebuild later features (tested).
+- [ ] A face under a plane can still be picked; the plane by its border.
+- [ ] Both reviews: `/code-review high` on the PR, then `/code-review medium` on the commit that fixes its findings.
+
+**Cannot be verified by you:** how the handles feel on a phone, and whether the sizes look right. Say so, and name the constants to change.
+
 ## Not yet briefed
 
 - VR: the design table's Plane tool takes a 3D sketch line and its end (after B, if the owner wants it).
-- A plane made with New Plane is still drawn 20 mm wide at every zoom (`createPlaneSize`, `client/lib/viewport3d/create_plane_geometry_3d.dart`). The three origin planes now keep their size on the screen; ask the owner whether these should too.
+- VR: handles for made planes. The table already draws them at a size that suits its view (`scripts/design_table/plane_markers.gd`), and does not use the saved one. Only if the owner misses it.
+- The origin planes give way to what is behind them, as the made ones do in C, if the owner finds them in the way on a large part.
 
 ## Hand-over
 
@@ -143,4 +199,4 @@ App: `part_screen_test.dart` (Plane, then 3D line and point), `sketch_controller
 
 ## Whole-plan review
 
-Two sessions with little in common: the manager's check of both PRs together is enough, unless a review finds something that crosses them.
+Three sessions with little in common: the manager's check of the three PRs together is enough, unless a review finds something that crosses them.
