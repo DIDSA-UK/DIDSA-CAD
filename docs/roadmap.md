@@ -8,6 +8,12 @@ project spec, see `docs/project-brief.md`.
 
 ---
 
+## Bug report, 29 Dec 2026
+
+Two sessions to run, A then B: hide one body of a feature; 3D sketch lines and points for New Plane and for 2D sketches (now a 404). `docs/bug-report-2026-12-29-worker-briefs.md`. The other six findings are fixed.
+
+---
+
 ## 3D sketches and Fabrications
 
 **3D sketch: built and merged 29 Dec 2026, in the app and VR; the owner is testing it and is "generally happy" (29 Dec):** `docs/3d-sketch-scope.md`, `docs/3d-sketch-worker-briefs.md`. **Then Fabrications** (weldments), only after the owner has tried the 3D sketch on devices: `docs/fabrications-scope.md`,

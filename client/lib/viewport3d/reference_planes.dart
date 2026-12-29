@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Size;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -34,12 +35,55 @@ ReferencePlaneKind? referencePlaneKindFromApiValue(String? value) => switch (val
       _ => null,
     };
 
-/// Side length of each rendered reference-plane rectangle, centered on the
-/// origin. Named so it stays easy to tune: large enough to be clearly
-/// visible/tappable at [OrbitCamera]'s default distance (30) without
-/// dominating the view next to the placeholder 10x10x10 box mesh.
+/// Side length each reference-plane rectangle is built with, centered on the
+/// origin. The viewport scales it to a constant size on the screen: see
+/// [kReferencePlaneHalfSizePx].
 const double referencePlaneSize = 20.0;
 const double _referencePlaneHalfSize = referencePlaneSize / 2;
+
+/// Half the side of a default plane on the screen, in logical pixels, for a plane that faces the viewer. As for the Origin's axes
+/// (`origin_items.dart`), the size on the screen does not depend on the zoom, so the planes do not get lost in a large model (bug report
+/// 2026-12-29). This is about the size [referencePlaneSize] mm has in the default view.
+const double kReferencePlaneHalfSizePx = 100;
+
+/// The most of the shorter side of a small viewport half a plane takes.
+const double _referencePlaneMaxShare = 0.3;
+
+/// [kReferencePlaneHalfSizePx] for a viewport of [viewSize].
+double referencePlaneHalfSizePx(Size viewSize) => math.min(kReferencePlaneHalfSizePx, viewSize.shortestSide * _referencePlaneMaxShare);
+
+/// The transform of the default plane [plane] drawn with half its side [halfSize] world units: [buildReferencePlaneNode] builds it
+/// [referencePlaneSize] wide. [focus]: where the Part it belongs to is placed, if anywhere.
+vm.Matrix4 referencePlaneTransform(ReferencePlaneKind plane, double halfSize, {vm.Matrix4? focus}) {
+  final scale = halfSize / _referencePlaneHalfSize;
+  final own = plane.localTransform * vm.Matrix4.diagonal3Values(scale, scale, scale) as vm.Matrix4;
+  return focus == null ? own : focus * own as vm.Matrix4;
+}
+
+/// [camera] as a [Node] with [transform] sees it. A [PolylineGeometry] makes its line face the camera, and as wide as asked in pixels, in the
+/// node's own coordinates: under a node that is scaled or turned it needs the camera in those.
+class CameraInNode extends Camera {
+  CameraInNode(this.camera, this.transform) : _toNode = vm.Matrix4.inverted(transform);
+
+  final Camera camera;
+  final vm.Matrix4 transform;
+  final vm.Matrix4 _toNode;
+
+  @override
+  vm.Vector3 get position => _toNode.transformed3(camera.position);
+
+  @override
+  vm.Vector3 get forward => _toNode.rotated3(camera.forward).normalized();
+
+  @override
+  vm.Vector3 get up => _toNode.rotated3(camera.up).normalized();
+
+  @override
+  CameraProjection get projection => camera.projection;
+
+  @override
+  vm.Matrix4 getViewMatrix() => camera.getViewMatrix() * transform as vm.Matrix4;
+}
 
 const double _referencePlaneAlpha = 0.20;
 const double _referencePlaneSelectedAlpha = 0.45;
@@ -278,7 +322,7 @@ class ReferencePlaneHit {
 /// Pure ray-vs-reference-planes intersection: tests [ray] against all three
 /// fixed, origin-centered axis planes and returns the closest hit (smallest
 /// non-negative `t` along the ray) that also falls within the rendered
-/// [referencePlaneSize] rectangle - not just the infinite mathematical plane
+/// rectangle ([halfSize]) - not just the infinite mathematical plane
 /// - or null if the ray misses every rendered rectangle.
 ///
 /// Since all three planes pass through the origin and are axis-aligned, this

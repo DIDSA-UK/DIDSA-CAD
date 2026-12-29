@@ -203,7 +203,7 @@ class OrthographicCamera extends Camera {
 /// [OrbitCamera.zoomHalfHeightTowardScreenPoint] changes instead of
 /// `distance` - so orthographic zoom keeps the camera itself stationary the
 /// same way perspective zoom now does via [OrbitCamera.fovRadiansY].
-OrthographicCamera orthographicCameraFor(OrbitCamera orbit, Size size) {
+OrthographicCamera orthographicCameraFor(OrbitCamera orbit, Size size, {(double, double)? alsoShow}) {
   // Bug fix ("clipping when rotating a long part - boss preview, final body, and an Occurrence of it"): an
   // orthographic view looks identical wherever along the view direction the camera sits, but it clips everything
   // outside `[near, far]` measured from the camera POSITION. The orbit distance is only ever set by Reset view
@@ -221,6 +221,10 @@ OrthographicCamera orthographicCameraFor(OrbitCamera orbit, Size size) {
     final reach = orbit.sceneRadius * 1.05 + 10.0;
     near = math.min(near, centreDepth - reach);
     far = math.max(far, centreDepth + reach);
+  }
+  if (alsoShow case (final from, final to)) {
+    near = math.min(near, from);
+    far = math.max(far, to);
   }
   return OrthographicCamera(
     position: orbit.position,

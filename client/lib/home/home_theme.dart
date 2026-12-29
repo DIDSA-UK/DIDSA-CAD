@@ -198,6 +198,8 @@ class HomeTheme {
       textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: shape, foregroundColor: accent)),
       cardTheme: CardThemeData(color: tile, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: BorderSide(color: line))),
       dialogTheme: DialogThemeData(backgroundColor: background, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: BorderSide(color: line))),
+      // The menu's own default is [tile], which is nearly see-through in the blueprint look (bug report 2026-12-29).
+      popupMenuTheme: PopupMenuThemeData(color: background, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: BorderSide(color: line))),
       bottomSheetTheme: BottomSheetThemeData(backgroundColor: background, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(radius)))),
       snackBarTheme: SnackBarThemeData(backgroundColor: foreground, contentTextStyle: TextStyle(color: background), behavior: SnackBarBehavior.floating),
       expansionTileTheme: ExpansionTileThemeData(iconColor: muted, collapsedIconColor: muted, textColor: foreground, collapsedTextColor: foreground),

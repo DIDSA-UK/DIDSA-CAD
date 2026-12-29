@@ -1,7 +1,11 @@
+import 'dart:ui' show Offset, Size;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'package:didsa_cad_client/viewport3d/orbit_camera.dart';
 import 'package:didsa_cad_client/viewport3d/reference_planes.dart';
+import 'package:didsa_cad_client/viewport3d/screen_projection.dart' show worldToScreen;
 
 void main() {
   group('referencePlaneKindFromApiValue', () {
@@ -96,6 +100,79 @@ void main() {
       final ray = vm.Ray.originDirection(vm.Vector3(4, 10, 4), vm.Vector3(0, -1, 0));
       expect(hitTestReferencePlanes(ray, halfSize: 10)?.plane, ReferencePlaneKind.xz);
       expect(hitTestReferencePlanes(ray, halfSize: 3), isNull);
+    });
+  });
+
+  group('constant size on the screen (bug report 2026-12-29)', () {
+    const size = Size(390, 700);
+
+    /// How far apart two opposite corners of [plane] are drawn, seen face on.
+    double drawnWidth(OrbitCamera camera, ReferencePlaneKind plane, vm.Vector3 at) {
+      final half = camera.referencePlaneHalfSizeAt(at, size)!;
+      final transform = referencePlaneTransform(plane, half, focus: vm.Matrix4.translation(at));
+      Offset corner(double x, double z) => worldToScreen(camera.cameraFor(size), size, transform.transformed3(vm.Vector3(x, 0, z)))!;
+      return (corner(-referencePlaneSize / 2, 0) - corner(referencePlaneSize / 2, 0)).distance;
+    }
+
+    test('whatever the zoom, with and without perspective, at the origin and for a placed Part', () {
+      for (final perspective in [false, true]) {
+        for (final at in [vm.Vector3.zero(), vm.Vector3(40, -25, 30)]) {
+          for (final zoom in [0.01, 1.0, 30.0]) {
+            final camera = OrbitCamera()
+              ..isPerspective = perspective
+              ..orientation = vm.Quaternion.identity();
+            camera.setZoomBoundsForRadius(500, center: vm.Vector3.zero());
+            camera
+              ..distance = 900
+              ..target = at + vm.Vector3(1, 2, 5)
+              ..halfHeight = 33 * zoom
+              ..fovRadiansY = 0.05 * zoom;
+            expect(drawnWidth(camera, ReferencePlaneKind.xy, at), closeTo(2 * kReferencePlaneHalfSizePx, 0.5), reason: '$perspective $at $zoom');
+          }
+        }
+      }
+    });
+
+    test('about the old size in the default view, and smaller in a small viewport', () {
+      final camera = OrbitCamera();
+      expect(camera.referencePlaneHalfSizeAt(vm.Vector3.zero(), size), closeTo(referencePlaneSize / 2, 1));
+      expect(referencePlaneHalfSizePx(const Size(100, 60)), closeTo(18, 1e-9));
+    });
+
+    test('no size for an origin behind the camera', () {
+      final camera = OrbitCamera()..isPerspective = true;
+      expect(camera.referencePlaneHalfSizeAt(camera.position + camera.position.normalized() * 5, size), isNull);
+    });
+
+    test('zoomed far out the depth range takes in the planes, not only the model', () {
+      final camera = OrbitCamera();
+      camera.setZoomBoundsForRadius(5, center: vm.Vector3.zero());
+      camera
+        ..referencePlanesAt = vm.Vector3.zero()
+        ..halfHeight = 5000;
+      final half = camera.referencePlaneHalfSizeAt(vm.Vector3.zero(), size)!;
+      expect(half, greaterThan(100));
+      final view = camera.cameraFor(size).getViewTransform(size);
+      for (final plane in ReferencePlaneKind.values) {
+        for (final x in [-1, 1]) {
+          for (final z in [-1, 1]) {
+            final corner = referencePlaneTransform(plane, half).transformed3(vm.Vector3(x * referencePlaneSize / 2, 0, z * referencePlaneSize / 2));
+            final clip = view * vm.Vector4(corner.x, corner.y, corner.z, 1) as vm.Vector4;
+            expect(clip.z / clip.w, inInclusiveRange(0, 1), reason: '$plane $corner');
+          }
+        }
+      }
+    });
+
+    test('a camera seen from a node shows the node\'s own places where they are drawn', () {
+      for (final perspective in [false, true]) {
+        final camera = (OrbitCamera()..isPerspective = perspective).cameraFor(size);
+        final transform = vm.Matrix4.translationValues(3, 4, 5) * referencePlaneTransform(ReferencePlaneKind.yz, 70) as vm.Matrix4;
+        final inNode = CameraInNode(camera, transform), local = vm.Vector3(4, 0, -6);
+        final a = worldToScreen(inNode, size, local)!, b = worldToScreen(camera, size, transform.transformed3(local))!;
+        expect((a - b).distance, lessThan(0.05));
+        expect((transform.transformed3(inNode.position) - camera.position).length, lessThan(1e-3));
+      }
     });
   });
 }

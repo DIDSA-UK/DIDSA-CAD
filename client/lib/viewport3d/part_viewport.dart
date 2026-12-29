@@ -3729,11 +3729,44 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         (e) => e.kind == SelectionEntityKind.createPlane && e.planeFeatureId == featureId,
       );
 
+  double _lastReferencePlaneHalfSize = referencePlaneSize / 2;
+
+  /// Half the side of the default planes in world units, for the view as it is now ([OrbitCamera.referencePlaneHalfSizeAt]); as it last was
+  /// while the origin is behind the camera.
+  double get _referencePlaneHalfSize {
+    final now = _viewportSize.isEmpty
+        ? null
+        : _camera.referencePlaneHalfSizeAt(originWorldPoint(widget.focusWorldTransformMatrix), _viewportSize);
+    return _lastReferencePlaneHalfSize = now ?? _lastReferencePlaneHalfSize;
+  }
+
+  /// Before every render: the default planes, and a highlight on one, get their size for the view as it is now.
+  void _updateReferencePlanes(Size canvasSize) {
+    final focus = widget.focusWorldTransformMatrix, half = _referencePlaneHalfSize, camera = _camera.cameraFor(canvasSize);
+    for (final MapEntry(key: plane, value: node) in _planeNodes.entries) {
+      final transform = referencePlaneTransform(plane, half, focus: focus);
+      node.localTransform = transform;
+      for (final primitive in node.mesh?.primitives ?? const <MeshPrimitive>[]) {
+        if (primitive.geometry case final PolylineGeometry border) border.updateForCamera(CameraInNode(camera, transform), canvasSize);
+      }
+    }
+    for (final node in [if (_hoverNode case final hover?) hover, ..._treeHoverNodes]) {
+      for (final plane in ReferencePlaneKind.values) {
+        if (node.name == _referencePlaneHighlightName(plane)) node.localTransform = referencePlaneTransform(plane, half, focus: focus);
+      }
+    }
+  }
+
+  static String _referencePlaneHighlightName(ReferencePlaneKind plane) => 'reference-plane-highlight-${plane.apiValue}';
+
   /// Rebuilds all three reference-plane nodes from scratch - cheap enough
   /// (three small rectangles) to redo wholesale on every selection change,
   /// rather than reaching into [UnlitMaterial] to mutate an existing node's
   /// tint in place.
   void _syncReferencePlaneNodes() {
+    _camera.referencePlanesAt = ReferencePlaneKind.values.any((plane) => !widget.hiddenReferencePlanes.contains(plane) || _isPlaneSelected(plane))
+        ? originWorldPoint(widget.focusWorldTransformMatrix)
+        : null;
     final scene = _scene;
     if (scene == null) return;
     for (final node in _planeNodes.values) {
@@ -3751,7 +3784,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             selected: _isPlaneSelected(plane),
             ghost: widget.hiddenReferencePlanes.contains(plane),
           )
-            ..localTransform = focusTransform == null ? plane.localTransform : focusTransform * plane.localTransform,
+            ..localTransform = referencePlaneTransform(plane, _referencePlaneHalfSize, focus: focusTransform),
     };
     for (final node in _planeNodes.values) {
       scene.add(node);
@@ -5211,7 +5244,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // no effect for Create Plane's own `offsetFace` mode).
     if (widget.sectionPlacementActive && widget.onSectionPlacementTap != null) {
       // Origin O3a (code review): the default planes are drawn in the focused part's frame under Make Focus; a section plane is world.
-      final referenceHit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes);
+      final referenceHit = hitTestReferencePlanes(localRay, halfSize: _referencePlaneHalfSize, hidden: widget.hiddenReferencePlanes);
       if (referenceHit != null) {
         final focusTransform = widget.focusWorldTransformMatrix;
         final normal = _referencePlaneNormal(referenceHit.plane);
@@ -5260,7 +5293,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // ordinary meaning below, same as every other picking flow in this
       // app when a tap lands on empty space or an ineligible target.
     }
-    final hit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes); // the focused part's planes (Origin O3a)
+    final hit = hitTestReferencePlanes(localRay, halfSize: _referencePlaneHalfSize, hidden: widget.hiddenReferencePlanes); // the focused part's planes (Origin O3a)
     // Orbit mode on the part / assembly screens (not the sketcher, where a tap means sketch): a tap on the model sets
     // the rotation pivot there, unless a plane is nearer on the same ray, which keeps its own meaning.
     // F-2: a touch feature. With a mouse the click falls through to its ordinary meaning (plane tap, background tap).
@@ -6476,7 +6509,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (!widget.selectionFilter.plane) return null;
     // Origin O3a (code review): the default planes are the focused part's under Make Focus, so they are hit in its frame (the local
     // ray's rayT is the world one's).
-    final referenceHit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes);
+    final referenceHit = hitTestReferencePlanes(localRay, halfSize: _referencePlaneHalfSize, hidden: widget.hiddenReferencePlanes);
     if (referenceHit != null) {
       return HoverHit(
         entity: SelectionEntityRef(
@@ -8353,11 +8386,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         final plane = entity.referencePlaneKind;
         // Origin O3a: another part's plane (its tree row, for Measure) is not the drawn one.
         if (plane == null || entity.occurrenceId.isNotEmpty) return null;
-        final focusTransform = widget.focusWorldTransformMatrix;
         return _buildPlaneHighlightNode(
-          focusTransform == null ? plane.localTransform : focusTransform * plane.localTransform,
+          referencePlaneTransform(plane, _referencePlaneHalfSize, focus: widget.focusWorldTransformMatrix),
           referencePlaneSize / 2,
           color,
+          name: _referencePlaneHighlightName(plane),
         );
       case SelectionEntityKind.createPlane:
         final geometry = widget.createPlanes[entity.planeFeatureId];
@@ -8413,7 +8446,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// only ever render their own fixed unselected/selected tints, not an
   /// arbitrary [color]), reusing the same [doubleSidedQuadBuffers] geometry
   /// those build from.
-  Node _buildPlaneHighlightNode(vm.Matrix4 transform, double halfSize, vm.Vector4 color) {
+  Node _buildPlaneHighlightNode(vm.Matrix4 transform, double halfSize, vm.Vector4 color, {String name = 'plane-highlight'}) {
     final material = NormalDepthUnlitMaterial()
       ..alphaMode = AlphaMode.blend
       ..baseColorFactor = color;
@@ -8424,7 +8457,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       indices: buffers.indices,
     );
     return Node(
-      name: 'plane-highlight',
+      name: name,
       localTransform: transform,
       mesh: Mesh.primitives(primitives: [MeshPrimitive(geometry, material)]),
     );
@@ -8541,9 +8574,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                     scene: scene,
                     camera: _camera,
                     size: size,
-                    beforeRender: _updateBatchedEdges,
+                    beforeRender: (canvasSize) {
+                      _updateReferencePlanes(canvasSize);
+                      _updateBatchedEdges(canvasSize);
+                    },
                     polylineCarryingNodes: [
-                      ..._planeNodes.values,
                       // Bug report ("the triad for moving and rotating the
                       // section plane is not visible at all"): the section
                       // gizmo/quad are built from `PolylineGeometry` too (see
@@ -8976,7 +9011,7 @@ class _ScenePainter extends CustomPainter {
   /// before [Scene.render], per [PolylineGeometry]'s own contract.
   final List<Node> polylineCarryingNodes;
 
-  /// Runs with the canvas size right before [Scene.render]: per-frame, build-free updates (the batched edges' width).
+  /// Runs with the canvas size right before [Scene.render]: per-frame, build-free updates (the default planes' size, the batched edges' width).
   final void Function(Size canvasSize)? beforeRender;
 
   /// See [PartViewport.showTriad].

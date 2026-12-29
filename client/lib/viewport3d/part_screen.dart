@@ -2279,21 +2279,23 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   /// Hides or shows one Origin item ([id], one of [kOriginItemIds]): an Origin row's eye in the tree.
-  void _setOriginItemHidden(String id, bool hidden) {
+  void _setOriginItemHidden(String id, bool hidden) => _setOriginItemsHidden([id], hidden);
+
+  /// The same for several at once: the Visibility panel's Ref planes.
+  void _setOriginItemsHidden(List<String> ids, bool hidden) {
     setState(() {
       _hiddenOriginItems = {
         for (final item in _hiddenOriginItems)
-          if (item != id) item,
-        if (hidden) id,
+          if (!ids.contains(item)) item,
+        if (hidden) ...ids,
       };
     });
     final rootId = _part?.id;
     if (rootId == null) return;
     for (final target in _visibilityTargetPartIds()) {
-      unawaited(_sendVisibility(target, hidden: hidden, originItemIds: [id]));
+      unawaited(_sendVisibility(target, hidden: hidden, originItemIds: ids));
     }
   }
-
 
   /// The Parts the Visibility panel acts on: the focused Part, plus every Part of the composed assembly in Assembly lens.
   Set<String> _visibilityTargetPartIds() {
@@ -2507,6 +2509,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
     }
 
+    final planesHidden = _hiddenReferencePlanes;
     return [
       VisibilityChipData(
         id: 'reference-planes',
@@ -2523,6 +2526,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         locked: _referencePlanesForcedVisible && _hiddenReferencePlanes.isNotEmpty,
         tooltip: _originHidden ? 'Show the origin' : 'Hide the origin',
         onTap: () => _setOriginHidden(!_originHidden),
+      ),
+      // Bug report 2026-12-29: the three default planes alone, with the Origin's point and axes left as they are.
+      VisibilityChipData(
+        id: 'default-planes',
+        label: 'Ref planes',
+        icon: const Icon(Icons.filter_none),
+        state: planesHidden.isEmpty
+            ? VisibilityChipState.shown
+            : (planesHidden.length == kAllReferencePlanes.length ? VisibilityChipState.hidden : VisibilityChipState.partial),
+        locked: _referencePlanesForcedVisible && planesHidden.isNotEmpty,
+        tooltip: planesHidden.isEmpty ? 'Hide the three reference planes of the origin' : 'Show the three reference planes of the origin',
+        onTap: () => _setOriginItemsHidden([for (final plane in ReferencePlaneKind.values) plane.apiValue], planesHidden.isEmpty),
       ),
       chip('plane', 'Planes', 'created planes', const Icon(Icons.layers_outlined), 'plane'),
       chip('sketch', 'Sketches', 'sketches', const Icon(Icons.draw_outlined), 'sketch'),
@@ -34509,6 +34524,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _setTreeSheetFraction(double fraction) {
     if (!mounted) return;
     setState(() {
+      _treeSheetMovedForRows = _treeSheetNeedsRows;
       _treeSheetFraction = fraction.clamp(0.0, 1.0);
       _treeSheetHeight = AssemblyTreeSheetHeight.free;
       _treeSheetPickPeek = false;
@@ -34521,10 +34537,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _setTreeSheetHeight(AssemblyTreeSheetHeight height) {
     if (!mounted) return;
     setState(() {
+      _treeSheetMovedForRows = _treeSheetNeedsRows;
       _treeSheetHeight = height;
       _treeSheetPickPeek = false;
     });
   }
+
+  /// Something is being picked in the rows: a tree picker, or a multi-select.
+  bool get _treeSheetNeedsRows =>
+      _treePickerActive ||
+      _activeMultiSelect != null ||
+      _sourceFeaturePickerTarget != null ||
+      (_componentPatternPanelActive && _componentPatternPickingSources);
+
+  /// The person moved the sheet while the rows were needed ([_treeSheetNeedsRows]): it stays where they put it, however low, until they are not.
+  bool _treeSheetMovedForRows = false;
 
   /// The sheet was opened at peek by a viewport pick ([_peekTreeSheetForPick]): drawn at peek without changing the person's height, and
   /// closed again when the selection goes (as the drawer it replaces did). Cleared when the sheet closes or the person moves it.
@@ -34547,6 +34574,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Notes a tool panel opening or closing (from the build: the tools open and close in many places, each hiding the tree its own way).
   void _noteTreeSheetToolState() {
     final toolOpen = _treeSheetToolOpen;
+    if (!_treeSheetNeedsRows) _treeSheetMovedForRows = false;
     if (toolOpen && !_treeSheetToolSeen) {
       _treeSheetToolSeen = true;
       _treeSheetResume = _treeSheetWasShown;
@@ -34580,18 +34608,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Whether the sheet is drawn: the tree is open, or a tool panel holds it at peek.
   bool get _treeSheetShown => _featureTreePanelVisible || (_treeSheetToolOpen && _treeSheetResume);
 
-  /// The height drawn: peek under a tool panel; at least half while a tree picker or a multi-select needs the rows; else the person's.
+  /// The height drawn: peek under a tool panel; at least half when a tree picker or a multi-select needs the rows, until the person moves the
+  /// sheet (bug report 2026-12-29: it went back to two thirds whatever lower height they gave it); else the person's.
   AssemblyTreeSheetHeight get _treeSheetShownHeight {
     // E2: Select Other's panel is drawn over the sheet (the viewport pick is what the person is working on): the sheet is at peek meanwhile.
     if (_treeSheetToolOpen || _selectOtherSheetOpen) return AssemblyTreeSheetHeight.peek;
     final chosen = _treeSheetPickPeek ? AssemblyTreeSheetHeight.peek : _treeSheetHeight;
-    final needsRows = _treePickerActive ||
-        _activeMultiSelect != null ||
-        _sourceFeaturePickerTarget != null ||
-        (_componentPatternPanelActive && _componentPatternPickingSources);
     // A free height below half's two thirds of the space is lifted too (E2: it can be a hair above peek).
     final low = chosen == AssemblyTreeSheetHeight.peek || (chosen == AssemblyTreeSheetHeight.free && (_treeSheetFraction ?? 0) < kAssemblyTreeSheetHalfFraction);
-    return needsRows && low ? AssemblyTreeSheetHeight.half : chosen;
+    return _treeSheetNeedsRows && !_treeSheetMovedForRows && low ? AssemblyTreeSheetHeight.half : chosen;
   }
 
   /// A component picked in the viewport, on a phone held upright: the sheet shows the pick at peek if it was closed (an open sheet keeps its

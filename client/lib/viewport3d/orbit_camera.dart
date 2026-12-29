@@ -441,12 +441,38 @@ class OrbitCamera {
   /// [distance] - the same value [cameraFor] feeds [PerspectiveCamera].
   vm.Vector3 get position => target + _direction * distance;
 
+  /// World units per logical pixel for what is at [point], in a viewport [viewportHeight] pixels high; null when that is behind the camera.
+  double? worldPerPixelAt(vm.Vector3 point, double viewportHeight) {
+    if (!(viewportHeight > 0)) return null;
+    if (!isPerspective) return 2 * halfHeight / viewportHeight;
+    final depth = distance - (point - target).dot(_direction);
+    return depth <= 0 ? null : 2 * depth * math.tan(fovRadiansY / 2) / viewportHeight;
+  }
+
+  /// Where the default planes are drawn: the Origin of the Part being worked on. Null when none is.
+  vm.Vector3? referencePlanesAt;
+
+  /// Half the side, in world units, that the default planes at [at] have now: a constant size on the screen. Null behind the camera.
+  double? referencePlaneHalfSizeAt(vm.Vector3 at, Size viewportSize) {
+    final perPixel = worldPerPixelAt(at, viewportSize.height);
+    return perPixel == null ? null : perPixel * referencePlaneHalfSizePx(viewportSize);
+  }
+
+  /// How far in front of the camera the default planes begin and end, for the depth range: zoomed far out they reach past the model.
+  (double, double)? _referencePlaneReach(Size viewportSize) {
+    final at = referencePlanesAt, half = at == null ? null : referencePlaneHalfSizeAt(at, viewportSize);
+    if (at == null || half == null) return null;
+    final depth = distance - (at - target).dot(_direction), corner = half * math.sqrt2 * 1.05;
+    return (depth - corner, depth + corner);
+  }
+
   /// Returns a [PerspectiveCamera] or [OrthographicCamera] depending on
   /// [isPerspective] - the two are interchangeable to every caller
   /// (`screenPointToRay`/`getViewTransform`/`getFrustum`/`scene.render` are
   /// all implemented once on the base `Camera` class), so this is the one
   /// place that decision gets made.
   Camera cameraFor(Size size) {
+    final planes = _referencePlaneReach(size);
     if (isPerspective) {
       // FixedPerspectiveCamera, not flutter_scene's own PerspectiveCamera -
       // see orthographic_camera.dart's correctedLookAt for why: that
@@ -458,10 +484,10 @@ class OrbitCamera {
         up: _up,
         fovRadiansY: fovRadiansY,
         fovNear: effectiveNearClip,
-        fovFar: effectiveFarClip,
+        fovFar: planes == null ? effectiveFarClip : math.max(effectiveFarClip, planes.$2),
       );
     }
-    return orthographicCameraFor(this, size);
+    return orthographicCameraFor(this, size, alsoShow: planes);
   }
 
   /// Drag-to-orbit: real-device testing found all four drag directions felt
