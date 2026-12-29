@@ -3,16 +3,52 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import 'hidden_selection.dart';
 import 'mesh_geometry.dart' show NormalDepthUnlitMaterial;
-import 'reference_planes.dart' show doubleSidedQuadBuffers, closedLoopBorderPoints;
+import 'reference_planes.dart' show closedLoop, doubleSidedRectangleBuffers, rectangleBorderPoints;
 
-/// C2: half-extent of a rendered Create Plane quad - a fixed default rather
-/// than one derived from the referencing geometry's bounding box, per this
-/// prompt's own "leave exact sizing as an on-device call, don't over-decide
-/// blind" instruction. Matches `reference_planes.dart`'s own
-/// `referencePlaneSize` for visual consistency between the two kinds of
-/// plane the viewport now renders.
+/// The side of a made plane that has no size of its own: one from a server older than `plane.extent`.
 const double createPlaneSize = 20.0;
-const double _createPlaneHalfSize = createPlaneSize / 2;
+
+/// How large a made plane is drawn and picked: a rectangle in mm along its own axes, from its origin, which need not be inside it (the
+/// backend's `CreatePlaneFeature.extent`). The plane itself has no end.
+class PlaneExtent {
+  final double minX;
+  final double minY;
+  final double maxX;
+  final double maxY;
+
+  const PlaneExtent(this.minX, this.minY, this.maxX, this.maxY);
+
+  /// About the origin, [side] long.
+  const PlaneExtent.square(double side)
+      : minX = -side / 2,
+        minY = -side / 2,
+        maxX = side / 2,
+        maxY = side / 2;
+
+  /// The API's four numbers; null when there are none, or when they are no rectangle.
+  static PlaneExtent? fromList(List<double>? values) {
+    if (values == null || values.length != 4 || values.any((v) => !v.isFinite)) return null;
+    final extent = PlaneExtent(values[0], values[1], values[2], values[3]);
+    return extent.width > 0 && extent.height > 0 ? extent : null;
+  }
+
+  List<double> toList() => [minX, minY, maxX, maxY];
+
+  double get width => maxX - minX;
+  double get height => maxY - minY;
+
+  bool contains(double x, double y) => x >= minX && x <= maxX && y >= minY && y <= maxY;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaneExtent && other.minX == minX && other.minY == minY && other.maxX == maxX && other.maxY == maxY;
+
+  @override
+  int get hashCode => Object.hash(minX, minY, maxX, maxY);
+
+  @override
+  String toString() => 'PlaneExtent($minX, $minY, $maxX, $maxY)';
+}
 
 const double _createPlaneAlpha = 0.25;
 const double _createPlaneSelectedAlpha = 0.5;
@@ -37,13 +73,32 @@ class ResolvedPlaneGeometry {
   final vm.Vector3 normal;
   final vm.Vector3 xAxis;
   final vm.Vector3 yAxis;
+  final PlaneExtent extent;
 
   const ResolvedPlaneGeometry({
     required this.origin,
     required this.normal,
     required this.xAxis,
     required this.yAxis,
+    this.extent = const PlaneExtent.square(createPlaneSize),
   });
+
+  ResolvedPlaneGeometry withExtent(PlaneExtent extent) =>
+      ResolvedPlaneGeometry(origin: origin, normal: normal, xAxis: xAxis, yAxis: yAxis, extent: extent);
+
+  /// The point [x], [y] mm along the plane's axes from its origin.
+  vm.Vector3 pointAt(double x, double y) => origin + xAxis * x + yAxis * y;
+
+  /// The corners of the drawn rectangle, in turn round it.
+  List<vm.Vector3> get corners => [
+        pointAt(extent.minX, extent.minY),
+        pointAt(extent.maxX, extent.minY),
+        pointAt(extent.maxX, extent.maxY),
+        pointAt(extent.minX, extent.maxY),
+      ];
+
+  /// The drawn rectangle's outline in the coordinates of a node placed by [createPlaneTransform].
+  List<vm.Vector3> get localBorder => rectangleBorderPoints(extent.minX, extent.minY, extent.maxX, extent.maxY);
 }
 
 /// C3: the world-space transform placing a local, flat-in-XZ-facing-+Y quad
@@ -84,10 +139,7 @@ vm.Matrix4 createPlaneTransform(
 /// is the pure, testable counterpart for the orientation math.
 Node buildCreatePlaneNode(
   String featureId,
-  vm.Vector3 origin,
-  vm.Vector3 xAxis,
-  vm.Vector3 yAxis,
-  vm.Vector3 normal, {
+  ResolvedPlaneGeometry plane, {
   bool selected = false,
   // The plane is hidden and drawn only because it is selected: its border is see-through too.
   bool ghost = false,
@@ -101,7 +153,8 @@ Node buildCreatePlaneNode(
       _createPlaneBaseColor.z,
       alpha,
     );
-  final fillBuffers = doubleSidedQuadBuffers(_createPlaneHalfSize);
+  final border = plane.localBorder;
+  final fillBuffers = doubleSidedRectangleBuffers(border);
   final fillGeometry = MeshGeometry.fromArrays(
     positions: fillBuffers.positions,
     normals: fillBuffers.normals,
@@ -117,13 +170,13 @@ Node buildCreatePlaneNode(
       ghost ? kHiddenSelectionLineOpacity : 1.0,
     );
   final borderGeometry = PolylineGeometry(
-    closedLoopBorderPoints(_createPlaneHalfSize),
+    closedLoop(border),
     width: _createPlaneBorderWidth,
   );
 
   return Node(
     name: 'create-plane-$featureId',
-    localTransform: createPlaneTransform(origin, xAxis, yAxis, normal),
+    localTransform: createPlaneTransform(plane.origin, plane.xAxis, plane.yAxis, plane.normal),
     mesh: Mesh.primitives(primitives: [
       MeshPrimitive(fillGeometry, fillMaterial),
       MeshPrimitive(borderGeometry, borderMaterial),
@@ -153,12 +206,15 @@ class CreatePlaneHit {
 /// orthonormal per the backend's `ResolvedPlane`) rather than
 /// [ReferencePlaneKind]'s zeroed-world-axis shortcut, since a created
 /// Plane's orientation is arbitrary. Returns the closest hit (smallest
-/// non-negative `t`) that falls within the rendered [halfSize] square, or
-/// null if the ray misses every one.
+/// non-negative `t`) that falls within the plane's drawn rectangle
+/// ([ResolvedPlaneGeometry.extent]), or null if the ray misses every one.
+/// [where] leaves out a hit it says no to (one inside a plane, where only
+/// its border counts: [planeBorderDistancePx]), and what is behind it is
+/// looked at instead.
 CreatePlaneHit? hitTestCreatePlanes(
   vm.Ray ray,
   Map<String, ResolvedPlaneGeometry> planes, {
-  double halfSize = _createPlaneHalfSize,
+  bool Function(ResolvedPlaneGeometry plane, vm.Vector3 point)? where,
 }) {
   CreatePlaneHit? best;
   double? bestT;
@@ -175,9 +231,10 @@ CreatePlaneHit? hitTestCreatePlanes(
     final local = point - plane.origin;
     final u = local.dot(plane.xAxis);
     final v = local.dot(plane.yAxis);
-    if (u.abs() > halfSize || v.abs() > halfSize) {
-      continue; // Inside the infinite plane but outside the rendered square.
+    if (!plane.extent.contains(u, v)) {
+      continue; // Inside the infinite plane but outside the rendered rectangle.
     }
+    if (where != null && !where(plane, point)) continue;
 
     if (bestT == null || t < bestT) {
       bestT = t;

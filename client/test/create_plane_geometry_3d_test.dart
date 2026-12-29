@@ -93,4 +93,53 @@ void main() {
       expect(transformed.z, closeTo(3, 1e-6));
     });
   });
+
+  group('hitTestCreatePlanes', () {
+    ResolvedPlaneGeometry flat(double z, PlaneExtent extent) => ResolvedPlaneGeometry(
+          origin: vm.Vector3(1, 2, z),
+          normal: vm.Vector3(0, 0, 1),
+          xAxis: vm.Vector3(0, 1, 0),
+          yAxis: vm.Vector3(-1, 0, 0),
+          extent: extent,
+        );
+    vm.Ray down(double x, double y) => vm.Ray.originDirection(vm.Vector3(x, y, 100), vm.Vector3(0, 0, -1));
+
+    test('a plane is hit where its size reaches along its own axes, not round its origin', () {
+      // Along y from 2 + 5 to 2 + 40, along x from 1 - 30 to 1 + 3.
+      final planes = {'p': flat(4, const PlaneExtent(5, -3, 40, 30))};
+      expect(hitTestCreatePlanes(down(-28, 41), planes)?.featureId, 'p');
+      expect(hitTestCreatePlanes(down(3.9, 7.1), planes)?.featureId, 'p');
+      expect(hitTestCreatePlanes(down(1, 2), planes), isNull, reason: 'its origin is outside it');
+      expect(hitTestCreatePlanes(down(4.1, 20), planes), isNull);
+      expect(hitTestCreatePlanes(down(0, 42.1), planes), isNull);
+    });
+
+    test('the nearest, of those that are wanted', () {
+      final planes = {'low': flat(0, const PlaneExtent.square(50)), 'high': flat(9, const PlaneExtent.square(20))};
+      expect(hitTestCreatePlanes(down(0, 0), planes)?.featureId, 'high');
+      expect(hitTestCreatePlanes(down(0, 0), planes, where: (plane, _) => plane.origin.z < 9)?.featureId, 'low');
+      expect(hitTestCreatePlanes(down(20, 0), planes)?.featureId, 'low');
+    });
+  });
+
+  group('PlaneExtent', () {
+    test('is what the server sends, and nothing for a server without sizes or a wrong answer', () {
+      expect(PlaneExtent.fromList(const [-1, -2, 3, 4]), const PlaneExtent(-1, -2, 3, 4));
+      expect(const PlaneExtent(-1, -2, 3, 4).toList(), [-1, -2, 3, 4]);
+      for (final wrong in [null, const <double>[], const <double>[1, 2, 3], const <double>[1, 0, 1, 4], const <double>[0, 0, double.infinity, 4]]) {
+        expect(PlaneExtent.fromList(wrong), isNull, reason: '$wrong');
+      }
+    });
+
+    test('the corners of a plane go round it, along its axes from its origin', () {
+      final plane = ResolvedPlaneGeometry(
+        origin: vm.Vector3(1, 2, 3),
+        normal: vm.Vector3(1, 0, 0),
+        xAxis: vm.Vector3(0, 1, 0),
+        yAxis: vm.Vector3(0, 0, 1),
+        extent: const PlaneExtent(-1, -2, 3, 4),
+      );
+      expect(plane.corners.map((c) => (c.x, c.y, c.z)).toSet(), {(1, 1, 1), (1, 5, 1), (1, 5, 7), (1, 1, 7)});
+    });
+  });
 }

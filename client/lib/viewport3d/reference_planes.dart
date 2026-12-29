@@ -177,12 +177,15 @@ extension ReferencePlaneKindX on ReferencePlaneKind {
 /// close the loop - ready to hand straight to `PolylineGeometry` for the
 /// border (Fix 3). Pure and shared with [doubleSidedQuadBuffers] below so
 /// the border and fill always outline the same rectangle.
-List<vm.Vector3> referencePlaneBorderPoints(double halfSize) => [
-      vm.Vector3(-halfSize, 0, -halfSize),
-      vm.Vector3(halfSize, 0, -halfSize),
-      vm.Vector3(halfSize, 0, halfSize),
-      vm.Vector3(-halfSize, 0, halfSize),
-      vm.Vector3(-halfSize, 0, -halfSize),
+List<vm.Vector3> referencePlaneBorderPoints(double halfSize) => rectangleBorderPoints(-halfSize, -halfSize, halfSize, halfSize);
+
+/// [referencePlaneBorderPoints] of any rectangle in the local XZ plane, wherever the origin is in it (a made plane's).
+List<vm.Vector3> rectangleBorderPoints(double minX, double minZ, double maxX, double maxZ) => [
+      vm.Vector3(minX, 0, minZ),
+      vm.Vector3(maxX, 0, minZ),
+      vm.Vector3(maxX, 0, maxZ),
+      vm.Vector3(minX, 0, maxZ),
+      vm.Vector3(minX, 0, minZ),
     ];
 
 /// On-device feedback ("plane border lines don't render properly"):
@@ -201,10 +204,10 @@ List<vm.Vector3> referencePlaneBorderPoints(double halfSize) => [
 /// unlit material, not a visible artifact. Only used for the border
 /// geometry - [doubleSidedQuadBuffers] still reads the unpadded, exactly-
 /// 4-real-corners list directly.
-List<vm.Vector3> closedLoopBorderPoints(double halfSize) {
-  final loop = referencePlaneBorderPoints(halfSize);
-  return [loop[loop.length - 2], ...loop, loop[1]];
-}
+List<vm.Vector3> closedLoopBorderPoints(double halfSize) => closedLoop(referencePlaneBorderPoints(halfSize));
+
+/// [closedLoopBorderPoints] of any [loop] whose first point is repeated at its end.
+List<vm.Vector3> closedLoop(List<vm.Vector3> loop) => [loop[loop.length - 2], ...loop, loop[1]];
 
 /// The pure vertex/index buffers for a double-sided [halfSize]-radius square,
 /// flat in the local XZ plane (Fix 2's fix for single-sided rendering).
@@ -231,8 +234,11 @@ class DoubleSidedQuadBuffers {
   });
 }
 
-DoubleSidedQuadBuffers doubleSidedQuadBuffers(double halfSize) {
-  final corners = referencePlaneBorderPoints(halfSize).take(4).toList();
+DoubleSidedQuadBuffers doubleSidedQuadBuffers(double halfSize) => doubleSidedRectangleBuffers(referencePlaneBorderPoints(halfSize));
+
+/// [doubleSidedQuadBuffers] of any rectangle: the first four of [border] ([rectangleBorderPoints]) are its corners.
+DoubleSidedQuadBuffers doubleSidedRectangleBuffers(List<vm.Vector3> border) {
+  final corners = border.take(4).toList();
 
   final positions = Float32List(8 * 3);
   final normals = Float32List(8 * 3);

@@ -9,16 +9,18 @@ import '../layout/adaptive_sheet.dart';
 /// for the three fixed reference planes, just for a `CreatePlaneFeature`
 /// instead: [newSketch] ("Create Sketch on Plane") and [delete] ("Delete
 /// Plane").
-enum CreatePlaneContextSheetAction { newSketch, delete }
+enum CreatePlaneContextSheetAction { newSketch, resize, delete }
 
 /// Shows the fly-up bottom sheet of contextual actions for the created Plane
-/// [featureId] - a drag handle, a title row, then its two actions. Same
+/// [featureId] - a drag handle, a title row, then its actions ([canResize]:
+/// Resize too, which shows the plane's handles). Same
 /// shape/presentation as [showPlaneContextSheet], so both kinds of plane the
 /// viewport renders (fixed reference planes and created ones) feel
 /// consistent to tap.
 Future<CreatePlaneContextSheetAction?> showCreatePlaneContextSheet(
   BuildContext context, {
   required String featureId,
+  bool canResize = false,
   Offset? at,
 }) {
   // Desktop input D4: a mouse right click shows the same actions as a popup
@@ -30,6 +32,12 @@ Future<CreatePlaneContextSheetAction?> showCreatePlaneContextSheet(
         label: 'Create Sketch on Plane',
         leading: SvgIcon('assets/icons/feature/feature_new_sketch.svg'),
       ),
+      if (canResize)
+        const ActionSheetEntry(
+          action: CreatePlaneContextSheetAction.resize,
+          label: 'Resize',
+          icon: Icons.photo_size_select_small,
+        ),
       ActionSheetEntry(
         action: CreatePlaneContextSheetAction.delete,
         label: 'Delete Plane',
@@ -69,6 +77,12 @@ Future<CreatePlaneContextSheetAction?> showCreatePlaneContextSheet(
             title: const Text('Create Sketch on Plane'),
             onTap: () => Navigator.of(context).pop(CreatePlaneContextSheetAction.newSketch),
           ),
+          if (canResize)
+            ListTile(
+              leading: const Icon(Icons.photo_size_select_small),
+              title: const Text('Resize'),
+              onTap: () => Navigator.of(context).pop(CreatePlaneContextSheetAction.resize),
+            ),
           ListTile(
             leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
             title: Text('Delete Plane', style: TextStyle(color: Theme.of(context).colorScheme.error)),

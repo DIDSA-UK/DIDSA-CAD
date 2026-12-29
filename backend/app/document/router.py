@@ -128,6 +128,7 @@ from app.document.create_plane import (
     oriented_anchor_basis,
     project_point_onto_basis_plane,
     resolve_create_plane,
+    resolve_create_plane_from_bodies,
     resolve_external_vertex_position,
     resolve_point_ref_position,
     align_basis,
@@ -169,6 +170,7 @@ from app.document.bevel_math import pitch_cone_half_angles
 from app.document.loft import loft_seam_handles, resolve_loft, resolve_loft_coarse
 from app.document.loft_surface import resolve_loft_surface
 from app.document.planar_surface import resolve_planar_surface
+from app.document.plane_extent import checked_extent, fitted_extent
 from app.document.revolve_surface import resolve_revolve_surface
 from app.document.ruled_surface import resolve_ruled_surface
 from app.document.swept_surface import resolve_swept_surface
@@ -1012,13 +1014,17 @@ def _create_plane_feature_response(part: Part, feature: CreatePlaneFeature) -> C
     silently resolving to a different face once a later Feature, e.g. a
     Cut, modifies the same Body it's anchored to)."""
     try:
-        resolved = resolve_create_plane(part, feature, excluded_feature_ids_after(part, feature.id))
+        excluded = excluded_feature_ids_after(part, feature.id)
+        bodies = compute_part_bodies(part, excluded)
+        resolved = resolve_create_plane_from_bodies(part, feature, bodies, excluded)
         origin, normal, x_axis, y_axis = (
             resolved.origin,
             resolved.normal,
             resolved.x_axis,
             resolved.y_axis,
         )
+        if feature.extent is None:  # from a file older than sizes: worked out once, and kept
+            feature.extent = fitted_extent(part, feature, resolved, bodies, excluded)
     except HTTPException:
         logger.warning("CreatePlaneFeature %s could not be resolved for its response", feature.id)
         origin, normal, x_axis, y_axis = None, None, None, None
@@ -1040,6 +1046,7 @@ def _create_plane_feature_response(part: Part, feature: CreatePlaneFeature) -> C
         normal=normal,
         x_axis=x_axis,
         y_axis=y_axis,
+        extent=feature.extent,
         locked=part.is_locked(feature.id),
         produces=feature.produces,
     )
@@ -8139,10 +8146,20 @@ def create_create_plane_feature(
         curve_parameter=payload.curve_parameter,
         sketch_3d_line_ref=sketch_3d_line_ref,
         sketch_3d_point_ref=sketch_3d_point_ref,
+        extent=checked_extent(payload.extent) if payload.extent is not None else None,
     )
-    resolve_create_plane(part, feature)  # raises on an unresolvable reference; result unused here
+    _fit_plane(part, feature, only_if_missing=True)  # raises on an unresolvable reference
     part.add_feature(feature)
     return _feature_response(part, feature)
+
+
+def _fit_plane(part: Part, feature: CreatePlaneFeature, *, only_if_missing: bool = False) -> None:
+    """Gives `feature`, not yet in `part` or already there, the size that suits it. Raises when the plane cannot be found."""
+    excluded = excluded_feature_ids_after(part, feature.id)
+    bodies = compute_part_bodies(part, excluded)
+    resolved = resolve_create_plane_from_bodies(part, feature, bodies, excluded)
+    if feature.extent is None or not only_if_missing:
+        feature.extent = fitted_extent(part, feature, resolved, bodies, excluded)
 
 
 def _get_create_plane_feature_or_404(part: Part, feature_id: str) -> CreatePlaneFeature:
@@ -8166,9 +8183,24 @@ def update_create_plane_feature(
     values are checked (`_validate_create_plane_payload`,
     `resolve_create_plane`) against a scratch Feature before anything on
     the real, stored Feature is touched, so a failed PATCH never leaves it
-    half-updated."""
+    half-updated.
+
+    An update with nothing but `extent` or `fit_extent` in it only changes how large the plane is drawn: no checks, so that a plane whose
+    reference is lost can still be sized."""
     part = get_part_or_404(part_id)
     feature = _get_create_plane_feature_or_404(part, feature_id)
+    if payload.extent is not None and payload.fit_extent:
+        raise HTTPException(
+            status_code=422,
+            detail={"type": "invalid_plane_extent", "message": "Give the size of the plane, or ask for one that fits, not both."},
+        )
+    new_extent = checked_extent(payload.extent) if payload.extent is not None else None
+    if payload.model_fields_set and payload.model_fields_set <= {"extent", "fit_extent"}:
+        if payload.fit_extent:
+            _fit_plane(part, feature)
+        elif new_extent is not None:
+            feature.extent = new_extent
+        return _feature_response(part, feature)
 
     new_face_refs = (
         [_plane_ref_to_domain(ref) for ref in payload.face_refs]
@@ -8261,6 +8293,10 @@ def update_create_plane_feature(
     feature.curve_parameter = candidate.curve_parameter
     feature.sketch_3d_line_ref = candidate.sketch_3d_line_ref
     feature.sketch_3d_point_ref = candidate.sketch_3d_point_ref
+    if payload.fit_extent:
+        _fit_plane(part, feature)
+    elif new_extent is not None:
+        feature.extent = new_extent
     return _feature_response(part, feature)
 
 

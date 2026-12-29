@@ -704,6 +704,10 @@ class CreatePlaneFeature(Feature):
     # NORMAL_TO_LINE_AT_POINT only: a line of a 3D sketch and one of its ends, instead of `line_ref` and `point_ref`. Both or neither.
     sketch_3d_line_ref: Sketch3DEntityRef | None = None
     sketch_3d_point_ref: Sketch3DEntityRef | None = None
+    # How large the plane is drawn and picked, never where it ends: (min_x, min_y, max_x, max_y) in mm along its own axes, from its origin
+    # (`app.document.plane_extent`). None: from an older file, and not answered yet. Not in the `repr`, which is the fingerprint that later
+    # Features are rebuilt by (`body_cache.feature_fingerprint`): a resize changes no Body.
+    extent: tuple[float, float, float, float] | None = field(default=None, repr=False, compare=False)
 
     @property
     def type(self) -> str:

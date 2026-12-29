@@ -67,7 +67,7 @@ def part_sketch_lines(
     for feature in sketches:
         bodies = steps[feature.id][0] if feature.id in steps else PartBodies()
         try:
-            polylines = [_points(edge) for edge in _edges(part, feature, bodies, excluded)]
+            polylines = [_points(edge) for edge in drawn_sketch_edges(part, feature, bodies, excluded)]
         except (HTTPException, RuntimeError, ValueError, KeyError):  # RuntimeError: OCCT. One bad sketch must not take the whole model away.
             logger.warning("Sketch %s of Part %s has no lines to show", feature.id, part.id, exc_info=True)
             continue
@@ -81,7 +81,10 @@ def _same(before: PartBodies, after: PartBodies) -> bool:
     return before.keys() == after.keys() and all(shape is before[body_id] for body_id, shape in after.items())
 
 
-def _edges(part: Part, feature: SketchFeature | Sketch3DFeature, bodies: PartBodies, excluded: frozenset[str]) -> Iterable[TopoDS_Edge]:
+def drawn_sketch_edges(
+    part: Part, feature: SketchFeature | Sketch3DFeature, bodies: PartBodies, excluded: frozenset[str]
+) -> Iterable[TopoDS_Edge]:
+    """What one sketch draws, in the Part's own frame. `bodies`: as they were when it was drawn."""
     if isinstance(feature, Sketch3DFeature):
         return drawn_edges(solve_sketch(part, feature, bodies, excluded))
     basis = resolve_sketch_basis(part, feature, bodies, excluded)

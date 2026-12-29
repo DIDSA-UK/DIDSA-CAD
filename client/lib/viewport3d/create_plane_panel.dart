@@ -91,6 +91,10 @@ class CreatePlanePanel extends StatefulWidget {
   final void Function({required String curveFeatureId, required double curveParameter})?
       onCurveParameterChanged;
 
+  /// "Fit size": the server picks the size of the plane again. Null: no
+  /// button (an older server, or the plane is not there yet).
+  final VoidCallback? onFitSize;
+
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
 
@@ -104,6 +108,7 @@ class CreatePlanePanel extends StatefulWidget {
     this.initialCurveFeatureId,
     this.initialCurveParameter = 0.5,
     this.onCurveParameterChanged,
+    this.onFitSize,
     required this.onConfirm,
     required this.onCancel,
   });
@@ -250,6 +255,10 @@ class _CreatePlanePanelState extends State<CreatePlanePanel> {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     ToolPanelKeys(onConfirm: _canConfirm ? widget.onConfirm : null, onCancel: widget.onCancel),
+                    if (widget.onFitSize != null) ...[
+                      TextButton(onPressed: widget.onFitSize, child: const Text('Fit size')),
+                      const Spacer(),
+                    ],
                     TextButton(onPressed: widget.onCancel, child: const Text('Cancel')),
                     const SizedBox(width: 8),
                     FilledButton(
