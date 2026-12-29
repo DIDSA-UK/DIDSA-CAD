@@ -177,6 +177,42 @@ void main() {
     expect(h.drawing.state.lines, isEmpty);
   });
 
+  testWidgets('a far too long number, taken back: Turn keeps the sketch in view', (tester) async {
+    // Bug report 2026-12-29: the view went far out for the number, and the place it turns about stayed out there after zooming in again.
+    final h = await open(tester);
+    await run(h, [(x, '600'), (y, '400')]);
+    final was = h.session.view!.mmPerPixel;
+    await h.towards(z);
+    await h.type('9000000');
+    expect(h.session.view!.mmPerPixel, greaterThan(was * 1000));
+    for (var i = 0; i < 7; i++) {
+      await h.press('key-<');
+    }
+    // Zooming in where the sketch is.
+    Vector3 middle() => Vector3(400, 200, 0);
+    for (var i = 0; i < 400 && h.session.view!.mmPerPixel > was; i++) {
+      await tester.sendEventToBinding(PointerScrollEvent(position: h.at(middle()), scrollDelta: const Offset(0, -60)));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await h.settle();
+    expect(h.session.view!.mmPerPixel, lessThan(was * 1.01));
+    await h.press('mode-turn');
+    final view = tester.getRect(find.byType(PartViewport));
+    final before = h.at(middle());
+    expect(view.contains(before), isTrue);
+
+    final finger = await tester.startGesture(view.center);
+    for (var i = 0; i < 40; i++) {
+      await finger.moveBy(const Offset(4, 2));
+      await tester.pump(const Duration(milliseconds: 16));
+      for (final p in [Vector3.zero(), Vector3(600, 0, 0), Vector3(600, 400, 0)]) {
+        expect(view.inflate(view.width / 2).contains(h.at(p)), isTrue, reason: 'step $i: $p is at ${h.at(p)}');
+      }
+    }
+    await finger.up();
+    await h.settle();
+  });
+
   testWidgets('a line is there before the server answers, and taps wait their turn', (tester) async {
     final gate = Completer<void>();
     server.before = (call) async {

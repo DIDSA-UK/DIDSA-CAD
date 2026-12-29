@@ -718,6 +718,84 @@ class OrbitCamera {
     fovRadiansY = fovRadiansY.clamp(minFovRadiansY, maxFovRadiansY);
   }
 
+  /// Half the height of what the view shows at [target], in world units.
+  double get visibleHalfHeight => isPerspective ? distance * math.tan(fovRadiansY / 2) : halfHeight;
+
+  /// [setZoomBoundsForRadius] for a scene that turned out much smaller than the last one said: what is at [target] keeps its size on the
+  /// screen, also where perspective brings the camera closer.
+  void setZoomBoundsKeepingSize(double radius, {vm.Vector3? center}) {
+    final half = visibleHalfHeight;
+    setZoomBoundsForRadius(radius, center: center);
+    if (isPerspective) fovRadiansY = _fovForHalfHeight(half, distance).clamp(minFovRadiansY, maxFovRadiansY);
+  }
+
+  /// Bug report 2026-12-29 ("the centre of orbit was way out and I could no longer keep the sketch on the screen"): zooming and panning move
+  /// [target] across the view and never along it, so a target that a fit to something enormous had put far in front of or behind the sketch
+  /// stayed there however far one zoomed back in, and the next orbit swung everything out of view. Slides [target] along the line of sight to
+  /// the middle of what is seen of [lines] and [balls] (each a centre and a radius), when it is not already between the nearest and the
+  /// farthest of it. The picture does not change: without perspective a slide along the line of sight shows nothing, and with it the camera
+  /// stays where it is. When none of it is in the view, all of it counts. Returns whether the target moved.
+  bool slideTargetToWhatIsSeen(
+    Iterable<(vm.Vector3, vm.Vector3)> lines,
+    double aspectRatio, {
+    Iterable<(vm.Vector3, double)> balls = const [],
+  }) {
+    final right = _right, up = _up, towardsViewer = _direction;
+    final slope = isPerspective ? math.tan(fovRadiansY / 2) : 0.0;
+    // Half the height of the view [depth] nearer to the viewer than the target.
+    double halfAt(double depth) => isPerspective ? (distance - depth) * slope : halfHeight;
+    double? seenNear, seenFar, near, far;
+    void note(double from, double to, {required bool seen}) {
+      near = math.max(near ?? from, math.max(from, to));
+      far = math.min(far ?? from, math.min(from, to));
+      if (!seen) return;
+      seenNear = math.max(seenNear ?? from, math.max(from, to));
+      seenFar = math.min(seenFar ?? from, math.min(from, to));
+    }
+
+    for (final (a, b) in lines) {
+      final p = a - target, q = b - target;
+      final depthA = p.dot(towardsViewer), depthB = q.dot(towardsViewer);
+      // The part of the line between the four edges of the view: how far each end is inside each edge changes evenly along the line.
+      final halfA = halfAt(depthA), halfB = halfAt(depthB);
+      final xA = p.dot(right), xB = q.dot(right), yA = p.dot(up), yB = q.dot(up);
+      var from = 0.0, to = 1.0;
+      for (final (insideA, insideB) in [
+        (halfA * aspectRatio - xA, halfB * aspectRatio - xB),
+        (halfA * aspectRatio + xA, halfB * aspectRatio + xB),
+        (halfA - yA, halfB - yB),
+        (halfA + yA, halfB + yB),
+      ]) {
+        if (insideA < 0 && insideB < 0) {
+          to = -1;
+        } else if (insideA < 0) {
+          from = math.max(from, insideA / (insideA - insideB));
+        } else if (insideB < 0) {
+          to = math.min(to, insideA / (insideA - insideB));
+        }
+      }
+      note(depthA, depthB, seen: false);
+      if (from <= to) note(depthA + (depthB - depthA) * from, depthA + (depthB - depthA) * to, seen: true);
+    }
+    for (final (centre, radius) in balls) {
+      final p = centre - target, depth = p.dot(towardsViewer), half = halfAt(depth);
+      final seen = p.dot(right).abs() <= half * aspectRatio + radius && p.dot(up).abs() <= half + radius;
+      note(depth - radius, depth + radius, seen: seen);
+    }
+
+    final nearest = seenNear ?? near, farthest = seenFar ?? far;
+    if (nearest == null || farthest == null || (farthest <= 0 && nearest >= 0)) return false;
+    final slide = (nearest + farthest) / 2;
+    if (!slide.isFinite || (isPerspective && slide >= distance)) return false; // behind the viewer
+    target = target + towardsViewer * slide;
+    if (isPerspective) {
+      distance -= slide;
+      minFovRadiansY = _fovForHalfHeight(minHalfHeight, distance);
+      maxFovRadiansY = _fovForHalfHeight(maxHalfHeight, distance);
+    }
+    return true;
+  }
+
   /// Re-centers both the current and "Reset view" target on [newTarget] -
   /// called once the real geometry's bounds are known, since the
   /// placeholder box isn't centered at the world origin (see

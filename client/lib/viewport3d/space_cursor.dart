@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show CustomPainter;
+import 'package:vector_math/vector_math_64.dart' show Vector3;
 
 import '../sketch3d/view_fit.dart';
 
@@ -41,6 +42,10 @@ abstract interface class SpaceCursor {
 
   /// The user asked to see everything (a double middle click).
   void fitAsked();
+
+  /// Every line there is, from end to end, and every point as a line without length. The viewport turns the view about what can be seen of
+  /// them, and takes its zoom limits from them.
+  Iterable<(Vector3, Vector3)> get drawn;
 
   /// Painted over the scene, for the view last given to [viewChanged].
   CustomPainter get painter;

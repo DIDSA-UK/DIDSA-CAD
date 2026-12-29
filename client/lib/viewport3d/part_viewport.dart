@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart' hide OrthographicCamera, OrthographicProjection;
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:vector_math/vector_math_64.dart' show Vector3;
 
 import '../api/document_api_client.dart';
 import 'gpu_unavailable.dart';
@@ -1816,6 +1817,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _stopFit();
     _noteViewMoving();
     final pivot = _touchPivot;
+    if (pivot == null && !_turnsAboutSpace) _turnAboutSpace();
+    _turnsAboutSpace = true;
     if (pivot != null) {
       _camera.orbitAboutPointByScreenDelta(dx, dy, pivot);
     } else {
@@ -3443,7 +3446,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// widens/narrows which zoom levels are *reachable*, exactly like the
   /// Sketch-bounds case above already relies on, never moving the camera's
   /// own current position on its own.
-  void _syncZoomBounds(MeshBounds? bodyBounds) {
+  void _syncZoomBounds(MeshBounds? bodyBounds, {bool keepSize = false}) {
     // The sketch grid's corners count as sketch content: the camera's depth
     // range is fitted to these bounds, and the grid must not be clipped.
     final sketchPoints = [
@@ -3470,7 +3473,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       radius = all.boundingSphereRadius;
       center = all.center;
     }
-    _camera.setZoomBoundsForRadius(radius, center: center);
+    if (keepSize) {
+      _camera.setZoomBoundsKeepingSize(radius, center: center);
+    } else {
+      _camera.setZoomBoundsForRadius(radius, center: center);
+    }
     // The orbit sphere must clear the scene or the camera sits inside a long part - see
     // [OrbitCamera.keepOrbitOutsideScene] (the visible window at the target is preserved).
     _camera.keepOrbitOutsideScene();
@@ -4614,6 +4621,40 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// What the 3D sketch reaches to, for the zoom and depth range: its lines are painted over the scene and are not in it.
   MeshBounds? _spaceBounds;
 
+  /// Whether this drag has had [_turnAboutSpace].
+  bool _turnsAboutSpace = false;
+
+  static vm.Vector3 _narrow(Vector3 v) => vm.Vector3(v.x, v.y, v.z);
+
+  /// Before a drag turns the view of a 3D sketch: about what is seen of it ([OrbitCamera.slideTargetToWhatIsSeen]).
+  void _turnAboutSpace() {
+    final space = widget.spaceCursor;
+    if (space == null || _viewportSize.isEmpty) return;
+    final bodies = boundsOfBodies(widget.bodies);
+    _camera.slideTargetToWhatIsSeen(
+      [
+        for (final (a, b) in space.drawn) (_narrow(a), _narrow(b)),
+        for (final sketch in widget.sketchGeometries.values) ...sketch.lineSegments,
+      ],
+      _viewportSize.aspectRatio,
+      balls: [if (bodies != null) (bodies.center, bodies.boundingSphereRadius)],
+    );
+    _forgetFarSpace();
+  }
+
+  /// [_spaceBounds] grows with every fit. After one to something enormous, a length typed wrongly, the zoom limits and the depth range would
+  /// stay as wide for as long as the sketch is open: once the sketch and the view are both much smaller again, they follow.
+  void _forgetFarSpace() {
+    final space = widget.spaceCursor, was = _spaceBounds;
+    if (space == null || was == null || _viewportSize.isEmpty) return;
+    final drawn = boundsOfPoints([for (final (a, b) in space.drawn) ...[_narrow(a), _narrow(b)]]);
+    final reach = _camera.visibleHalfHeight * math.max(1, _viewportSize.aspectRatio);
+    final now = _enclosingBounds(drawn, MeshBounds(center: _camera.target, boundingSphereRadius: reach))!;
+    if (now.boundingSphereRadius * 4 > was.boundingSphereRadius) return;
+    _spaceBounds = now;
+    _syncZoomBounds(boundsOfBodies(widget.bodies), keepSize: true);
+  }
+
   /// [byHand]: because the user moves or zooms the view, not because it is going somewhere else or turning.
   void _stopFit({bool byHand = false}) {
     _fitting?.dispose();
@@ -4813,6 +4854,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   void orbitByDegrees(double yawDegrees, double pitchDegrees) {
     const perPixel = OrbitCamera.orbitSensitivity;
     setState(() {
+      _turnAboutSpace();
       _camera.orbitByScreenDelta(yawDegrees * math.pi / 180 / perPixel, pitchDegrees * math.pi / 180 / perPixel);
       _resyncCameraDependentOverlays();
     });
@@ -5346,6 +5388,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   void _zoomCameraToward(double scaleFactor, Offset screenPoint) {
     _stopFit(byHand: true);
     _noteViewMoving();
+    _forgetFarSpace();
     if (_camera.isPerspective) {
       _camera.zoomFovTowardScreenPoint(scaleFactor, screenPoint, _viewportSize);
     } else {
@@ -5384,6 +5427,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _noteViewMoving();
 
     setState(() {
+      _forgetFarSpace();
       _camera.panByScreenDelta(panDelta.dx, panDelta.dy);
       if (beforeSpread > 1e-6) {
         final scaleFactor = beforeSpread / afterSpread;
@@ -5427,6 +5471,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
 
   void _onPointerDown(PointerDownEvent event) {
     if (_turntable.running) setTurntable(false);
+    _turnsAboutSpace = false;
     _lastPointerLocal = event.localPosition;
     _noteDeviceKind(event.kind);
     InputDebug.note('down', event, navPointer: _mouseNavPointer);
@@ -5902,6 +5947,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           if (pivot != null) {
             _camera.orbitAboutPointByScreenDelta(delta.dx, delta.dy, pivot);
           } else {
+            if (!_turnsAboutSpace) _turnAboutSpace();
+            _turnsAboutSpace = true;
             _camera.orbitByScreenDelta(delta.dx, delta.dy);
           }
         case MouseNavAction.pan:
