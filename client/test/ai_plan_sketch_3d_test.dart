@@ -1,10 +1,12 @@
 // An AI plan's `sketch_3d` step: what the app reads, sends and tells the model (docs/3d-sketch-worker-briefs.md, brief F).
 // The server's half is `backend/tests/test_ai_plan_sketch_3d.py`.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:vector_math/vector_math_64.dart' show Vector3;
 
 import 'package:didsa_cad_client/ai/ai_existing_part_summary.dart';
 import 'package:didsa_cad_client/ai/ai_plan.dart';
@@ -17,6 +19,7 @@ import 'package:didsa_cad_client/ai/ai_tool_groups.dart';
 import 'package:didsa_cad_client/ai/ai_validation_feedback.dart';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/api/sketch_api_client.dart';
+import 'package:didsa_cad_client/sketch3d/points_csv.dart';
 
 const Map<String, dynamic> _rail = {
   'local_id': 'rail',
@@ -183,6 +186,24 @@ void main() {
 
     expect(result.outcome, PlanTranslationOutcome.stepFailed);
     expect(result.errorMessage, contains('bend at foot_a'));
+  });
+
+  test('the prompt tells how to give points as a CSV file, in the words of the sketcher', () {
+    final screen = File('lib/sketch3d/sketch_3d_screen.dart').readAsStringSync();
+    for (final words in ['Points from a CSV file', 'Join them with lines']) {
+      expect(sketch3DDrawingText, contains(words));
+      expect(screen, contains(words));
+    }
+    expect(sketch3DDrawingText, contains('most $mostCsvPoints points'));
+    // The turn it gives for Z up is the one the import makes.
+    expect(sketch3DDrawingText, contains('(x, y, z) becomes (x, z, -y)'));
+    expect(fromZUp([Vector3(1, 2, 3)]).single, Vector3(1, 3, -2));
+    expect(pointsFromCsv(utf8.encode('x,y,z\n0,900,0\n')).single, Vector3(0, 900, 0));
+    expect(detectPlanInAssistantText('Here:\n```csv\nx,y,z\n0,0,0\n```\n```json\n${jsonEncode({'version': 1, 'steps': [_rail]})}\n```'), isNotNull);
+    for (final handoff in [false, true]) {
+      expect(buildAiScopingSystemPrompt(sketch3D: true, externalHandoff: handoff), contains('Points from a CSV file'));
+      expect(buildAiScopingSystemPrompt(externalHandoff: handoff), isNot(contains('Points from a CSV file')));
+    }
   });
 
   test('the prompt offers a 3D sketch only when the backend has it, and the switch turns it off', () {

@@ -92,7 +92,7 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 | Point to a line, point to a plane | `to_line`, `to_plane` | |
 
 **Points from a CSV file** (29 Dec 2026, asked for by the owner; the app only). In the menu at the end of the bar, and "CSV" on the ribbon. X, Y and Z in mm, or a heading line that names the columns and their units; at most 1,000 points. Then: join them with lines
-in the order of the file or not, and "Z is up in the file". The points are free to move, as any other. Where there is a point already, that one is used. A line that can not be read refuses the whole file and is named. One Undo takes it all away. The code: `client/lib/sketch3d/points_csv.dart`.
+in the order of the file or not, and "Z is up in the file". The points are free to move, as any other. Where there is a point already, that one is used. A line that can not be read refuses the whole file and is named. One Undo takes it all away. The code: `client/lib/sketch3d/points_csv.dart`. The AI is told of it, in the app and in the hand-off to another AI (`sketch3DDrawingText`): when to write such a file, and how the user brings it in.
 
 ## 5. How it is built
 
