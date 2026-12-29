@@ -393,7 +393,22 @@ const String sketch3DDrawingText = '''
     {left|right} (e.g. "top_front_left"; front is larger Z, right larger X).
     "feet": false leaves out the four bottom lines. "lines" may add braces
     between those names, and "points" further points.
-  * It makes no solid by itself.''';
+  * It makes no solid by itself.
+  * Coordinates the user gives you (pasted CSV, a survey): use them as
+    "points", in mm and with Y up. Ask when the unit or the up axis is not
+    clear. From a file with Z up, (x, y, z) becomes (x, z, -y).
+  * For many points (a long path, a computed curve, a point cloud), or when
+    the user asks for a file, write a CSV in a ```csv block instead: first
+    line "x,y,z", then one point per line, mm, Y up, no other columns, at
+    most 1000 points. Send it as a message or file of its own, never in
+    the reply, file or zip that holds a plan. Tell them to save it, open a
+    3D Sketch, and choose "Points from a CSV file" in its menu. Ticking
+    "Join them with lines" there joins the points in the order of the file,
+    so write one file per unbranched run
+    (repeat the first point to close it); a point at a place that has one
+    already is joined to that. Points alone make no surface or solid. A
+    plan can not read a file, nor refer to points or lines imported from
+    one: anything a plan has to sweep along must be in its own "sketch_3d".''';
 
 /// Sweeping along one: left out while Sweep is turned off.
 const String sketch3DSweepText = '''
