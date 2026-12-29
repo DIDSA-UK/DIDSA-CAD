@@ -8,7 +8,7 @@ import dataclasses
 import uuid
 from dataclasses import dataclass, field
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from app.document.ai_plan_schemas import Sketch3DStep
 from app.document.ai_plan_sketch_3d import PlanSketchError, build as build_plan_sketch
@@ -132,7 +132,7 @@ def _bodies_before(part: Part, feature: Sketch3DFeature) -> PartBodies:
     then reported as lost."""
     try:
         return bodies_before_feature(part, feature.id)
-    except HTTPException:
+    except (HTTPException, RuntimeError):  # RuntimeError: OCCT, in a Feature before it
         return PartBodies()
 
 
@@ -313,7 +313,7 @@ def _read_steps(part: Part, feature: Sketch3DFeature, schemas: list[Sketch3DStep
 
 
 @sketch_3d_router.post("/parts/{part_id}/sketch-3d-features/{feature_id}/edit", response_model=Sketch3DFeatureResponse)
-def edit_sketch_3d_feature(part_id: str, feature_id: str, payload: Sketch3DEditRequest) -> Sketch3DFeatureResponse:
+def edit_sketch_3d_feature(part_id: str, feature_id: str, payload: Sketch3DEditRequest, request: Request) -> Sketch3DFeatureResponse:
     """Does the steps in order and solves once: all of it, or nothing. They start from the sketch as it is in the Part now, so a saved edit
     also saves where it had followed the Part to."""
     part = get_part_or_404(part_id)
@@ -329,6 +329,7 @@ def edit_sketch_3d_feature(part_id: str, feature_id: str, payload: Sketch3DEditR
     except Sketch3DError as error:
         raise _refused(error) from None
     if payload.dry_run:
+        request.state.document_unchanged = True  # for `SessionHooks`
         return _response(part, feature, answer, now.lost)
     _save(feature, answer.state, planes_of_sizes(answer.state, resolved, feature.planes))
     response = _feature_response(part, feature)

@@ -78,7 +78,8 @@ RoundCorner? roundCorner(Sketch3DState state, String pointId, double radius) {
   ]);
 }
 
-/// The bends that are made. One that has no room, or whose corner is no longer one, is left out, as the server does.
+/// The bends that are made. One that has no room, or whose corner is no longer one, is left out, as the server does. So is one between a line
+/// and a construction line: nothing that uses the sketch gets that arc. It still takes its room.
 List<RoundCorner> roundCorners(Sketch3DState state) {
   if (state.bends.isEmpty) return const [];
   final used = <String, double>{}, made = <RoundCorner>[];
@@ -90,7 +91,7 @@ List<RoundCorner> roundCorners(Sketch3DState state) {
     for (final l in lines) {
       used[l.id] = (used[l.id] ?? 0) + back;
     }
-    made.add(round);
+    if (lines.every((l) => !l.construction)) made.add(round);
   }
   return made;
 }

@@ -1,6 +1,6 @@
 # 3D sketch: scope
 
-25 Dec 2026, on DIDSA-CAD `main` `75c3859` and DIDSA-VR `6b8808f`. **Nothing here is built.** **Method:** `docs/how-we-build.md`. **Briefs:** `docs/3d-sketch-worker-briefs.md`.
+25 Dec 2026, on DIDSA-CAD `main` `75c3859` and DIDSA-VR `6b8808f`. **All of it is built and merged** (29 Dec 2026); what was built differently is under "As built" in sections 4 and 5, and the check of the whole plan in the briefs, "Whole-plan review". **Method:** `docs/how-we-build.md`. **Briefs:** `docs/3d-sketch-worker-briefs.md`.
 **The evidence, the drawing rules and the solver trials are in `docs/fabrications-investigation.md`** (this scope's parts of it: sections 3.1, 3.2 and 4.1). This document says what is decided, what is in and what is out.
 
 **What it is:** a new item in the feature tree, "3D Sketch": points and straight lines anywhere in space, with relations and sizes, drawn on the part. It is for frames, handrails and paths. A Sweep can follow it, a plane or an axis can use it, and
@@ -175,6 +175,18 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **`hidden`** is saved hidden, or used up: as a profile, a section, a path, a guide or a boundary of a body or surface. A line that only gives an axis or a direction is not used up, nor is a sketch of which nothing came (an open profile, say). **An observer of a live session gets the rest, not the hidden ones** (`docs/live-sessions-scope.md`, section 7).
 - **Left out:** construction lines, loose points, and a sketch with nothing else in it. Text comes as its outlines.
 - **A sketch that no longer solves** keeps the shape it had. One whose plane is lost is left out: nothing says where it is.
+
+**As built (VR, briefs G1 to G5), where it says more than the briefs or departs from them.** The details are in the bodies of DIDSA-VR PRs #140 to #145.
+- **The same 75 cases** hold VR's rules to the app's. The aim is the tip of the controller near the sketch, else the laser.
+- **VR can not yet,** where the app can: take a 3D point as the origin of a 2D sketch; change the points of a plane or the axis of a Revolve afterwards; use 3D lines in the surface tools, which the table does not have.
+- **"Show sketches" for one part** lasts until another document is opened. It is not saved and has no Undo.
+- **A part with only points or construction lines** is kept, but nothing of it shows in the world.
+
+**As built (whole-plan review), where it changes the above:**
+- **A bend that was left out already stands in the way of nothing.** An edit is refused only for a bend that it sets itself, or that fitted before it. `warnings` names every bend that is left out, not just the first.
+- **A corner with a construction line stays sharp everywhere,** also when the other line is not one. The app drew half an arc there.
+- **A `dry_run` of `edit` is no change** to a live session: `X-Document-Revision` stays.
+- **An app from before this plan** can not list the features of a part in which a Loft is guided by a 3D line: it takes every guide for a line of a 2D sketch. Nor can it show the warning of a 3D sketch. The server can not tell which app asks. So the apps have to be updated with the server.
 
 ## 6. What could go wrong
 

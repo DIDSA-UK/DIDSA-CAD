@@ -11,6 +11,7 @@ from OCC.Core.TopExp import topexp
 from OCC.Core.TopoDS import topods
 from OCC.Core.TopTools import TopTools_IndexedMapOfShape
 
+from app.document import body_cache, extrude
 from tests.sketch3d_support import line, point, rel, set_size, size
 from tests.test_extrude_end_conditions import block, feature, flat_face_at, refused
 from tests.test_sketch_3d_feature import SQUARE, at, bent_tube, edit, edited, feature_ids, new_sketch_3d, path_3d, put_state, read, ref_3d
@@ -210,6 +211,40 @@ def test_a_sketch_that_cannot_follow_keeps_its_last_shape_and_says_so():
     mesh(part_id)
     ok(patch_extrude(part_id, base, end_distance=20.0), 200)
     assert read(part_id, sketch)["solved"]
+
+
+def test_a_bend_that_no_longer_fits_can_be_taken_off_and_does_not_lock_the_sketch():
+    part_id = new_part()
+    base = block(part_id)
+    foot = rel("f", "follow", ["a"], part=corner(part_id, base["id"], 20, 20, 20))
+    steps = [point("a", 20, 20, 20), point("b", 20, 20, 400), point("c", 80, 20, 400), point("d", 80, 20, 20)]
+    steps += [line("ab", "a", "b"), line("bc", "b", "c"), line("cd", "c", "d"), foot, rel("l", "same", ["a", "d"], axes="yz")]
+    steps += [rel("pb", "pinned", ["b"]), rel("pc", "pinned", ["c"]), *({"op": "set_bend", "point_id": i, "radius": 20} for i in "bc")]
+    sketch = new_sketch_3d(part_id, *steps)
+    ok(patch_extrude(part_id, base, end_distance=390.0), 200)
+    assert [w["point_id"] for w in read(part_id, sketch)["warnings"]] == ["b", "c"]
+    edited(part_id, sketch, point("e", 500, 0, 0))
+    assert [b["point_id"] for b in edited(part_id, sketch, {"op": "set_bend", "point_id": "b", "radius": None})["state"]["bends"]] == ["c"]
+    assert edited(part_id, sketch, {"op": "set_bend", "point_id": "c", "radius": None})["warnings"] == []
+
+
+@pytest.mark.parametrize("broken", ["before", "after"])
+def test_the_sketch_and_the_list_can_be_read_when_occt_throws_in_another_feature(monkeypatch, broken):
+    part_id = new_part()
+    base, sketch, tube = from_a_corner(part_id)
+    really = extrude._apply_feature_to_bodies_impl
+
+    def throws(feature, *rest, **more):
+        if feature.id == (base if broken == "before" else tube)["id"]:
+            raise RuntimeError("Standard_Failure")
+        return really(feature, *rest, **more)
+
+    monkeypatch.setattr(extrude, "_apply_feature_to_bodies_impl", throws)
+    body_cache.clear()
+    now = read(part_id, sketch)
+    assert at(now) == at(sketch) and now["has_lost_reference"] == (broken == "before")
+    assert feature(part_id, sketch["id"])["state"]["points"] == now["state"]["points"]
+    assert at(edited(part_id, sketch, set_size("t", 90)))["c"] == pytest.approx((110, 20, 120))
 
 
 def test_a_deleted_line_is_the_later_features_lost_reference():

@@ -122,6 +122,14 @@ def test_made_and_dropped_are_what_the_edit_did():
     assert read(part_id, sketch)["dropped"] == [] and read(part_id, sketch)["made"] == {}
 
 
+def test_a_dry_run_does_not_tell_the_guests_of_a_session_that_something_changed():
+    part_id = new_part()
+    sketch = new_sketch_3d(part_id, point("a", 1, 2, 3))
+    revision = client.get(url(part_id, sketch)).headers["x-document-revision"]
+    assert edit(part_id, sketch, point("b", 4, 5, 6), dry_run=True).headers["x-document-revision"] == revision
+    assert edit(part_id, sketch, point("b", 4, 5, 6)).headers["x-document-revision"] != revision
+
+
 def test_a_dry_run_answers_and_saves_nothing():
     part_id = new_part()
     sketch = new_sketch_3d(part_id, *BENT)

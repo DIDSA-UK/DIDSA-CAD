@@ -113,6 +113,8 @@ class Sketch3DError(Exception):
 
     def __init__(self, type_: str, **more: object):
         self.detail: dict[str, object] = {"type": type_, **more}
+        # Beside `already_implied`: every size of the edit that says nothing new, with what it is. They can all go at once. Not in the answer.
+        self.implied_sizes: dict[str, float] = {}
         super().__init__(str(self.detail))
 
     @property

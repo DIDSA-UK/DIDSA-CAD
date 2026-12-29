@@ -209,7 +209,7 @@ def bodies_before_feature(part: Part, feature_id: str) -> dict[str, TopoDS_Shape
         if attempt == 0:
             try:
                 compute_part_bodies(part)  # brings the chain up to date (cheap when it already is)
-            except HTTPException:
+            except (HTTPException, RuntimeError):  # RuntimeError: OCCT, maybe in a Feature after this one
                 break
     return compute_part_bodies(part, frozenset(order[position:]))
 
@@ -241,7 +241,7 @@ def refresh_feature_subshape_refs(part: Part, feature: Feature) -> FeatureRefSta
         bodies = bodies_before_feature(part, feature.id)
     except ValueError:  # the Feature is not (yet) in the Part's graph
         return None
-    except HTTPException:
+    except (HTTPException, RuntimeError):
         logger.warning("Feature %s: could not compute its input Bodies to check its references", feature.id)
         return None
 

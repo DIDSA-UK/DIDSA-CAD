@@ -9,7 +9,7 @@ import time
 import numpy as np
 import pytest
 
-from app.sketch3d.models import ORIGIN, PlaneAt, PointAt, Sketch3D, Sketch3DError
+from app.sketch3d.models import ORIGIN, Bend3D, PlaneAt, PointAt, Sketch3D, Sketch3DError
 from app.sketch3d.solver import Problem
 from app.sketch3d.steps import edit, solve
 from app.sketch3d.validate import check_state
@@ -454,6 +454,25 @@ def test_bends():
     branch = then(answer, point("e", 0, 700, 300), line("l4", "b", "e"))
     assert branch.state.bends == [] and {"type": "bend_removed", "point_id": "b"} in branch.warnings
     assert then(answer, {"op": "set_bend", "point_id": "b", "radius": None}).state.bends == []
+
+
+def test_a_bend_that_the_part_left_no_room_for_stands_in_the_way_of_nothing():
+    """The state is as a sketch that followed the part: the radii were right once, and now neither fits."""
+    state = goal().state
+    state.bends = [Bend3D("b", 5000), Bend3D("c", 5000)]
+    stuck = edit(state, [])
+    assert [(w["type"], w["point_id"]) for w in stuck.warnings] == [("bend_too_short", "b"), ("bend_too_short", "c")]
+    for step in ({"op": "set_bend", "point_id": "b", "radius": None}, {"op": "set_bend", "point_id": "c", "radius": None}):
+        left = edit(state, [step])
+        assert [b.point_id for b in left.state.bends] == [i for i in "bc" if i != step["point_id"]] and len(left.warnings) == 1
+    assert len(edit(state, [point("n", 1, 2, 3)]).state.bends) == 2
+    assert [b.radius for b in edit(state, [{"op": "set_bend", "point_id": "b", "radius": 80}]).state.bends] == [80, 5000]
+    # What the edit itself does is still refused.
+    still = {"op": "set_bend", "point_id": "c", "radius": 4000}
+    assert refusal(stuck, still) == {"type": "invalid_step", "index": 0, "reason": "bend_too_short", "point_id": "c"}
+    state.bends = [Bend3D("b", 5000), Bend3D("c", 500)]
+    crowd = [point("n", 1, 2, 3), {"op": "set_bend", "point_id": "b", "radius": 500}]  # b fits now, and c, which did, does not
+    assert refusal(edit(state, []), *crowd) == {"type": "invalid_step", "index": 1, "reason": "bend_too_short", "point_id": "c"}
 
 
 @pytest.mark.parametrize(

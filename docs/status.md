@@ -4995,3 +4995,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **`assembly-mesh.glb?include_sketches=true`** sends each part's 2D and 3D sketches as polylines, so the VR world can show a part that has no body. Without it the answer is as it was. `glb.sketches` in `api_features`.
 - What it holds, and what a broken sketch gives: `docs/3d-sketch-scope.md`, section 5, "As built (brief G4, the server)". Code: `sketch_lines.py`, `mesh_export.sketch_extras`, `graph.used_up_sketch_ids`.
 - Tests: `test_assembly_glb_sketches.py`. The VR half is a PR of its own in DIDSA-VR.
+
+## 2026-12-29 — 3D sketch: the whole plan reviewed as one change (R1)
+
+- **Fixed:** a bend that no longer fits does not lock the sketch; the app draws a corner with a construction line sharp, as the server does; the features can be listed when OCCT throws in a part with a 3D sketch; a `dry_run` does not raise the document's revision.
+- **Faster:** one numpy thread in the Docker image (`OPENBLAS_NUM_THREADS=1`); an AI plan with every member sized is checked in a few solves instead of one for each size.
+- All of it, and what was left: `docs/3d-sketch-worker-briefs.md`, "R1. DIDSA-CAD". Tests: `test_sketch3d_steps.py`, `test_sketch_3d_references.py`, `test_sketch_3d_feature.py`, `test_ai_plan_sketch_3d.py`, `copies_test.dart`. Open: a phone, a headset, the Pi.

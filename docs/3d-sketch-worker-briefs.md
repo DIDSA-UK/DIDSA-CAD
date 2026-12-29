@@ -668,4 +668,33 @@ Two sessions beside each other, each with a fresh view: **R1** for DIDSA-CAD, **
 
 ### R1. DIDSA-CAD
 
+29 Dec 2026, on `a154633`. Everything between `75c3859` and that belongs to the plan. The review's own second look did not finish; its first gave five findings, and the joins between sessions were then read and tried by hand (deleting what others use, OCCT errors, old and new files, mates, both apps' rules). Each finding was run before it was fixed.
+
+**Found and fixed**
+1. **A bend that no longer fits locked the sketch** (A, B, E2). When the part got smaller under it, every edit was refused, also one that had nothing to do with it, and with two such bends neither could be taken off. Now only a bend that the edit itself sets or breaks is refused.
+2. **The app drew half an arc where a line meets a construction line** (E2 against B and G4). The server makes that corner sharp in a Sweep and in what it sends to VR. Now the app does too.
+3. **The list of features failed (500) when OCCT threw in another feature** and the part had a 3D sketch (B). The sketch now opens, and says what it lost.
+4. **A dry run counted as a change** (A against live sessions): each guest fetched the whole model again. No app sends one today.
+5. **numpy's threads:** `OPENBLAS_NUM_THREADS=1` in the Docker image. Here, four processes at once, each moving a point in a sketch of 300 lines: not done after 60 s without it, 0.08 s an edit with it. Alone 0.08 s both ways. The largest matrices tried, 800 by 600, take 5 to 15% longer; smaller ones are as fast or faster.
+6. **AI plans with every member sized:** sizes that say nothing new now go all at once. 286 lines: 26 s before, 0.3 s now. 639 random plans gave the same sketch or the same refusal both ways.
+
+**Found and left**
+- **An app from before this plan** can not list the features of a part whose Loft is guided by a 3D line. It can not be mended from the server: update the apps with the server. It is in the scope.
+- **VR has fault 2 as well** (`sketch3d/bends.gd`, `round_corners`; read, not run). For R2.
+- Small: the bar still says "Bend, radius 100 mm" at a corner that stays sharp for a construction line, and does not say why.
+- Small, from the PRs: two sizes in an AI plan that disagree by less than 0.05 mm (#562); a 2D sketch that projects an edge shows its old lines in the glb until the features are read again (#582); a guest sees the sketch of a part whose bodies the presenter hid, and a sub-assembly gripped by its own line can not be let go on the table (VR #145).
+
+**Against the scope and the briefs**
+- **The owner's decisions:** D1 to D6 are built in both apps, and so are the five assumptions. Also what the owner asked for on the way: XY, YZ and XZ as names, no Sketch tab on the phone, the tick and the plus, no stray points, parts with only sketches in the VR world, zoom to any size, guests see the lines.
+- **In and out:** everything in the left column of the scope's section 3 is there. All 14 relations and 6 sizes are in the server and both apps.
+- **"Done when":** met for A to F and G1 to G5, as far as a computer can show it. The 75 cases are the same in both repos.
+- **Built differently:** in the scope under "As built". VR's part was only in its PRs; a short version is there now.
+- **Open, for the owner:** a plane square to a sloping 3D line; points from a file.
+
+**Never tested, or only on a computer**
+- **Never:** a real phone, finger or mouse; a headset; the Pi, and speed on any of them; two headsets in a live session; whether a real AI model writes good plans; Windows, macOS and Android builds.
+- **Only on a computer:** how lines, highlights and labels look (tests and a software renderer); VR's script time.
+- **Not in CI:** the app's live tests. Run here on a real local server with these fixes: 48 of 48.
+- **Not reviewed again** after their last fixes: parts of #568, #574 and #578. Read here as part of the whole, and nothing found.
+
 ### R2. DIDSA-VR
