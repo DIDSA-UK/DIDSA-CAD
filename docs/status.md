@@ -5007,9 +5007,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 
 ## 2026-12-29 — Bug report: offset side, 3D sketch Turn, origin planes, menus, tree height
 
-- **Offset in a sketch:** a connected chain is offset to one side, however its lines were drawn, also where corners are joined by Coincident; the preview shows the same. An inward offset too large for an arc is refused, not put on the other side. Offsets already saved keep their side: make them again.
+- **Offset in a sketch:** a connected chain is offset to one side, however its lines were drawn, also where corners are joined by Coincident; the preview shows the same. An inward offset too large for an arc is refused, not put on the other side or left open. Offsets already saved keep their side: make them again.
 - **3D sketch:** Turn goes round what is seen of the sketch after a view that was far out (a number far too long, taken back).
-- **Origin planes** keep their size on the screen at every zoom, as the axes do. A **Ref planes** chip in Visibility hides and shows the three of them.
+- **Origin planes** keep their size on the screen at every zoom, as the axes do. Over the model only their border is picked, except while a plane is asked for. A **Ref planes** chip in Visibility hides and shows the three of them.
 - **Menus** of the Home and slicer screens have a solid background. **Feature tree:** during multi-select it can be put at any height.
 - Left for three sessions (one body of a feature hidden alone; 3D sketch lines and points in New Plane and 2D sketches; size and handles of made planes): `docs/bug-report-2026-12-29-worker-briefs.md`.
 - Tests: `test_feature_offset_chain.py`, `offset_chain_sides_test.dart`, `orbit_slide_target_test.dart`, `reference_planes_test.dart`, `home_theme_menu_test.dart`, `part_screen_test.dart`. Open: a phone, and anything drawn by the GPU.

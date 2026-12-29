@@ -34790,6 +34790,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   onCreatePlaneTap: _onCreatePlaneFeatureTap,
                   selectedCreatePlaneFeatureId: _selectedCreatePlaneFeatureId,
                   onPlaneTap: _onPlaneTap,
+                  planesFirst: _referencePlanesForcedVisible,
                   onBackgroundTap: _onViewportBackgroundTap,
                   // Sectioning Tool - see `section_plane.dart`/`section_gizmo.dart`.
                   // Placement is live for the whole time [SectionPanel] is

@@ -827,6 +827,9 @@ class PartViewport extends StatefulWidget {
   /// controlled-widget pattern [selectedPlane] already uses.
   final Set<ReferencePlaneKind> hiddenReferencePlanes;
 
+  /// A plane is what is asked for now (a new sketch, a mirror): the default planes are picked all over, also in front of or behind the model.
+  final bool planesFirst;
+
   /// Every default plane is hidden.
   bool get referencePlanesHidden => hiddenReferencePlanes.length >= ReferencePlaneKind.values.length;
 
@@ -1227,6 +1230,7 @@ class PartViewport extends StatefulWidget {
     this.transientCoarsePreviewBodies = const [],
     this.skippedPreviewBodyIds = const {},
     this.hiddenReferencePlanes = const {},
+    this.planesFirst = false,
     this.hiddenOriginItems = const {},
     this.inHandOriginEnabled = false,
     this.renderMode = ViewportRenderMode.shaded,
@@ -4670,7 +4674,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         for (final sketch in widget.sketchGeometries.values) ...sketch.lineSegments,
       ],
       _viewportSize.aspectRatio,
-      balls: [if (bodies != null) (bodies.center, bodies.boundingSphereRadius)],
+      balls: [if (bodies != null && !widget.bodiesHidden) (bodies.center, bodies.boundingSphereRadius)],
     );
     _forgetFarSpace();
   }
@@ -5293,7 +5297,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // ordinary meaning below, same as every other picking flow in this
       // app when a tap lands on empty space or an ineligible target.
     }
-    final hit = hitTestReferencePlanes(localRay, halfSize: _referencePlaneHalfSize, hidden: widget.hiddenReferencePlanes); // the focused part's planes (Origin O3a)
+    final pivotHit = widget.sketchPlaneBasis == null ? _orbitPivotHitAt(localPosition) : null;
+    // The plane hits' rayT is along the raw (non-unit) picking ray; the pivot's is a distance.
+    final scale = ray.direction.length;
+    var hit = _referencePlaneHit(localRay, overModel: pivotHit != null); // the focused part's planes (Origin O3a)
+    // The model in front of a plane hides it, unless a plane is what is wanted.
+    if (!widget.planesFirst && hit != null && pivotHit != null && pivotHit.distance < hit.rayT * scale) hit = null;
     // Orbit mode on the part / assembly screens (not the sketcher, where a tap means sketch): a tap on the model sets
     // the rotation pivot there, unless a plane is nearer on the same ray, which keeps its own meaning.
     // F-2: a touch feature. With a mouse the click falls through to its ordinary meaning (plane tap, background tap).
@@ -5305,9 +5314,6 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     );
     final createPlaneHit = hitTestCreatePlanes(localRay, widget.createPlanes);
     if (setsPivot) {
-      final pivotHit = _orbitPivotHitAt(localPosition);
-      // The plane hits' rayT is along the raw (non-unit) picking ray; the pivot's is a distance.
-      final scale = ray.direction.length;
       final planeDistances = [
         if (hit != null) hit.rayT * scale,
         if (createPlaneHit != null) createPlaneHit.rayT * scale,
@@ -6196,7 +6202,6 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             orthographicHalfHeight: _orthographicHalfHeightOf(camera),
             fovRadiansY: _perspectiveFovOf(camera),
           );
-    final planeHit = _hoverHitTestPlanes(ray, localRay);
     // Assembly support Phase 4: a third candidate, competed by [HoverHit.
     // rayT] the exact same way [meshHit]/[planeHit] already compete against
     // each other just below - see [_hoverHitTestComponents]'s own doc
@@ -6216,6 +6221,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // (the root Part's own geometry) while this only ever sees placed
     // instances.
     var componentEntityHit = _hoverHitTestComponentEntities(ray, camera);
+    final planeHit = _hoverHitTestPlanes(ray, localRay, overModel: meshHit != null || componentHit != null || componentEntityHit != null);
     // Item 5 (2026-10-14 bug report): the root Part's own drawn geometry also
     // occludes. [hitTestComponentInstanceEntities] only sees placed
     // instances, so a vertex/edge on one of them that lies behind the root
@@ -6505,11 +6511,20 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     );
   }
 
-  HoverHit? _hoverHitTestPlanes(vm.Ray worldRay, vm.Ray localRay) {
+  /// The default plane under [localRay]. They are as large on the screen at every zoom, so [overModel] only their border is picked: a tap
+  /// inside means the model, unless a plane is what is asked for ([PartViewport.planesFirst]).
+  ReferencePlaneHit? _referencePlaneHit(vm.Ray localRay, {required bool overModel}) => hitTestReferencePlanes(
+        localRay,
+        halfSize: _referencePlaneHalfSize,
+        hidden: widget.hiddenReferencePlanes,
+        border: overModel && !widget.planesFirst ? _referencePlaneHalfSize * kReferencePlaneBorderPx / referencePlaneHalfSizePx(_viewportSize) : null,
+      );
+
+  HoverHit? _hoverHitTestPlanes(vm.Ray worldRay, vm.Ray localRay, {required bool overModel}) {
     if (!widget.selectionFilter.plane) return null;
     // Origin O3a (code review): the default planes are the focused part's under Make Focus, so they are hit in its frame (the local
     // ray's rayT is the world one's).
-    final referenceHit = hitTestReferencePlanes(localRay, halfSize: _referencePlaneHalfSize, hidden: widget.hiddenReferencePlanes);
+    final referenceHit = _referencePlaneHit(localRay, overModel: overModel);
     if (referenceHit != null) {
       return HoverHit(
         entity: SelectionEntityRef(
@@ -6647,7 +6662,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             fovRadiansY: _perspectiveFovOf(camera),
           );
     return meshHit != null ||
-        _hoverHitTestPlanes(ray, localRay) != null ||
+        _hoverHitTestPlanes(ray, localRay, overModel: false) != null ||
         _hoverHitTestOrigin(screenPosition, ray, camera) != null;
   }
 

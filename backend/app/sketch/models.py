@@ -3544,7 +3544,8 @@ class Sketch:
 
         Raises `ValueError` for an empty `entity_ids`, a non-Line/Arc
         entity id, a zero-length Line, an Arc whose radius would collapse or
-        invert on the chain's side, `distance == 0`, or a Line/Arc
+        invert on the chain's side, two members whose offsets no longer meet
+        at their corner, `distance == 0`, or a Line/Arc
         collapsed to a single Point by the resolved join (both ends landed
         on the same Point); `KeyError` for a missing entity id - the same
         error classes `offset_line`/`offset_arc` already use.
@@ -3617,6 +3618,12 @@ class Sketch:
             corner = self.points[corner_id]
             joined = self._offset_chain_join(raw[entity_a], raw[entity_b], (corner.x, corner.y))
             if joined is None:
+                (ax, ay), (bx, by) = raw[entity_a][end_a], raw[entity_b][end_b]
+                # Already together (Lines in line, a smooth join a little off tangent): nothing to trim or extend.
+                if math.hypot(ax - bx, ay - by) > 1e-3 * (1 + abs(distance)):
+                    raise ValueError(
+                        f"At this distance {self.describe(entity_a)} and {self.describe(entity_b)} no longer meet: use a smaller offset"
+                    )
                 continue
             resolved[entity_a][end_a] = joined
             resolved[entity_b][end_b] = joined
@@ -3963,10 +3970,7 @@ class Sketch:
         Returns None with no candidates at all (parallel Lines offset the
         same direction never meet again; an offset Arc's new radius/center
         pairing may simply no longer reach the other curve) - `offset_chain`
-        leaves both raw endpoints untouched in that case rather than
-        raising, the same "degrade gracefully, don't crash" choice this
-        module already makes for `line_vs_segment`/`circle_vs_circle`'s own
-        parallel/non-intersecting cases.
+        then refuses, unless the two raw ends lie together already.
         """
         if raw_a["kind"] == "line" and raw_b["kind"] == "line":
             return line_vs_line(raw_a["start_xy"], raw_a["end_xy"], raw_b["start_xy"], raw_b["end_xy"])

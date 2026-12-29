@@ -139,6 +139,15 @@ void main() {
       expect(referencePlaneHalfSizePx(const Size(100, 60)), closeTo(18, 1e-9));
     });
 
+    test('only the border of a plane is picked where a strip is asked for (over the model)', () {
+      ReferencePlaneHit? at(double x, double y, {double? border}) =>
+          hitTestReferencePlanes(vm.Ray.originDirection(vm.Vector3(x, y, 50), vm.Vector3(0, 0, -1)), halfSize: 100, border: border);
+      expect(at(20, 30)?.plane, ReferencePlaneKind.xy);
+      expect(at(20, 30, border: 12), isNull);
+      expect(at(20, -95, border: 12)?.plane, ReferencePlaneKind.xy);
+      expect(at(101, 0, border: 12), isNull);
+    });
+
     test('no size for an origin behind the camera', () {
       final camera = OrbitCamera()..isPerspective = true;
       expect(camera.referencePlaneHalfSizeAt(camera.position + camera.position.normalized() * 5, size), isNull);

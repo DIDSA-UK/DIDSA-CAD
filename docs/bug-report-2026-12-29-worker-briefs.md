@@ -171,8 +171,7 @@ App: `part_screen_test.dart` (Plane, then 3D line and point), `sketch_controller
 - **Panel:** one button, "Fit size" (`fit_extent`). No number fields.
 - A server without `plane.extent`: no handles, the size as before.
 
-**A larger plane must not get in the way.** A plane offset from a face now covers that face. So in ordinary picking (not while a plane is asked for: a new sketch, a section, New Plane, Mirror and the like) **the inside of a made plane gives way to a body, edge, corner or sketch line behind it;** within 12 px of its border it is always the plane, and over empty space too. Where: `_recomputeHover` 6183-6260 (they compete by `rayT`) and the tap in Orbit 5275-5325 (`resolveOrbitTap`).
-Only made planes: the origin planes keep their rule.
+**A larger plane must not get in the way.** A plane offset from a face now covers that face. So in ordinary picking (not while a plane is asked for: a new sketch, a section, New Plane, Mirror and the like) **the inside of a made plane gives way to a body, edge, corner or sketch line behind it;** within 12 px of its border it is always the plane, and over empty space too. The origin planes do this already: do the same for the made ones, with the same `PartViewport.planesFirst` (true while a plane is asked for), `kReferencePlaneBorderPx` and `overModel` (`grep -n` them in `part_viewport.dart` and `reference_planes.dart`; the tap in Orbit is in `_handleTap`, hover in `_recomputeHover`).
 
 **Tests.** Backend, `test_plane_extent.py`: each line of rule 3 (a face whose origin is its corner, a sloping face, a part that is only a 3D sketch, an empty part), save and open, an old file, an update of the offset keeps it, a plane with a lost reference, refused numbers, the cache. App: `create_plane_geometry_3d_test.dart` (exists; hits off centre), the handles' places, hits and drag arithmetic as pure functions, with and without perspective and under a focus transform; `part_viewport` gesture tests in the style of the section drag's (`section_gizmo_touch_test.dart`, `debugForceSectionDrag`); `part_screen_test.dart`: Resize shows the handles, one `PATCH`, Cancel in the panel, a failed `PATCH`, an older server; picking a face under a plane, and the plane by its border.
 
@@ -189,7 +188,6 @@ Only made planes: the origin planes keep their rule.
 
 - VR: the design table's Plane tool takes a 3D sketch line and its end (after B, if the owner wants it).
 - VR: handles for made planes. The table already draws them at a size that suits its view (`scripts/design_table/plane_markers.gd`), and does not use the saved one. Only if the owner misses it.
-- The origin planes give way to what is behind them, as the made ones do in C, if the owner finds them in the way on a large part.
 
 ## Hand-over
 

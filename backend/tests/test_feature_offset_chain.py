@@ -383,3 +383,26 @@ def test_offset_chain_joins_lines_held_together_by_a_coincident_constraint():
     assert offset1.start_point_id == offset2.start_point_id
     joined = sketch.points[offset1.start_point_id]
     assert (joined.x, joined.y) == pytest.approx((11.0, -1.0))
+
+
+def test_offset_chain_refuses_when_two_members_no_longer_meet():
+    """The arc still has a radius left, but it is too small to reach the lines: refused, not an open chain that says it went well."""
+    sketch = Sketch(id="s", plane=Plane.XY)
+    a, b, c, d = (sketch.add_point(x, 0).id for x in (-10, -3, 3, 10))
+    centre = sketch.add_point(0, -2).id
+    left, right = sketch.add_line(a, b).id, sketch.add_line(c, d).id
+    arc = sketch.add_arc(centre, c, b).id
+    points, entities = len(sketch.points), len(sketch.entities)
+
+    with pytest.raises(ValueError, match="no longer meet"):
+        sketch.offset_chain([left, arc, right], -3)
+
+    assert (len(sketch.points), len(sketch.entities)) == (points, entities)
+    assert len(sketch.offset_chain([left, arc, right], 3)) == 3
+
+
+def test_offset_chain_takes_lines_in_line():
+    sketch = Sketch(id="s", plane=Plane.XY)
+    a, b, c = (sketch.add_point(x, 0).id for x in (0, 10, 25))
+    made = sketch.offset_chain([sketch.add_line(a, b).id, sketch.add_line(b, c).id], 2)
+    assert made[0].end_point_id == made[1].start_point_id

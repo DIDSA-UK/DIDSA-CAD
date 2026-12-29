@@ -46,6 +46,9 @@ const double _referencePlaneHalfSize = referencePlaneSize / 2;
 /// 2026-12-29). This is about the size [referencePlaneSize] mm has in the default view.
 const double kReferencePlaneHalfSizePx = 100;
 
+/// How wide the strip along its edges is, on the screen, where a default plane is picked rather than the model behind it.
+const double kReferencePlaneBorderPx = 12;
+
 /// The most of the shorter side of a small viewport half a plane takes.
 const double _referencePlaneMaxShare = 0.3;
 
@@ -332,10 +335,12 @@ class ReferencePlaneHit {
 /// real triangle data and these planes' GPU geometry only exists once
 /// `PartViewport` has a live scene, while this stays GPU-independent and
 /// unit-testable.
+/// With [border] only that wide a strip along a plane's edges is hit.
 ReferencePlaneHit? hitTestReferencePlanes(
   vm.Ray ray, {
   double halfSize = _referencePlaneHalfSize,
   Set<ReferencePlaneKind> hidden = const {},
+  double? border,
 }) {
   ReferencePlaneHit? best;
   double? bestT;
@@ -355,6 +360,7 @@ ReferencePlaneHit? hitTestReferencePlanes(
     if (point[spanAxes[0]].abs() > halfSize || point[spanAxes[1]].abs() > halfSize) {
       continue; // Inside the infinite plane but outside the rendered rectangle.
     }
+    if (border != null && halfSize - math.max(point[spanAxes[0]].abs(), point[spanAxes[1]].abs()) > border) continue;
 
     if (bestT == null || t < bestT) {
       bestT = t;
