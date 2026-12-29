@@ -15,6 +15,7 @@ import 'dof_analysis.dart';
 import 'angle_rays.dart';
 import 'label_drag_resolver.dart';
 import 'marquee_selection.dart';
+import 'offset_chain_sides.dart';
 import 'offset_preferences.dart';
 import 'projector/sketch_drag_stats.dart';
 import 'projector/sketch_projector.dart';
@@ -13400,17 +13401,47 @@ class SketchController extends ChangeNotifier {
   /// implementations of the same geometry silently drifting apart over
   /// time). The real corner-joining still happens once [confirmOffsetPreview]
   /// actually calls [offsetChain] - this preview undersells a joined
-  /// chain's true result at the corners, but still answers the actual
-  /// question asked ("which direction is positive/negative") correctly
-  /// for every entity shown.
+  /// chain's true result at the corners. Which side each entity goes to is the
+  /// real one: a connected chain stays on one side of itself, whichever way its
+  /// Lines were drawn ([offsetChainSides], bug report 2026-12-29).
   List<DrawGhost> get offsetPreviewGhosts {
     final targets = _offsetPreviewTargets;
     final distance = _offsetPreviewDistance;
     if (targets == null || targets.isEmpty || distance == null || distance == 0) return const [];
+    final sides = _offsetPreviewSides(targets);
     return [
       for (final target in targets)
-        if (_offsetPreviewGhostFor(target, distance) case final ghost?) ghost,
+        if (_offsetPreviewGhostFor(target, distance * (sides[target.id] ?? 1)) case final ghost?) ghost,
     ];
+  }
+
+  Map<String, int> _offsetPreviewSides(List<SketchSelection> targets) {
+    // Points held together by a Coincident constraint are one corner, as for the server.
+    final sameAs = <String, String>{};
+    String corner(String pointId) {
+      var id = pointId;
+      while (sameAs[id] != null) {
+        id = sameAs[id]!;
+      }
+      return id;
+    }
+
+    for (final constraint in constraints.values) {
+      if (constraint is! CoincidentConstraintDto) continue;
+      final a = corner(constraint.pointAId);
+      final b = corner(constraint.pointBId);
+      if (a != b) sameAs[a] = b;
+    }
+    return offsetChainSides([
+      for (final target in targets)
+        if (target.kind == SelectionKind.line)
+          if (lines[target.id] case final line?)
+            (id: line.id, startCorner: corner(line.startPointId), endCorner: corner(line.endPointId), isArc: false),
+      for (final target in targets)
+        if (target.kind == SelectionKind.arc)
+          if (arcs[target.id] case final arc?)
+            (id: arc.id, startCorner: corner(arc.startPointId), endCorner: corner(arc.endPointId), isArc: true),
+    ]);
   }
 
   DrawGhost? _offsetPreviewGhostFor(SketchSelection target, double distance) {

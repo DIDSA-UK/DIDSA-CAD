@@ -10,6 +10,7 @@ Entirely OCCT-free pure 2D math, same as `test_feature_offset_entities.py`
 this sandbox.
 """
 
+import itertools
 import math
 
 import pytest
@@ -136,13 +137,12 @@ def test_offset_chain_joins_a_line_and_an_arc():
 
     [offset_arc, offset_line] = sketch.offset_chain([arc.id, line.id], 1.0)
 
-    # Ground truth computed the same way offset_chain's join dispatch does
-    # internally: the raw offset Line is x = -1 (perpendicular offset of a
-    # straight-up Line is 1 unit to the left); the raw offset Arc's circle
-    # has radius 6 - both independently derived from the same math
-    # `offset_line`/`offset_arc` already use and already have their own
-    # dedicated tests for.
-    candidates = [point for _, point in line_vs_circle((-1.0, 5.0), (-1.0, 10.0), (0.0, 0.0), 6.0)]
+    # The Line signs the chain: +1 is 1 to its left, x = -1. Walking the chain
+    # the Arc arrives heading west and the Line leaves heading north, so the
+    # same (left) side of the Arc is its inside: radius 4. (Before bug report
+    # 2026-12-29 this test expected radius 6, the Arc on the other side of the
+    # chain to its Line.)
+    candidates = [point for _, point in line_vs_circle((-1.0, 5.0), (-1.0, 10.0), (0.0, 0.0), 4.0)]
     expected = min(candidates, key=lambda p: math.hypot(p[0] - 0.0, p[1] - 5.0))
 
     assert offset_arc.end_point_id == offset_line.start_point_id
@@ -150,7 +150,7 @@ def test_offset_chain_joins_a_line_and_an_arc():
     assert (joined.x, joined.y) == pytest.approx(expected)
     # The arc's untouched start (not part of the join) keeps its raw offset.
     arc_start = sketch.points[offset_arc.start_point_id]
-    assert (arc_start.x, arc_start.y) == pytest.approx((6.0, 0.0))
+    assert (arc_start.x, arc_start.y) == pytest.approx((4.0, 0.0))
 
 
 def test_offset_chain_joins_two_arcs():
@@ -176,10 +176,8 @@ def test_offset_chain_joins_two_arcs():
 def test_offset_chain_joins_an_arc_to_its_line_neighbors_on_either_distance_sign():
     """On-device feedback ("offsetting a curved edge doesn't offset the arc
     properly" / confirmed on a real device: "it went in the opposite
-    direction to the lines"): unlike a hand-drawn Sketch chain (whose Lines
-    this method deliberately never re-orients, see the class docstring),
-    a Body-edge-converted profile's Lines have no guaranteed consistent
-    winding - so `radius + distance` alone was only ever correct for one
+    direction to the lines"): a Body-edge-converted profile's Lines have
+    no guaranteed consistent winding - so `radius + distance` alone was only ever correct for one
     of the two possible signs of `distance`; the other left the Arc
     completely disconnected from both its Line neighbors (raw shapes that
     simply never crossed). This exact shape - a rounded corner between two
@@ -206,13 +204,8 @@ def test_offset_chain_joins_an_arc_to_its_line_neighbors_on_either_distance_sign
         assert offset_arc.end_point_id == offset_top.start_point_id, f"distance={distance}"
 
 
-def test_offset_chain_arc_sign_fix_still_defaults_to_positive_distance_when_both_signs_join():
-    """The dual-candidate fix (see the test above) must not change any
-    already-correct result - when both `+distance` and `-distance` would
-    join equally well (or equally badly), `+distance` (`offset_arc`'s own
-    documented standalone convention) stays the tiebreak, same as
-    `test_offset_chain_joins_a_line_and_an_arc` above already covers for
-    the untouched Arc-Arc case."""
+def test_offset_chain_of_one_arc_keeps_the_arcs_own_sign():
+    """A lone Arc is signed as `offset_arc` signs it: positive is a larger radius."""
     sketch = Sketch(id="s", plane=Plane.XY)
     arc = _make_arc(sketch, 0.0, 0.0, 5.0, 0.0, math.pi / 2)  # (5,0) -> (0,5)
 
@@ -307,3 +300,86 @@ def test_offset_chain_raises_keyerror_for_a_missing_entity():
     sketch = Sketch(id="s", plane=Plane.XY)
     with pytest.raises(KeyError):
         sketch.offset_chain(["does-not-exist"], 1.0)
+
+
+# --- One side for the whole chain (bug report 2026-12-29) -----------------
+
+
+def _u_shape(sketch: Sketch, *, reverse=(False, False, False)):
+    """The reported sketch: right (65,0)-(65,70), bottom (65,0)-(-65,0), left (-65,0)-(-65,70), each optionally drawn the other way."""
+    br, tr = sketch.add_point(65.0, 0.0), sketch.add_point(65.0, 70.0)
+    bl, tl = sketch.add_point(-65.0, 0.0), sketch.add_point(-65.0, 70.0)
+    ends = [(br, tr), (br, bl), (bl, tl)]
+    return [sketch.add_line(*((b.id, a.id) if flip else (a.id, b.id))) for (a, b), flip in zip(ends, reverse)]
+
+
+def _box(sketch: Sketch, entities) -> tuple[float, float, float, float]:
+    points = [sketch.points[i] for e in entities for i in (e.start_point_id, e.end_point_id)]
+    xs, ys = [p.x for p in points], [p.y for p in points]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def test_offset_chain_moves_three_lines_drawn_in_mixed_directions_to_one_side():
+    """The reported file: the right Line went inwards and the other two outwards. Left of the right Line (picked first) is inside."""
+    for distance, box in ((20.0, (-45.0, 20.0, 45.0, 70.0)), (-20.0, (-85.0, -20.0, 85.0, 70.0))):
+        sketch = Sketch(id="s", plane=Plane.XY)
+        lines = _u_shape(sketch)
+        result = sketch.offset_chain([line.id for line in lines], distance)
+        assert _box(sketch, result) == pytest.approx(box)
+        assert len({i for line in result for i in (line.start_point_id, line.end_point_id)}) == 4  # both corners joined
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(3))))
+@pytest.mark.parametrize("reverse", list(itertools.product((False, True), repeat=3)))
+def test_offset_chain_is_one_side_however_it_was_drawn_and_picked(order, reverse):
+    """Any drawing directions, any pick order: all inside or all outside, and which one is the first picked Line's own left."""
+    inside, outside = (-45.0, 20.0, 45.0, 70.0), (-85.0, -20.0, 85.0, 70.0)
+    left_is_inside = (True, False, False)  # right Line up: left is inwards; bottom Line going west and left Line up: outwards
+    sketch = Sketch(id="s", plane=Plane.XY)
+    lines = _u_shape(sketch, reverse=reverse)
+    result = sketch.offset_chain([lines[i].id for i in order], 20.0)
+    expected = inside if left_is_inside[order[0]] != reverse[order[0]] else outside
+    assert _box(sketch, result) == pytest.approx(expected)
+
+
+def test_offset_chain_keeps_a_rounded_corner_on_one_side_whatever_its_lines_directions():
+    """A Line, a tangent fillet Arc and a Line, each Line drawn either way: radius 3 grows to 4 outside and shrinks to 2 inside."""
+    for flip_a, flip_b in itertools.product((False, True), repeat=2):
+        for distance in (1.0, -1.0):
+            sketch = Sketch(id="s", plane=Plane.XY)
+            centre = sketch.add_point(17.0, 7.0)
+            t1, t2 = sketch.add_point(20.0, 7.0), sketch.add_point(17.0, 10.0)
+            br, tl = sketch.add_point(20.0, 0.0), sketch.add_point(0.0, 10.0)
+            right = sketch.add_line(*((t1.id, br.id) if flip_a else (br.id, t1.id)))
+            arc = sketch.add_arc(centre.id, t1.id, t2.id)
+            top = sketch.add_line(*((tl.id, t2.id) if flip_b else (t2.id, tl.id)))
+            [r, a, t] = sketch.offset_chain([right.id, arc.id, top.id], distance)
+            inwards = (distance > 0) != flip_a
+            assert a.radius(sketch.points) == pytest.approx(2.0 if inwards else 4.0)
+            assert sketch.points[r.start_point_id].x == pytest.approx(19.0 if inwards else 21.0)
+            assert sketch.points[t.start_point_id].y == pytest.approx(9.0 if inwards else 11.0)
+
+
+def test_offset_chain_refuses_an_arc_that_would_collapse_on_the_chains_side():
+    """It used to put the Arc on the other side of its Lines without a word."""
+    sketch = Sketch(id="s", plane=Plane.XY)
+    centre = sketch.add_point(17.0, 7.0)
+    t1, t2 = sketch.add_point(20.0, 7.0), sketch.add_point(17.0, 10.0)
+    right = sketch.add_line(sketch.add_point(20.0, 0.0).id, t1.id)
+    arc = sketch.add_arc(centre.id, t1.id, t2.id)
+    before = (dict(sketch.points), dict(sketch.entities))
+    with pytest.raises(ValueError, match="collapse or invert the radius"):
+        sketch.offset_chain([right.id, arc.id], 5.0)
+    assert (sketch.points, sketch.entities) == before
+
+
+def test_offset_chain_joins_lines_held_together_by_a_coincident_constraint():
+    """Two Lines whose ends are separate Points under a Coincident constraint are one chain, as they are one profile."""
+    sketch = Sketch(id="s", plane=Plane.XY)
+    line1 = _make_line(sketch, 10.0, 0.0, 0.0, 0.0)
+    line2 = _make_line(sketch, 10.0, 0.0, 10.0, 10.0)
+    sketch.add_coincident_constraint(line1.start_point_id, line2.start_point_id)
+    [offset1, offset2] = sketch.offset_chain([line1.id, line2.id], 1.0)
+    assert offset1.start_point_id == offset2.start_point_id
+    joined = sketch.points[offset1.start_point_id]
+    assert (joined.x, joined.y) == pytest.approx((11.0, -1.0))

@@ -1155,8 +1155,8 @@ class SketchOffsetGroup:
     the value the user typed into the Offset tool, signed as that tool reads it, and the value the group's dimension shows and edits.
     `side[i]` (+1 / -1) is how member i's own offset relates to `distance`: member i lies `side[i] * distance` away from its source, measured
     the way `Sketch.offset_line` / `offset_arc` / `offset_circle` sign a single offset (to the left of a Line's start-to-end direction;
-    outward, a larger radius, for an Arc / Circle). It is +1 except for a chain Arc whose sign `Sketch.offset_chain` flipped to meet its Line
-    neighbour. Changing the sign of `distance` moves every member to the other side.
+    outward, a larger radius, for an Arc / Circle). It is -1 for a chain member that `Sketch.offset_chain` moved against its own sign to keep the
+    whole chain on one side (`_offset_chain_sides`). Changing the sign of `distance` moves every member to the other side.
 
     Dissolving the group (a trim / split / extend / delete of a member or a source, deleting the group's dimension, or the explicit Dissolve
     offset) drops this record and nothing else: the geometry stays where it is, with no constraints added (`Sketch.dissolve_offset_group`)."""
@@ -3514,55 +3514,37 @@ class Sketch:
         accepted here - a Circle has no endpoints to join at (see
         `offset_circle` for the standalone case).
 
-        No explicit chain-ordering/traversal-direction walk: every
-        entity's raw offset is computed independently first (identical
-        perpendicular/radial math to `offset_line`/`offset_arc`, same
-        `distance` and sign convention - see those methods' own doc
-        comments), then for every *original* Point shared by exactly two
-        of the given entities, the two raw offsets are trimmed or extended
-        to their own nearest intersection instead of being left wherever
-        the raw offset alone put them (see `_offset_chain_join`). A Point
-        shared by more than two of the given entities (a branch/
-        T-junction) or fewer than two (an unshared end, or a corner shared
-        with an entity *not* in this call) just keeps its raw, unjoined
-        offset - no error, simply no join at that corner. This also means
-        a chain need not be a single connected path: disjoint groups (or
-        entirely unconnected entities) in the same call are handled
+        Every entity's raw offset is computed first (the same
+        perpendicular/radial math as `offset_line`/`offset_arc`), then at
+        every corner shared by exactly two of the given entities the two
+        raw offsets are trimmed or extended to their nearest intersection
+        instead of being left wherever the raw offset alone put them (see
+        `_offset_chain_join`). A corner is one shared Point, or Points held
+        together by a Coincident constraint. A corner where more than two of
+        the given entities meet (a branch / T-junction), or fewer than two
+        (an unshared end, or a corner shared with an entity *not* in this
+        call), keeps the raw, unjoined offset - no error, simply no join
+        there. A chain need not be a single connected path: disjoint groups
+        (or entirely unconnected entities) in the same call are handled
         correctly, each only joining within its own group.
 
-        Sign-convention caveat specific to chains, between two Lines or two
-        Arcs: `distance`'s sign still applies identically to each, relative
-        to its own stored start->end direction (or radial-outward, for an
-        Arc) - there's no attempt to detect or normalize a single "outside
-        of the chain" direction across entities that happen to have been
-        drawn with inconsistent point ordering. A chain that offsets to the
-        wrong side on just one Line-Line or Arc-Arc segment was very likely
-        drawn in the opposite direction to its neighbors - an existing
-        characteristic of this offset direction convention (see
-        `offset_line`'s own doc comment), not something new this method
-        introduces.
-
-        On-device feedback ("offsetting a curved edge doesn't offset the
-        arc properly" / "it went in the opposite direction to the lines"):
-        an Arc adjacent to a Line *is* handled specially, below - unlike
-        two Lines (whose relative direction is a free drawing choice this
-        method deliberately never second-guesses, per the paragraph
-        above), an Arc's own start/end are never a free choice - `add_arc`
-        always sweeps CCW, so "growing the radius" has one fixed physical
-        meaning regardless of how the Arc was drawn. Whether *that* meaning
-        happens to agree with a neighboring Line's own (also fixed, but
-        independently-chosen) offset direction is essentially down to
-        chance - especially for a Body-edge-converted profile, where the
-        Lines' own start/end order comes from whatever order OCCT's
-        topology walk happened to produce, not a deliberately consistent
-        winding. Rather than always trusting `radius + distance`, each Arc
-        with a Line neighbor tries *both* `radius + distance` and `radius -
-        distance` against that neighbor and keeps whichever one actually
-        joins - see the dedicated Arc pass below for the full reasoning.
+        **One side for the whole chain** (bug report 2026-12-29: of three
+        connected Lines, one went the wrong way). `offset_line` signs
+        `distance` by the Line's own stored start->end direction and
+        `offset_arc` by the radius, but which way each member was drawn (or
+        came out of a converted Body edge) says nothing about the chain. So
+        `_offset_chain_sides` walks each connected chain and gives every
+        member the side that keeps the offset on one side of the walk. The
+        sign itself is read from the chain's first Line in `entity_ids`
+        (else its first Arc), exactly as a single offset of that entity
+        reads it: positive is to the left of that Line's start->end
+        direction, or a larger radius for that Arc. So a chain may be drawn
+        and picked in any order; only which side "positive" means depends
+        on that first entity.
 
         Raises `ValueError` for an empty `entity_ids`, a non-Line/Arc
-        entity id, a zero-length Line, an Arc whose offset radius would
-        collapse/invert on every sign tried, `distance == 0`, or a Line/Arc
+        entity id, a zero-length Line, an Arc whose radius would collapse or
+        invert on the chain's side, `distance == 0`, or a Line/Arc
         collapsed to a single Point by the resolved join (both ends landed
         on the same Point); `KeyError` for a missing entity id - the same
         error classes `offset_line`/`offset_arc` already use.
@@ -3581,136 +3563,43 @@ class Sketch:
                 raise ValueError(f"offset_chain only supports Lines and Arcs, got {self.describe(entity_id)}")
             entities[entity_id] = entity
 
+        corner_ids = self._offset_chain_corner_ids(entities)
+        sides = self._offset_chain_sides(entities, corner_ids)
+
         # Raw (unjoined) offset geometry per entity - identical math to
         # offset_line/offset_arc, just not materialized into real Points
         # yet, since a join below may still move either end first.
-        #
-        # Lines first: unlike Arcs (see the dedicated pass below), a Line's
-        # own offset direction is never re-evaluated - only ever computed
-        # once, the same way offset_line already does it.
         raw: dict[str, dict] = {}
         for entity_id, entity in entities.items():
-            if not isinstance(entity, Line):
-                continue
+            signed_distance = sides[entity_id] * distance
             start = self.points[entity.start_point_id]
             end = self.points[entity.end_point_id]
-            dx, dy = end.x - start.x, end.y - start.y
-            length = math.hypot(dx, dy)
-            if length == 0:
-                raise ValueError(f"Cannot offset {self.describe(entity_id)}: it has no length")
-            offset_x = -dy / length * distance
-            offset_y = dx / length * distance
-            raw[entity_id] = {
-                "kind": "line",
-                "start_xy": (start.x + offset_x, start.y + offset_y),
-                "end_xy": (end.x + offset_x, end.y + offset_y),
-                "orig_start_id": entity.start_point_id,
-                "orig_end_id": entity.end_point_id,
-            }
-
-        # Every Line's own corner->(entity, end) index, keyed by the
-        # *original* (pre-offset) Point id - the Arc pass below uses this
-        # to find each Arc's own Line neighbor(s), if any, without yet
-        # touching Arc-Arc adjacency (unaffected by this fix - see the
-        # class docstring above for why that pairing is left exactly as
-        # before).
-        point_to_line_end: dict[str, list[tuple[str, str]]] = {}
-        for entity_id, r in raw.items():
-            point_to_line_end.setdefault(r["orig_start_id"], []).append((entity_id, "start_xy"))
-            point_to_line_end.setdefault(r["orig_end_id"], []).append((entity_id, "end_xy"))
-
-        # Bug fix (on-device feedback: "offsetting a curved edge doesn't
-        # offset the arc properly" / "it went in the opposite direction to
-        # the lines"): for each Arc, build both the `+distance` ("primary",
-        # this method's original, still-default behaviour) and `-distance`
-        # ("alternate") raw candidates, then - only where the Arc shares a
-        # corner with exactly one Line already resolved above - test each
-        # candidate against that Line via the same `_offset_chain_join`
-        # the real join pass below uses, and keep whichever candidate
-        # produces more actual joins. A tie (including 0-0, e.g. the raw
-        # shapes never reach each other on either sign) keeps the primary
-        # `+distance` candidate - this is a strict superset of the old
-        # behaviour, never worse, only ever picking `-distance` when doing
-        # so provably reconnects a corner the default sign would have left
-        # dangling. An Arc with no Line neighbor at all (only Arc
-        # neighbors, or unconnected within this call) always keeps the
-        # primary candidate - Arc-Arc adjacency is untouched by this fix.
-        for entity_id, entity in entities.items():
-            if not isinstance(entity, Arc):
+            if isinstance(entity, Line):
+                dx, dy = end.x - start.x, end.y - start.y
+                length = math.hypot(dx, dy)
+                if length == 0:
+                    raise ValueError(f"Cannot offset {self.describe(entity_id)}: it has no length")
+                offset_x = -dy / length * signed_distance
+                offset_y = dx / length * signed_distance
+                raw[entity_id] = {
+                    "kind": "line",
+                    "start_xy": (start.x + offset_x, start.y + offset_y),
+                    "end_xy": (end.x + offset_x, end.y + offset_y),
+                }
                 continue
             center = self.points[entity.center_point_id]
-            start = self.points[entity.start_point_id]
-            end = self.points[entity.end_point_id]
+            new_radius = entity.radius(self.points) + signed_distance
+            if new_radius <= 0:
+                raise ValueError(f"Offset distance would collapse or invert the radius of {self.describe(entity_id)}")
             start_angle = math.atan2(start.y - center.y, start.x - center.x)
             end_angle = math.atan2(end.y - center.y, end.x - center.x)
-            original_radius = entity.radius(self.points)
-
-            def _arc_candidate(signed_distance: float) -> dict | None:
-                new_radius = original_radius + signed_distance
-                if new_radius <= 0:
-                    return None
-                return {
-                    "kind": "arc",
-                    "center_xy": (center.x, center.y),
-                    "radius": new_radius,
-                    "start_xy": (
-                        center.x + new_radius * math.cos(start_angle),
-                        center.y + new_radius * math.sin(start_angle),
-                    ),
-                    "end_xy": (
-                        center.x + new_radius * math.cos(end_angle),
-                        center.y + new_radius * math.sin(end_angle),
-                    ),
-                    "orig_start_id": entity.start_point_id,
-                    "orig_end_id": entity.end_point_id,
-                }
-
-            primary = _arc_candidate(distance)
-            alternate = _arc_candidate(-distance)
-            if primary is None and alternate is None:
-                raise ValueError(f"Offset distance would collapse or invert the radius of {self.describe(entity_id)}")
-
-            chosen = primary if primary is not None else alternate
-            if primary is not None and alternate is not None:
-
-                def _line_neighbor_join_count(candidate: dict) -> int:
-                    count = 0
-                    for point_id in (entity.start_point_id, entity.end_point_id):
-                        neighbors = point_to_line_end.get(point_id, [])
-                        if len(neighbors) != 1:
-                            continue  # no Line here, or a branch/T-junction - not this fix's concern
-                        line_id, _ = neighbors[0]
-                        corner = self.points[point_id]
-                        if self._offset_chain_join(candidate, raw[line_id], (corner.x, corner.y)) is not None:
-                            count += 1
-                    return count
-
-                def _line_neighbor_meet_count(candidate: dict) -> int:
-                    # Bug report 2026-12-16 W1a: at a corner where the source Line and Arc are tangent (a Slot, a rounded rectangle), the
-                    # right side's raw Arc end *is* the raw Line end (both are the corner moved along the shared normal), while the wrong
-                    # side's Arc still crosses the Line and was counted as a join just the same (a Slot offset +2 came out with the Lines
-                    # inside and the Arcs outside, joined where they crossed). Counted first; the join count decides only a tie.
-                    count = 0
-                    tolerance = 1e-6 * (1.0 + abs(distance))
-                    for point_id, end_key in ((entity.start_point_id, "start_xy"), (entity.end_point_id, "end_xy")):
-                        neighbors = point_to_line_end.get(point_id, [])
-                        if len(neighbors) != 1:
-                            continue
-                        line_id, line_end_key = neighbors[0]
-                        ax, ay = candidate[end_key]
-                        lx, ly = raw[line_id][line_end_key]
-                        if math.hypot(ax - lx, ay - ly) <= tolerance:
-                            count += 1
-                    return count
-
-                meets_alternate, meets_primary = _line_neighbor_meet_count(alternate), _line_neighbor_meet_count(primary)
-                if meets_alternate != meets_primary:
-                    if meets_alternate > meets_primary:
-                        chosen = alternate
-                elif _line_neighbor_join_count(alternate) > _line_neighbor_join_count(primary):
-                    chosen = alternate
-
-            raw[entity_id] = chosen
+            raw[entity_id] = {
+                "kind": "arc",
+                "center_xy": (center.x, center.y),
+                "radius": new_radius,
+                "start_xy": (center.x + new_radius * math.cos(start_angle), center.y + new_radius * math.sin(start_angle)),
+                "end_xy": (center.x + new_radius * math.cos(end_angle), center.y + new_radius * math.sin(end_angle)),
+            }
 
         # resolved[entity_id]["start_xy"/"end_xy"] starts as a copy of the
         # raw endpoint, overwritten in place per joined corner below.
@@ -3718,16 +3607,14 @@ class Sketch:
             entity_id: {"start_xy": r["start_xy"], "end_xy": r["end_xy"]} for entity_id, r in raw.items()
         }
 
-        point_to_ends: dict[str, list[tuple[str, str]]] = {}
-        for entity_id, r in raw.items():
-            point_to_ends.setdefault(r["orig_start_id"], []).append((entity_id, "start_xy"))
-            point_to_ends.setdefault(r["orig_end_id"], []).append((entity_id, "end_xy"))
-
-        for original_point_id, ends in point_to_ends.items():
+        for corner_id, ends in self._offset_chain_corners(entities, corner_ids).items():
             if len(ends) != 2:
                 continue  # branch/T-junction, or an end not shared within this call - no join
-            (entity_a, end_a), (entity_b, end_b) = ends
-            corner = self.points[original_point_id]
+            (entity_a, which_a), (entity_b, which_b) = ends
+            if entity_a == entity_b:
+                continue  # an Arc closed on itself has no neighbour here
+            end_a, end_b = f"{which_a}_xy", f"{which_b}_xy"
+            corner = self.points[corner_id]
             joined = self._offset_chain_join(raw[entity_a], raw[entity_b], (corner.x, corner.y))
             if joined is None:
                 continue
@@ -3765,12 +3652,67 @@ class Sketch:
                 )
         return results
 
+    def _offset_chain_corner_ids(self, entities: dict[str, "Line | Arc"]) -> dict[str, str]:
+        """Each end Point of `entities` -> the Point id that stands for its corner: Points held together by Coincident constraints are one
+        corner, as they are for profile detection (`app.sketch.profile`)."""
+        from app.sketch.profile import _coincident_canonical_ids  # here, not at the top: that module imports this one
+
+        canonical = _coincident_canonical_ids(self)
+        ends = [point_id for entity in entities.values() for point_id in (entity.start_point_id, entity.end_point_id)]
+        return {point_id: canonical.get(point_id, point_id) for point_id in ends}
+
+    @staticmethod
+    def _offset_chain_corners(entities: dict[str, "Line | Arc"], corner_ids: dict[str, str]) -> dict[str, list[tuple[str, str]]]:
+        """Each corner of an offset chain -> `(entity id, "start" | "end")` for every given entity that ends there."""
+        corners: dict[str, list[tuple[str, str]]] = {}
+        for entity_id, entity in entities.items():
+            corners.setdefault(corner_ids[entity.start_point_id], []).append((entity_id, "start"))
+            corners.setdefault(corner_ids[entity.end_point_id], []).append((entity_id, "end"))
+        return corners
+
+    def _offset_chain_sides(self, entities: dict[str, "Line | Arc"], corner_ids: dict[str, str]) -> dict[str, int]:
+        """+1 / -1 per entity: how its own offset sign relates to the distance of the chain it is in, so that every member of a connected chain
+        moves to the same side of it (see `offset_chain`).
+
+        A walk along the chain passes each member with or against its start->end direction. "Left of the walk" is then left or right of that
+        direction, which a Line signs + or -. An Arc always runs counter-clockwise from start to end, so its left is towards the centre: a
+        smaller radius, the opposite sign to a Line's. Entities are connected where exactly two of them share a corner (as they are joined);
+        the walk does not pass a branch, where there is no one side to follow. The first Line of each chain in the given order (else its first
+        Arc) has side +1."""
+        neighbours: dict[str, list[tuple[str, int]]] = {entity_id: [] for entity_id in entities}
+        for ends in self._offset_chain_corners(entities, corner_ids).values():
+            if len(ends) != 2 or ends[0][0] == ends[1][0]:
+                continue
+            (entity_a, which_a), (entity_b, which_b) = ends
+            turn = 1 if which_a != which_b else -1  # end to start keeps the direction of the walk; end to end or start to start reverses it
+            neighbours[entity_a].append((entity_b, turn))
+            neighbours[entity_b].append((entity_a, turn))
+
+        def left(entity_id: str, along: int) -> int:
+            return along if isinstance(entities[entity_id], Line) else -along
+
+        sides: dict[str, int] = {}
+        for first in sorted(entities, key=lambda entity_id: isinstance(entities[entity_id], Arc)):  # stable: Lines, then Arcs, as given
+            if first in sides:
+                continue
+            side_of_walk = left(first, 1)
+            along = {first: 1}
+            frontier = [first]
+            while frontier:
+                current = frontier.pop()
+                sides[current] = side_of_walk * left(current, along[current])
+                for other, turn in neighbours[current]:
+                    if other not in along:
+                        along[other] = along[current] * turn
+                        frontier.append(other)
+        return sides
+
     # --- Bug report 2026-12-16, W1: linked offset groups -------------------------------------------------------------------------------------
 
     def link_offset_group(self, source_entity_ids: list[str], offset_entity_ids: list[str], distance: float) -> SketchOffsetGroup:
         """Ties the members an Offset call just made (`offset_entity_ids`, aligned with the `source_entity_ids` they came from) to their sources
         by one signed `distance`: the record the offset routes add when the request says `linked`. Each member's `side` is read from where it
-        actually is (a chain Arc may have been flipped to meet its Line neighbour, see `offset_chain`), so the group holds exactly the shape the
+        actually is (a chain member may be on the other side of its own sign, see `offset_chain`), so the group holds exactly the shape the
         call made. Raises ValueError when the lists do not pair up as a Line with a Line, an Arc with an Arc about the same centre Point, or a
         Circle with a Circle about the same centre Point, or when `distance` is 0."""
         if distance == 0 or not math.isfinite(distance):

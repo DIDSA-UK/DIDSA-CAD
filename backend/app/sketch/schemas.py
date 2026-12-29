@@ -284,9 +284,9 @@ class OffsetChainRequest(BaseModel):
     `entity_ids` may be any mix of Line and Arc ids (not Circle - see
     `Sketch.offset_chain`'s own doc comment for why). `distance`/
     `construction` carry the exact same meaning as `OffsetRequest`, just
-    applied to every listed entity at once - see `offset_chain`'s own doc
-    comment for the sign-convention caveat that's specific to a chain of
-    more than one entity."""
+    applied to every listed entity at once, with every connected chain kept
+    on one side: `distance` is signed by the chain's first Line in
+    `entity_ids` (else its first Arc), see `offset_chain`."""
 
     entity_ids: list[str]
     distance: float
