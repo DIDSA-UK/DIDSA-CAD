@@ -12305,16 +12305,43 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The sizes that made planes were dragged to and the server has not answered yet, by Feature id.
   final Map<String, PlaneExtent> _planeExtentsSent = {};
 
-  /// The changes to a made plane sent so far: its size, and what the Plane panel changes. One at a time, so that the last one made is the
-  /// one that is kept, no list of features read before a change of size is taken after it, and what Cancel puts back comes last.
+  /// The changes to a made plane sent so far: its size, what the Plane panel changes, and what closing that panel does. One at a time, so
+  /// that the last one made is the one that is kept, no list of features read before a change of size is taken after it, and what Cancel puts
+  /// back comes last. An edit of any feature waits for them ([_openFeatureForEdit]): it opens on the part as they leave it.
   Future<void> _planeCalls = Future.value();
+  int _planeCallsOut = 0;
 
-  Future<void> _afterPlaneCalls(Future<void> Function() call) {
-    final done = _planeCalls.then((_) async {
-      if (mounted) await _runGuarded(call);
-    });
+  Future<void> _inPlaneCalls(Future<void> Function() step) {
+    _planeCallsOut++;
+    final done = _planeCalls.then((_) => step()).whenComplete(() => _planeCallsOut--);
     _planeCalls = done.then((_) {}, onError: (_) {}); // One that goes wrong does not stop those after it.
     return done;
+  }
+
+  Future<void> _afterPlaneCalls(Future<void> Function() call) => _inPlaneCalls(() async {
+        if (mounted) await _runGuarded(call);
+      });
+
+  /// Rolls forward after the Plane panel, as the last of the [_planeCalls]. Building the model again must not take away the message of one
+  /// that was refused: the panel it was made in is gone.
+  Future<void> _endPlaneRollback() async {
+    if (!mounted) return;
+    final refused = _errorMessage;
+    await _endRollback();
+    if (mounted && refused != null && _errorMessage == null) setState(() => _errorMessage = refused);
+  }
+
+  /// The edit of a feature that waits for the [_planeCalls]: the last one asked for.
+  int _editsAfterPlaneCalls = 0;
+
+  /// [feature] once the [_planeCalls] are answered; null when it is not to be opened any more.
+  Future<FeatureDto?> _featureAfterPlaneCalls(FeatureDto feature) async {
+    final (asked, stack, toolOpen) = (++_editsAfterPlaneCalls, _focusStack, _anyToolOpen);
+    while (_planeCallsOut > 0) {
+      await _planeCalls;
+    }
+    if (!mounted || asked != _editsAfterPlaneCalls || !identical(stack, _focusStack) || (_anyToolOpen && !toolOpen)) return null;
+    return _featureById(feature.id);
   }
 
   /// Whether the server keeps the size of the made plane [featureId] (`plane.extent`: an older one answers none) and it is in sight.
@@ -19714,6 +19741,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _openFeatureForEdit(FeatureDto feature) async {
+    if (_planeCallsOut > 0) {
+      final current = await _featureAfterPlaneCalls(feature);
+      if (current == null) return;
+      feature = current;
+    }
     _gathering = const {};
     if (!await _beginFeatureEdit(feature) || !mounted) return;
     setState(() => _selectedFeatureId = feature.id);
@@ -23262,7 +23294,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         edgeRef: feature.edgeRef,
         vertexRef: feature.vertexRef,
         pointRefs: feature.pointRefs,
-        extent: _planeExtentsSent[feature.id]?.toList() ?? feature.extent, // a size on its way is the one from before the panel
+        extent: feature.extent,
       );
       _entitiesBeforeCreatePlane = _selectedEntities;
       _selectedEntities = {};
@@ -23330,9 +23362,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _editingCreatePlaneFeatureId = null;
       _createPlaneEditSnapshot = null;
     });
-    await _planeCalls; // The model is built again after the last of them.
-    if (!mounted) return;
-    await _endRollback();
+    await _inPlaneCalls(_endPlaneRollback);
   }
 
   /// Deletes the just-created preview Feature (new-Plane flow) or PATCHes
@@ -23356,27 +23386,28 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _createPlaneEditSnapshot = null;
     });
     final partId = part == null ? null : _focusPartId;
-    await _planeCalls; // A size on its way must not arrive after what is put back.
-    if (partId != null && previewId != null) {
-      Future<void> putBack() async {
-        if (wasEditing && editSnapshot != null) {
-          await _api.updateCreatePlaneFeature(
-            partId,
-            previewId,
-            faceRefs: editSnapshot.faceRefs,
-            offset: editSnapshot.offset,
-            lineRef: editSnapshot.lineRef,
-            pointRef: editSnapshot.pointRef,
-            edgeRef: editSnapshot.edgeRef,
-            vertexRef: editSnapshot.vertexRef,
-            pointRefs: editSnapshot.pointRefs,
-            extent: editSnapshot.extent,
-          );
-        } else {
-          await _api.deleteFeature(partId, previewId);
-        }
+    Future<void> putBack() async {
+      if (partId == null || previewId == null) return;
+      if (wasEditing && editSnapshot != null) {
+        await _api.updateCreatePlaneFeature(
+          partId,
+          previewId,
+          faceRefs: editSnapshot.faceRefs,
+          offset: editSnapshot.offset,
+          lineRef: editSnapshot.lineRef,
+          pointRef: editSnapshot.pointRef,
+          edgeRef: editSnapshot.edgeRef,
+          vertexRef: editSnapshot.vertexRef,
+          pointRefs: editSnapshot.pointRefs,
+          extent: editSnapshot.extent,
+        );
+      } else {
+        await _api.deleteFeature(partId, previewId);
       }
+    }
 
+    // A size on its way must not arrive after what is put back.
+    await _inPlaneCalls(() async {
       if (!mounted) {
         // The screen was left while it waited: the part is put back all the same.
         try {
@@ -23386,13 +23417,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         }
         return;
       }
-      await _runGuarded(() async {
-        await putBack();
-        await _refreshFeatures();
-      });
-    }
-    if (!mounted) return;
-    await _endRollback();
+      if (partId != null && previewId != null) {
+        await _runGuarded(() async {
+          await putBack();
+          await _refreshFeatures();
+        });
+      }
+      await _endPlaneRollback();
+    });
   }
 
   // --- Prompt D: Fillet -------------------------------------------------

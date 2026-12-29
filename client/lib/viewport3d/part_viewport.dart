@@ -5379,8 +5379,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         fovRadiansY: _perspectiveFovOf(camera),
       );
       // A created Plane may be as large as the part, so it is picked over the model as everywhere, and never through it.
-      final createHit = _createPlaneHit(localRay, overModel: faceHit != null);
-      if (createHit != null && (faceHit == null || createHit.rayT * ray.direction.length <= faceHit.rayT)) {
+      final hidesPlane = faceHit != null && !widget.bodiesHidden;
+      final createHit = _createPlaneHit(localRay, overModel: hidesPlane);
+      if (createHit != null && (!hidesPlane || createHit.rayT * ray.direction.length <= faceHit.rayT)) {
         final geometry = widget.createPlanes[createHit.featureId];
         if (geometry != null) {
           widget.onSectionPlacementTap!(geometry.origin, geometry.normal);
@@ -5405,6 +5406,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           return;
         }
       }
+      // A curved face with a Plane behind it: not that Plane's ordinary tap either, which would open its menu.
+      if (createHit != null) return;
       // Missed every valid placement target - falls through to this tap's
       // ordinary meaning below, same as every other picking flow in this
       // app when a tap lands on empty space or an ineligible target.

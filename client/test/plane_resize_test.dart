@@ -222,10 +222,11 @@ void main() {
   });
 
   group('in the viewport', () {
-    final body = BodyMeshDto(
+    BodyMeshDto square({bool planar = true}) => BodyMeshDto(
       bodyId: 'body-1',
       source: 'computed',
       mesh: MeshDto(
+        faceIsPlanar: [planar],
         vertices: [
           [-8, -8, 0], [8, -8, 0], [8, 8, 0], [-8, 8, 0], //
         ],
@@ -237,6 +238,7 @@ void main() {
         faceIds: [0, 0],
       ),
     );
+    final body = square(), curvedBody = square(planar: false);
     const extent = PlaneExtent(-10, -10, 10, 10);
     late List<(String, PlaneExtent)> resized;
     late List<String> taps;
@@ -257,6 +259,7 @@ void main() {
       Map<String, ResolvedPlaneGeometry>? planes,
       vm.Matrix4? focus,
       void Function(vm.Vector3 origin, vm.Vector3 normal)? onSection,
+      bool curved = false,
     }) async {
       final state = key ?? GlobalKey<PartViewportState>();
       await tester.pumpWidget(
@@ -269,7 +272,7 @@ void main() {
                 height: 400,
                 child: PartViewport(
                   key: state,
-                  bodies: [body],
+                  bodies: [curved ? curvedBody : body],
                   selectedPlane: null,
                   hiddenReferencePlanes: kAllReferencePlanes,
                   hiddenOriginItems: const {'origin', 'x', 'y', 'z'},
@@ -450,6 +453,15 @@ void main() {
           expect(z, closeTo(wanted, 1e-3), reason: 'plane at $height, tapped at $x');
         }
       }
+    });
+
+    testWidgets('while a section is placed, a click on a curved face with a plane behind it does nothing', (tester) async {
+      var placed = 0;
+      final state = await pump(tester, resizable: null, planesFirst: true, curved: true, planes: {'plane': _flat(extent, -3)}, onSection: (_, __) => placed++);
+      await tester.tapAt(state.debugScreenOf(vm.Vector3.zero())!, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(placed, 0);
+      expect(taps, isEmpty);
     });
   });
 }

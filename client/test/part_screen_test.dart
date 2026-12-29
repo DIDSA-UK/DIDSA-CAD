@@ -18704,25 +18704,111 @@ void main() {
           expect(tester.takeException(), isNull);
         });
 
-        testWidgets('Cancel keeps a size from before the panel, also one that was still on its way', (tester) async {
+        testWidgets('Edit waits for a size on its way, so Cancel keeps it; one that is refused is not what Cancel puts back', (tester) async {
+          for (final refusal in [null, 'The plane is too small']) {
+            Completer<void>? gate = Completer();
+            final backend = await openPart(tester, features: sized, around: (request) async {
+              if (request.method == 'PATCH') await gate?.future;
+            });
+            backend.planeRefusal = refusal;
+            await _tapTreeRow(tester, row);
+            viewport(tester).onPlaneResized!('feature-3', dragged);
+            await tester.pump();
+            await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+            await settle(tester);
+            expect(find.text('Edit Plane'), findsNothing);
+            backend.planeRefusal = null;
+            gate.complete();
+            gate = null;
+            await settle(tester);
+            await settle(tester);
+            expect(find.text('Edit Plane'), findsOneWidget);
+            await tester.tap(find.text('Cancel'));
+            await settle(tester);
+            await settle(tester);
+            final wanted = refusal == null ? dragged : first;
+            expect(backend.planePatches.last, containsPair('extent', wanted.toList()));
+            expect(extent(tester), wanted);
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 1));
+          }
+        });
+
+        /// Confirms the Plane panel with a size and then offset 50 on their way, and asks to edit feature [next]. The second answer lets the
+        /// server go on.
+        Future<(_FakeDocumentBackend, void Function())> confirmThenEdit(WidgetTester tester, String next) async {
           Completer<void>? gate = Completer();
           final backend = await openPart(tester, features: sized, around: (request) async {
             if (request.method == 'PATCH') await gate?.future;
           });
-          await _tapTreeRow(tester, row);
+          final tree = _TreeProbe(tester);
+          final (editRow, target) = (tree.view.onRowEdit!, tree.model.visibleRows().firstWhere((r) => r.key == '#feature:$next'));
+          await edit(tester);
           viewport(tester).onPlaneResized!('feature-3', dragged);
-          await tester.pump();
-          await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
           await settle(tester);
-          expect(find.text('Edit Plane'), findsOneWidget);
-          await tester.tap(find.text('Cancel'));
+          final panel = tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel));
+          panel.onOffsetChanged!(50);
+          await tester.pump(const Duration(milliseconds: 600));
+          panel.onConfirm();
           await settle(tester);
+          editRow(target);
+          await settle(tester);
+          return (backend, () {
+            gate?.complete();
+            gate = null;
+          });
+        }
+
+        testWidgets('Edit right after Confirm opens on the confirmed offset, and Cancel keeps it', (tester) async {
+          final (backend, release) = await confirmThenEdit(tester, 'feature-3');
+          expect(find.byType(CreatePlanePanel), findsNothing);
+          release();
+          await settle(tester);
+          await settle(tester);
+          expect(tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).initialOffset, 50);
+          tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).onCancel();
+          await settle(tester);
+          await settle(tester);
+          expect(backend.planePatches.last, containsPair('offset', 50.0));
+          expect(backend.planePatches.last, containsPair('extent', dragged.toList()));
+        });
+
+        testWidgets('the edit of an earlier feature, asked for right after Confirm, stays rolled back', (tester) async {
+          final (backend, release) = await confirmThenEdit(tester, 'feature-2');
+          expect(find.byType(ExtrudePanel), findsNothing);
+          release();
+          await settle(tester);
+          await settle(tester);
+          expect(find.byType(ExtrudePanel), findsOneWidget);
+          expect(backend.meshExcludedIds.last, ['feature-3']);
+          final dynamic state = tester.state(find.byType(PartScreen));
+          expect(state.debugFeatureEditState, (panelOpen: true, record: true));
+        });
+
+        testWidgets('an offset refused after Confirm says so, also when the model is built again after it', (tester) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: [
+            for (final f in sized) {...f, 'locked': true},
+            {...sized.first, 'id': 'feature-4', 'locked': false},
+          ], around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          final panel = tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel));
+          panel.onOffsetChanged!(50);
+          await tester.pump(const Duration(milliseconds: 600));
+          panel.onConfirm();
+          backend.planeRefusal = 'No plane there';
+          final meshes = backend.meshRequests.length;
           gate.complete();
           gate = null;
           await settle(tester);
           await settle(tester);
-          expect(backend.planePatches.last, containsPair('extent', dragged.toList()));
-          expect(extent(tester), dragged);
+          expect(backend.planePatches, hasLength(2));
+          expect(backend.meshRequests.length, greaterThan(meshes), reason: 'rolled forward');
+          expect(find.textContaining('No plane there'), findsOneWidget);
         });
 
         testWidgets('Resize is not offered while a tool holds the selection', (tester) async {
