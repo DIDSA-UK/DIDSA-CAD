@@ -5370,6 +5370,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
               bodies: widget.bodies,
               sketchGeometries: _otherSketchPickGeometries,
               filter: _preferEntityPickFilter,
+              occludeOtherSketches: true,
               facesOccludeOtherHits: widget.renderMode.showsFilledFaces && !widget.bodiesHidden,
               orthographicHalfHeight: _orthographicHalfHeightOf(camera),
               fovRadiansY: _perspectiveFovOf(camera),
@@ -6205,7 +6206,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // skipped hit-testing entirely for a Part with no Bodies yet (e.g. a
     // bare Sketch with no Extrude) - now also runs whenever there's Sketch
     // geometry to test, since that's real pickable content on its own.
-    final meshHit = (widget.bodies.isEmpty && widget.sketchGeometries.isEmpty)
+    var meshHit = (widget.bodies.isEmpty && widget.sketchGeometries.isEmpty)
         ? null
         : hitTestBodies(
             ray: localRay,
@@ -6218,9 +6219,27 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             facesOccludeOtherHits: widget.renderMode.showsFilledFaces && !widget.bodiesHidden,
             sketchLineMidpoints: widget.sketchMidpointPicking,
             activeSketchFeatureId: widget.activeSketchFeatureId,
+            occludeOtherSketches: widget.preferEntityPickIncludesOtherSketches,
             orthographicHalfHeight: _orthographicHalfHeightOf(camera),
             fovRadiansY: _perspectiveFovOf(camera),
           );
+    final open = widget.sketchGeometries[widget.activeSketchFeatureId];
+    if (widget.preferEntityPickIncludesOtherSketches && meshHit != null && open != null) {
+      final own = hitTestBodies(
+        ray: localRay,
+        viewportSize: _viewportSize,
+        bodies: const [],
+        sketchGeometries: {widget.activeSketchFeatureId: open},
+        patternMirrorGhostSegments: widget.patternMirrorGhostSegments,
+        patternMirrorSketchFeatureId: widget.patternMirrorSketchFeatureId,
+        filter: widget.selectionFilter,
+        sketchLineMidpoints: widget.sketchMidpointPicking,
+        activeSketchFeatureId: widget.activeSketchFeatureId,
+        orthographicHalfHeight: _orthographicHalfHeightOf(camera),
+        fovRadiansY: _perspectiveFovOf(camera),
+      );
+      meshHit = preferOpenSketch(meshHit, own, widget.activeSketchFeatureId);
+    }
     // Assembly support Phase 4: a third candidate, competed by [HoverHit.
     // rayT] the exact same way [meshHit]/[planeHit] already compete against
     // each other just below - see [_hoverHitTestComponents]'s own doc
@@ -7212,6 +7231,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             bodies: widget.bodies,
             sketchGeometries: _otherSketchPickGeometries,
             filter: _preferEntityPickFilter,
+            occludeOtherSketches: true,
             facesOccludeOtherHits: widget.renderMode.showsFilledFaces && !widget.bodiesHidden,
             orthographicHalfHeight: _orthographicHalfHeightOf(camera),
             fovRadiansY: _perspectiveFovOf(camera),

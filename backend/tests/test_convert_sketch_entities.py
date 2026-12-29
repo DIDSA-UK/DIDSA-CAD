@@ -495,3 +495,30 @@ def test_the_3d_sketch_cannot_follow_a_body_made_by_the_sketch_that_copied_it():
     step = rel("r", "follow", ["b"], part=corner(part_id, made["id"], 20, 20, 10))
     assert refused(edit3(part_id, source, step)) == {"type": "invalid_step", "index": 0, "reason": "reference_not_upstream"}
     assert not _feature(part_id, target["id"])["has_lost_reference"]
+
+
+def test_two_3d_points_on_one_place_here_are_two_points_and_each_follows_its_own():
+    part_id = _part()
+    source = _space(part_id)  # b and c are over one another: bc is square to XY
+    target = _sketch(part_id)
+    ab = _by_source(_json(_convert(part_id, target, source, entity_ids=["ab"]))["items"])["ab"]["line"]
+    ends = _by_source(_json(_convert(part_id, target, source, entity_ids=["b", "c"]))["items"])
+    b, c = ends["b"]["point"]["id"], ends["c"]["point"]["id"]
+    assert b == ab["end_point_id"] and c != b  # the line's own end is b; c has its own
+    edited(part_id, source, {"op": "move", "points": {"c": [45, 25, 90]}})
+    assert not _feature(part_id, target["id"])["has_lost_reference"]
+    points = _points(target)
+    assert _xy(points, b) == pytest.approx((30, 20)) and _xy(points, c) == pytest.approx((45, 25))
+
+
+def test_3d_lines_over_one_another_are_two_lines():
+    part_id = _part()
+    steps = [point("a", 0, 0, 0), point("b", 30, 0, 0), point("c", 0, 0, 40), point("d", 30, 0, 40), line3("low", "a", "b"), line3("high", "c", "d")]
+    source = new_sketch_3d(part_id, *steps)
+    target = _sketch(part_id)
+    items = _by_source(_json(_convert(part_id, target, source))["items"])
+    assert items["low"]["line"]["id"] != items["high"]["line"]["id"]
+    edited(part_id, source, {"op": "move", "points": {"d": [30, 15, 40]}})
+    assert not _feature(part_id, target["id"])["has_lost_reference"]
+    assert _line_ends(target, items["low"]) == (pytest.approx((0, 0)), pytest.approx((30, 0)))
+    assert _line_ends(target, items["high"])[1] == pytest.approx((30, 15))

@@ -23139,6 +23139,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       setState(() {
         _createPlaneMode = null;
         _selectedEntities = _entitiesBeforeCreatePlane ?? {};
+        // Another end can be picked in place of a wrong one.
+        if (_selectedEntities.any(_isOf3DSketch)) _gathering = _gatheringForPlane;
         _entitiesBeforeCreatePlane = null;
       });
     }

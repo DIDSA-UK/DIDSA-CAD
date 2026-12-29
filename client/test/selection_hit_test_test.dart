@@ -1287,6 +1287,22 @@ void main() {
       expect(hit?.entity.kind, SelectionEntityKind.face);
     });
 
+    test("occludeOtherSketches: a face in front hides another sketch's Point though the filter takes no face", () {
+      HoverHit? pick({required bool occlude, String active = 'some-other-sketch'}) => hitTestBodies(
+            ray: straightDownZ,
+            viewportSize: viewportSize,
+            bodies: [occludingFaceOnly()],
+            sketchGeometries: sketchBehindFace,
+            filter: const SelectionFilterState(vertex: true, edge: true, face: false, body: false),
+            facesOccludeOtherHits: true,
+            activeSketchFeatureId: active,
+            occludeOtherSketches: occlude,
+          );
+      expect(pick(occlude: false)?.entity.kind, SelectionEntityKind.sketchPoint);
+      expect(pick(occlude: true), isNull);
+      expect(pick(occlude: true, active: 'sketch-feature-1')?.entity.kind, SelectionEntityKind.sketchPoint);
+    });
+
     test('a Body vertex is still occluded even when activeSketchFeatureId is set - only Sketch entities '
         'in the named Sketch are exempt, Bodies never are', () {
       final occludingWithVertex = BodyMeshDto(

@@ -10882,6 +10882,15 @@ void main() {
       expect(b.convertSketchRequests, isEmpty);
     });
 
+    test('a Tick of picks that are all left out draws nothing, says why, and does not stop the next source', () async {
+      final (c, b) = await adoptedController();
+      c.stageConvertSketchEntity('src-1', 'gone');
+      c.stageConvertSketchEntity('src-2', 'point');
+      await c.confirmConvertSelection();
+      expect(b.convertSketchRequests, hasLength(2));
+      expect(c.errorMessage, isNotNull);
+    });
+
     test('a line the server leaves out (square to the sketch) is nothing to use, and its words are shown', () async {
       final (c, _) = await adoptedController();
       expect(await c.ensureReferenceSketchEntity('src-1', 'gone'), isNull);

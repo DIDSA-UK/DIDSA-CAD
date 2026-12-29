@@ -1412,6 +1412,17 @@ bool _edgeIsInSightAlongItsOwnLine({
   return true;
 }
 
+/// The sketcher's pick between [any] (every sketch's geometry and the Bodies) and [own] (the open sketch's alone, within the same tolerance):
+/// the open sketch's wins over another sketch's, or it could not be selected from a view where the other lies over it. A Point of another
+/// sketch still wins over a curve of this one, as Points do.
+HoverHit? preferOpenSketch(HoverHit? any, HoverHit? own, String openSketchFeatureId) {
+  if (own == null || any == null) return any ?? own;
+  final other = any.entity.sketchFeatureId;
+  if (other.isEmpty || other == openSketchFeatureId) return any;
+  final onlyTheirsIsAPoint = any.entity.kind == SelectionEntityKind.sketchPoint && own.entity.kind != SelectionEntityKind.sketchPoint;
+  return onlyTheirsIsAPoint ? any : own;
+}
+
 HoverHit? hitTestBodies({
   required vm.Ray ray,
   required Size viewportSize,
@@ -1466,6 +1477,8 @@ HoverHit? hitTestBodies({
   // selection for Fillet/Extrude, which must keep genuinely respecting
   // occlusion).
   String activeSketchFeatureId = '',
+  // The sketcher picking another sketch's geometry to refer to: a face in front hides it, whatever the filter takes.
+  bool occludeOtherSketches = false,
   double? orthographicHalfHeight,
   double fovRadiansY = kCameraVerticalFovRadians,
 }) {
@@ -1755,6 +1768,7 @@ HoverHit? hitTestBodies({
     // occluded exactly as before.
     bool isSketchOnlyFilterKind(HoverHit hit) {
       if (filter.face || filter.body) return false;
+      if (occludeOtherSketches && hit.entity.sketchFeatureId != activeSketchFeatureId) return false;
       switch (hit.entity.kind) {
         case SelectionEntityKind.sketchPoint:
           return filter.sketchPoint;

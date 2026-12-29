@@ -108,6 +108,18 @@ void main() {
       expect(controller.hasPendingConvertSelection, isFalse);
     });
 
+    test("the open sketch's own geometry wins over another sketch's, but for a Point of another over a curve of its own", () {
+      HoverHit hit(String sketch, SelectionEntityKind kind) =>
+          HoverHit(entity: SelectionEntityRef(kind: kind, sketchFeatureId: sketch, sketchEntityId: 'x'), rayT: 1, pixelDistance: 1);
+      final ownPoint = hit('open', SelectionEntityKind.sketchPoint), ownLine = hit('open', SelectionEntityKind.sketchLine);
+      final theirPoint = hit('other', SelectionEntityKind.sketchPoint), theirLine = hit('other', SelectionEntityKind.sketchLine);
+      expect(preferOpenSketch(theirPoint, ownPoint, 'open'), same(ownPoint));
+      expect(preferOpenSketch(theirLine, ownLine, 'open'), same(ownLine));
+      expect(preferOpenSketch(theirLine, ownPoint, 'open'), same(ownPoint));
+      expect(preferOpenSketch(theirPoint, ownLine, 'open'), same(theirPoint));
+      expect(preferOpenSketch(theirPoint, null, 'open'), same(theirPoint));
+    });
+
     test("the viewport's hit test (what preferEntityPickIncludesOtherSketches turns on) finds another sketch's entity with the id the backend knows", () {
       // One other sketch ('early') with a Line, and a Circle that is a pattern copy (expanded id), drawn in the z = 0 plane.
       final geometry = SketchGeometry3D(

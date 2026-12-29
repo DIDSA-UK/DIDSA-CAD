@@ -26,6 +26,8 @@ class PointPool:
     def __init__(self, sketch: Sketch, point_ids: list[str] | tuple[str, ...] = ()):
         self.sketch = sketch
         self.point_ids: list[str] = [pid for pid in point_ids if pid in sketch.points]
+        # The Points of a 3D sketch's copies, by the source point each follows (`of_source`).
+        self.by_source: dict[str, str] = {}
 
     def find(self, xy: Vec2) -> str | None:
         for pid in self.point_ids:
@@ -41,6 +43,15 @@ class PointPool:
         point = self.sketch.add_point(xy[0], xy[1])
         self.point_ids.append(point.id)
         return point.id
+
+
+    def of_source(self, source_point_id: str, xy: Vec2) -> str:
+        """The copy's Point for a 3D sketch's point: shared only by what follows that same point. Two points of a 3D sketch can fall on one
+        place here and part again, so a Point found by position would follow one of them only, or each in turn."""
+        found = self.by_source.get(source_point_id)
+        if found is None:
+            found = self.by_source[source_point_id] = self.sketch.add_point(xy[0], xy[1]).id
+        return found
 
 
 def _fix(sketch: Sketch, item_id: str) -> None:
@@ -64,16 +75,21 @@ def _at(centre: Vec2, direction: Vec2, distance: float) -> Vec2:
     return (centre[0] + direction[0] * distance, centre[1] + direction[1] * distance)
 
 
-def make_projected_entity(sketch: Sketch, projected: ProjectedEntity, *, construction: bool, pool: PointPool) -> str:
+def make_projected_entity(
+    sketch: Sketch, projected: ProjectedEntity, *, construction: bool, pool: PointPool, source_points: tuple[str, ...] = ()
+) -> str:
     """Makes the pinned Sketch entity `projected` describes and returns its id (a projected Point: the Point's id). Ends are taken from `pool` where one is
-    already at that position."""
+    already at that position; with `source_points` (a 3D sketch's point, or a line's two ends) they are those points' own (`PointPool.of_source`)."""
     kind = projected.kind
     if kind == "point":
-        point_id = pool.get(projected.start)
+        point_id = pool.of_source(source_points[0], projected.start) if source_points else pool.get(projected.start)
         _fix(sketch, point_id)
         return point_id
     if kind == "line":
-        start_id, end_id = pool.get(projected.start), pool.get(projected.end)
+        if source_points:
+            start_id, end_id = pool.of_source(source_points[0], projected.start), pool.of_source(source_points[1], projected.end)
+        else:
+            start_id, end_id = pool.get(projected.start), pool.get(projected.end)
         line = next((l for l in sketch.lines() if {l.start_point_id, l.end_point_id} == {start_id, end_id}), None)
         if line is None:
             line = sketch.add_line(start_id, end_id, construction=construction)

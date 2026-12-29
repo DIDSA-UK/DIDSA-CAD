@@ -7126,6 +7126,15 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
     # Ends are shared with what earlier converts of this source made, as the source's own entities share them.
     pool = PointPool(sketch, [pid for made in existing.values() for made_id in made.values() for pid in copy_point_ids(sketch, made_id)])
     source_cache: dict = {}  # the expanded source and its basis, filled by the first projection below
+    ends_of: dict[str, tuple[str, ...]] = {}  # a 3D source: what each of its lines and points stands on
+    if isinstance(source_feature, Sketch3DFeature):
+        ends_of = {point_id: (point_id,) for point_id in (ORIGIN_3D, *(point.id for point in source_feature.state.points))}
+        ends_of.update({line.id: (line.a, line.b) for line in source_feature.state.lines})
+        for source_id, made in existing.items():
+            for made_id in made.values():
+                copy = sketch.entities.get(made_id)
+                stands_on = (copy.start_point_id, copy.end_point_id) if isinstance(copy, Line) else (made_id,)
+                pool.by_source.update(zip(ends_of.get(source_id, ()), stands_on))
     items: list[ConvertEdgeResponse] = []
     for source_id, source_construction in wanted:
         if source_id in existing:
@@ -7142,7 +7151,9 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
                 continue
             made_ids = []
             for piece, entity in enumerate(projected):
-                made_id = make_projected_entity(sketch, entity, construction=payload.construction or source_construction, pool=pool)
+                made_id = make_projected_entity(
+                    sketch, entity, construction=payload.construction or source_construction, pool=pool, source_points=ends_of.get(source_id, ())
+                )
                 sketch.external_curves[made_id] = ExternalCurveReference(
                     source="sketch_entity",
                     made_kind=entity.kind,

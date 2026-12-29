@@ -15835,8 +15835,9 @@ class SketchController extends ChangeNotifier {
       } on ApiException catch (e) {
         throw _convertSourceError(e);
       }
+      // Nothing comes back when all that was picked is left out (a 3D line square to this sketch).
       final made = _ConvertMade();
-      await _drawConvertItems(result.items, made);
+      if (result.items.isNotEmpty) await _drawConvertItems(result.items, made);
       _recordConvertUndo(made);
       final batchSkipped = _convertSkipped;
       if (batchSkipped != null) {
