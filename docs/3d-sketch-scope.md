@@ -199,4 +199,4 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 
 ## 7. Not tested
 
-A real phone, a headset, the Pi, real mouse and keyboard in the app (the model was driven by script), and anything through the API.
+A real phone, a headset, the Pi, and a real mouse and keyboard in the app. The full list is in the briefs, "R1. DIDSA-CAD".

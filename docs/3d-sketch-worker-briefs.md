@@ -675,7 +675,7 @@ Two sessions beside each other, each with a fresh view: **R1** for DIDSA-CAD, **
 2. **The app drew half an arc where a line meets a construction line** (E2 against B and G4). The server makes that corner sharp in a Sweep and in what it sends to VR. Now the app does too.
 3. **The list of features failed (500) when OCCT threw in another feature** and the part had a 3D sketch (B). The sketch now opens, and says what it lost.
 4. **A dry run counted as a change** (A against live sessions): each guest fetched the whole model again. No app sends one today.
-5. **numpy's threads:** `OPENBLAS_NUM_THREADS=1` in the Docker image. Here, four processes at once, each moving a point in a sketch of 300 lines: not done after 60 s without it, 0.08 s an edit with it. Alone 0.08 s both ways. The largest matrices tried, 800 by 600, take 5 to 15% longer; smaller ones are as fast or faster.
+5. **numpy's threads:** `OPENBLAS_NUM_THREADS=1` in the Docker image. Here, four processes at once, each moving a point in a sketch of 300 lines: not done after 60 s without it, 0.08 s an edit with it. Alone 0.08 s both ways. The largest matrices tried, 800 by 600, take about 10% longer; smaller ones are as fast or faster.
 6. **AI plans with every member sized:** sizes that say nothing new now go all at once. 286 lines: 26 s before, 0.3 s now. 639 random plans gave the same sketch or the same refusal both ways.
 
 **Found and left**
@@ -695,6 +695,6 @@ Two sessions beside each other, each with a fresh view: **R1** for DIDSA-CAD, **
 - **Never:** a real phone, finger or mouse; a headset; the Pi, and speed on any of them; two headsets in a live session; whether a real AI model writes good plans; Windows, macOS and Android builds.
 - **Only on a computer:** how lines, highlights and labels look (tests and a software renderer); VR's script time.
 - **Not in CI:** the app's live tests. Run here on a real local server with these fixes: 48 of 48.
-- **Not reviewed again** after their last fixes: parts of #568, #574 and #578. Read here as part of the whole, and nothing found.
+- **The last fixes of #562, #567, #568, #571, #574 and #575, and all of #578,** had tests but no review of their own. This review saw them only as part of the whole.
 
 ### R2. DIDSA-VR
