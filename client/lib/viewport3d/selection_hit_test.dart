@@ -1401,6 +1401,17 @@ bool _edgeIsInSightAlongItsOwnLine({
     }
   }
   if (point == null) return false;
+  return _pointIsInSight(ray: ray, orthographicHalfHeight: orthographicHalfHeight, point: point, occluders: occluders);
+}
+
+/// Whether [point] is in view along its own line of sight: see [_edgeIsInSightAlongItsOwnLine].
+bool _pointIsInSight({
+  required vm.Ray ray,
+  required double? orthographicHalfHeight,
+  required vm.Vector3 point,
+  required Iterable<(MeshDto, vm.Matrix4?)> occluders,
+}) {
+  final cursorDirection = ray.direction.normalized();
   // Under orthographic projection every sight line runs along the camera's own direction; in perspective it starts at the eye.
   final sightDirection = orthographicHalfHeight != null ? cursorDirection : (point - ray.origin).normalized();
   final sightOrigin = orthographicHalfHeight != null ? point - sightDirection * (point - ray.origin).dot(sightDirection) : ray.origin;
@@ -1410,6 +1421,59 @@ bool _edgeIsInSightAlongItsOwnLine({
     if (MeshHitIndex.of(occluder).blocks(PickRay(at == null ? sight : localRayFromWorldRay(at, sight)), reach)) return false;
   }
   return true;
+}
+
+/// The point of [geometry]'s entity [entity] (a Point, a line midpoint or a curve) nearest the cursor's [ray], or null when it has none.
+vm.Vector3? _nearestSketchPoint(vm.Ray ray, SketchGeometry3D geometry, SelectionEntityRef entity) {
+  final id = entity.sketchEntityId;
+  if (entity.kind == SelectionEntityKind.sketchPoint) {
+    final index = geometry.pointIds.indexOf(id);
+    return index != -1 ? geometry.points[index] : sketchMidpointFor(id, geometry.lineIds, geometry.lineSegments);
+  }
+  final segments = <(vm.Vector3, vm.Vector3)>[
+    for (var i = 0; i < geometry.lineIds.length; i++)
+      if (geometry.lineIds[i] == id) geometry.lineSegments[i],
+  ];
+  for (final (curves, ids) in [
+    (geometry.circlePolygons, geometry.circleIds),
+    (geometry.arcPolylines, geometry.arcIds),
+    (geometry.ellipsePolygons, geometry.ellipseIds),
+    (geometry.ellipseArcPolylines, geometry.ellipseArcIds),
+    (geometry.splinePolylines, geometry.splineIds),
+    (geometry.textPolygons, geometry.textIds),
+  ]) {
+    for (var i = 0; i < ids.length; i++) {
+      if (ids[i] != id) continue;
+      for (var j = 0; j + 1 < curves[i].length; j++) {
+        segments.add((curves[i][j], curves[i][j + 1]));
+      }
+    }
+  }
+  final direction = ray.direction.normalized();
+  (double, double, vm.Vector3)? best;
+  for (final (a, b) in segments) {
+    final closest = _closestRaySegment(ray.origin, direction, a, b);
+    if (closest != null && (best == null || closest.$2 < best.$2)) best = closest;
+  }
+  return best?.$3;
+}
+
+/// How much farther from the cursor, in pixels, the open sketch's hit may be and still be taken over another sketch's (see [preferOpenSketch]).
+const double kOpenSketchPreferencePixels = 3;
+
+/// The sketcher's pick between [any] (every sketch's geometry and the Bodies) and [own] (the open sketch's alone, within the same tolerance):
+/// the open sketch's wins over another sketch's, or it could not be selected from a view where the other lies over it. A Point of another
+/// sketch still wins over a curve of this one, as Points do. The open sketch's hit may be [slackPixels] farther from the cursor than the other's and
+/// still win: beyond that the user is aiming at the other one.
+HoverHit? preferOpenSketch(HoverHit? any, HoverHit? own, String openSketchFeatureId, {double slackPixels = kOpenSketchPreferencePixels}) {
+  if (own == null || any == null) return any ?? own;
+  final other = any.entity.sketchFeatureId;
+  if (other.isEmpty || other == openSketchFeatureId) return any;
+  final onlyTheirsIsAPoint = any.entity.kind == SelectionEntityKind.sketchPoint && own.entity.kind != SelectionEntityKind.sketchPoint;
+  if (onlyTheirsIsAPoint) return any;
+  final onlyOursIsAPoint = own.entity.kind == SelectionEntityKind.sketchPoint && any.entity.kind != SelectionEntityKind.sketchPoint;
+  if (onlyOursIsAPoint) return own;
+  return (own.pixelDistance ?? 0) <= (any.pixelDistance ?? 0) + slackPixels ? own : any;
 }
 
 HoverHit? hitTestBodies({
@@ -1466,6 +1530,8 @@ HoverHit? hitTestBodies({
   // selection for Fillet/Extrude, which must keep genuinely respecting
   // occlusion).
   String activeSketchFeatureId = '',
+  // The sketcher picking another sketch's geometry to refer to: a face in front hides it, whatever the filter takes.
+  bool occludeOtherSketches = false,
   double? orthographicHalfHeight,
   double fovRadiansY = kCameraVerticalFovRadians,
 }) {
@@ -1557,6 +1623,20 @@ HoverHit? hitTestBodies({
 
   for (final entry in sketchGeometries.entries) {
     final geometry = entry.value;
+    // With [occludeOtherSketches], another sketch's entity behind a face is no candidate at all, judged along the sight line to its own nearest
+    // point (a line lying on a tilted face is in view from a few pixels off it), so it never takes the pick from one in view.
+    bool inView(HoverHit hit) {
+      if (!occludeOtherSketches || !facesOccludeOtherHits || entry.key == activeSketchFeatureId) return true;
+      final point = _nearestSketchPoint(ray, geometry, hit.entity);
+      return point == null ||
+          _pointIsInSight(
+            ray: ray,
+            orthographicHalfHeight: orthographicHalfHeight,
+            point: point,
+            occluders: [for (final body in bodies) (body.mesh, null)],
+          );
+    }
+
     if (filter.sketchPoint) {
       final hit = hitTestSketchPoints(
         ray,
@@ -1568,13 +1648,13 @@ HoverHit? hitTestBodies({
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
-      if (hit != null && (bestVertex == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestVertex.pixelDistance!, bestVertex.rayT))) {
+      if (hit != null && inView(hit) && (bestVertex == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestVertex.pixelDistance!, bestVertex.rayT))) {
         bestVertex = hit;
       }
       // A real Point always wins over a line midpoint, so a midpoint only
       // competes where no Point is in range.
       if (sketchLineMidpoints && bestVertex == null) {
-        bestVertex = hitTestSketchLineMidpoints(
+        final midpoint = hitTestSketchLineMidpoints(
           ray,
           viewportSize,
           entry.key,
@@ -1584,6 +1664,7 @@ HoverHit? hitTestBodies({
           orthographicHalfHeight: orthographicHalfHeight,
           fovRadiansY: fovRadiansY,
         );
+        if (midpoint != null && inView(midpoint)) bestVertex = midpoint;
       }
     }
     if (filter.sketchLine) {
@@ -1597,7 +1678,7 @@ HoverHit? hitTestBodies({
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
-      if (hit != null && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
+      if (hit != null && inView(hit) && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
         bestEdge = hit;
       }
     }
@@ -1612,7 +1693,7 @@ HoverHit? hitTestBodies({
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
-      if (hit != null && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
+      if (hit != null && inView(hit) && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
         bestEdge = hit;
       }
     }
@@ -1627,7 +1708,7 @@ HoverHit? hitTestBodies({
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
-      if (hit != null && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
+      if (hit != null && inView(hit) && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
         bestEdge = hit;
       }
     }
@@ -1642,7 +1723,7 @@ HoverHit? hitTestBodies({
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
-      if (hit != null && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
+      if (hit != null && inView(hit) && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
         bestEdge = hit;
       }
     }
@@ -1657,7 +1738,7 @@ HoverHit? hitTestBodies({
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
-      if (hit != null && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
+      if (hit != null && inView(hit) && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
         bestEdge = hit;
       }
     }
@@ -1672,7 +1753,7 @@ HoverHit? hitTestBodies({
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
-      if (hit != null && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
+      if (hit != null && inView(hit) && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
         bestEdge = hit;
       }
     }
@@ -1687,7 +1768,7 @@ HoverHit? hitTestBodies({
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
-      if (hit != null && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
+      if (hit != null && inView(hit) && (bestEdge == null || _isCloserHit(hit.pixelDistance!, hit.rayT, bestEdge.pixelDistance!, bestEdge.rayT))) {
         bestEdge = hit;
       }
     }
@@ -1809,8 +1890,11 @@ HoverHit? hitTestBodies({
 
     bool isUnhiddenEdgeOfTheNearestFace(HoverHit hit) => boundsTheNearestFace(hit) && isInSightAlongItsOwnLine(hit);
 
+    // Already judged along its own sight line, above.
+    bool isSeenOtherSketch(HoverHit hit) => occludeOtherSketches && hit.entity.sketchFeatureId.isNotEmpty;
+
     bool isExemptFromFaceOcclusion(HoverHit hit) =>
-        isActiveSketchEntity(hit) || isSketchOnlyFilterKind(hit) || isUnhiddenEdgeOfTheNearestFace(hit);
+        isActiveSketchEntity(hit) || isSeenOtherSketch(hit) || isSketchOnlyFilterKind(hit) || isUnhiddenEdgeOfTheNearestFace(hit);
 
     if (bestVertex != null &&
         !isExemptFromFaceOcclusion(bestVertex) &&

@@ -112,7 +112,7 @@ in the order of the file or not, and "Z is up in the file". With the heading `x1
 - **The plane of each `to_plane` size is saved beside the state** (`planes` in the native file, in no answer), or the side would be lost when a face moves past the point. `steps.edit` takes `before` too, for a sketch that could not be solved.
 - **An edit starts from the sketch where the part has taken it,** and saves that. A read or a rebuild saves nothing.
 - **Loops:** `depends_on_this_feature` with `index` from `edit`, with `feature_id` from `PUT state` and from the update of another feature. Sweep, and an Extrude with an end or a direction, keep their own errors, with that as `reason`.
-- **A deleted line or point** is in the later feature's `reference_reasons` as `line_missing` or `point_missing`; the feature is left out. A `PointRef` takes any point and `origin`; an `AxisRef` a line. The X axis of a 2D sketch does not take one, and a plane "square to a 3D line at its end" does not exist yet.
+- **A deleted line or point** is in the later feature's `reference_reasons` as `line_missing` or `point_missing`; the feature is left out. A `PointRef` takes any point and `origin`; an `AxisRef` a line. The X axis of a 2D sketch does not take one. A plane square to a line at one of its ends is `normal_to_line_at_point` with `sketch_3d_line_ref` and `sketch_3d_point_ref` (bug report of 29 Dec; `plane.sketch_3d_line`). A 2D sketch takes its points and lines as references that follow it (`convert.sketch_3d`; no dependency on the 3D sketch, as between 2D sketches).
 
 **As built (brief D), where it says more than the brief or departs from it:**
 - **The space cursor's place is kept by `DrawingPointer`,** not by the viewport: the viewport hands out swipes, mouse places and its camera. Its view is without perspective while a 3D sketch is open.
@@ -168,7 +168,7 @@ in the order of the file or not, and "Z is up in the file". With the heading `x1
 
 **As built (brief E3, step 6: 3D lines and points in other tools):**
 - **A line is taken** as the path of a Sweep or Swept Surface, a guide of a Loft or Loft Surface, the axis of a Revolve, Revolve Surface, circular Pattern or Move Body, the direction of an Extrude, a Pattern or Move Face, and a boundary of a Fill Surface. **A point** as one of the three points of a Plane, and as the origin of a 2D sketch. Each was tried on a real server.
-- **Not taken, because the server does not:** a line as the X axis of a 2D sketch, a plane across a line at its point, the profile and the alignment points of a loft, the tool of a Split. The app says so by the tool's name. Mirror, Measure, mates and component patterns take no line of a 2D sketch either.
+- **Not taken, because the server does not:** a line as the X axis of a 2D sketch, the profile and the alignment points of a loft, the tool of a Split. The app says so by the tool's name. Mirror, Measure, mates and component patterns take no line of a 2D sketch either.
 - **A Revolve's axis has to lie in the plane of its sketch,** as before; the app now says so in words.
 - **Plane and Fill Surface work on what is selected,** so after one of them is chosen from the menu a tap selects a 3D point (or line) and does not open the sketch. A tap on nothing ends that. With a mouse, Ctrl and a click select one at any time.
 

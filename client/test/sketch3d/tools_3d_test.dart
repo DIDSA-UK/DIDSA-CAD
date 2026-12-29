@@ -186,7 +186,7 @@ void main() {
     await p.pick(pointOf(three, 'p'));
     await p.pick(lineOf(three, 'a'));
     expect(p.viewport.selectedEntities, {pointOf(three, 'p'), lineOf(three, 'a')});
-    expect(find.text('Create Plane'), findsNothing, reason: 'the server makes no plane across a 3D line');
+    expect(find.text('Create Plane'), findsOneWidget, reason: 'a line and one of its ends');
     p.viewport.onSelectClick!(SelectClick.replace);
     await p.pick(lineOf(three, 'a'));
     expect(find.byType(Sketch3DScreen), findsOneWidget);
@@ -243,14 +243,15 @@ void main() {
     expect(p.viewport.selectedEntities, points);
   });
 
-  testWidgets('Select Other after a line that was not taken selects nothing', (tester) async {
+  testWidgets('Select Other after a point that was not taken selects nothing', (tester) async {
     final p = await open(tester);
-    await startTool(p, 'Plane');
-    await p.pick(pointOf(three, 'p'));
+    await startTool(p, 'Fill Surface');
     await p.pick(lineOf(three, 'a'));
-    p.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: lineOf(three, 'a'));
+    await p.pick(pointOf(three, 'p'));
+    expect(find.text('Fill Surface does not take a point of a 3D sketch'), findsOneWidget);
+    p.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: pointOf(three, 'p'));
     await p.settle();
-    expect(p.viewport.selectedEntities, {pointOf(three, 'p')});
+    expect(p.viewport.selectedEntities, {lineOf(three, 'a')});
   });
 
   testWidgets('a round face that a Move Face runs along is not one of the faces it moves', (tester) async {

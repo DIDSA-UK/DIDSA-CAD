@@ -55,9 +55,14 @@ void main() {
       return (controller, () => tester.widget<PartViewport>(find.byType(PartViewport)));
     }
 
-    testWidgets("the viewport picks other sketches' geometry only in Convert mode", (tester) async {
+    testWidgets("the viewport picks other sketches' geometry in every mode but Offset, and only their Points while drawing", (tester) async {
       final (controller, viewport) = await openOrbit(tester);
-      expect(viewport().preferEntityPickIncludesOtherSketches, isFalse);
+      expect(viewport().preferEntityPickIncludesOtherSketches, isTrue);
+      expect(viewport().preferEntityPickOtherSketchPointsOnly, isFalse);
+      controller.selectDrawTool(SketchTool.line);
+      await tester.pump();
+      expect(viewport().preferEntityPickIncludesOtherSketches, isTrue);
+      expect(viewport().preferEntityPickOtherSketchPointsOnly, isTrue);
 
       controller.enterConvertEntitiesMode();
       await tester.pump();
@@ -66,7 +71,8 @@ void main() {
 
       controller.enterDimensionMode();
       await tester.pump();
-      expect(viewport().preferEntityPickIncludesOtherSketches, isFalse);
+      expect(viewport().preferEntityPickIncludesOtherSketches, isTrue);
+      expect(viewport().preferEntityPickOtherSketchPointsOnly, isFalse);
       controller.enterOffsetMode();
       await tester.pump();
       expect(viewport().preferEntityPickIncludesOtherSketches, isFalse);
@@ -100,6 +106,22 @@ void main() {
         const SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: 'early', sketchEntityId: 'line-a'),
       );
       expect(controller.hasPendingConvertSelection, isFalse);
+    });
+
+    test("the open sketch's own geometry wins over another sketch's, but for a Point of another over a curve of its own", () {
+      HoverHit hit(String sketch, SelectionEntityKind kind) =>
+          HoverHit(entity: SelectionEntityRef(kind: kind, sketchFeatureId: sketch, sketchEntityId: 'x'), rayT: 1, pixelDistance: 1);
+      final ownPoint = hit('open', SelectionEntityKind.sketchPoint), ownLine = hit('open', SelectionEntityKind.sketchLine);
+      final theirPoint = hit('other', SelectionEntityKind.sketchPoint), theirLine = hit('other', SelectionEntityKind.sketchLine);
+      expect(preferOpenSketch(theirPoint, ownPoint, 'open'), same(ownPoint));
+      expect(preferOpenSketch(theirLine, ownLine, 'open'), same(ownLine));
+      expect(preferOpenSketch(theirLine, ownPoint, 'open'), same(ownPoint));
+      expect(preferOpenSketch(theirPoint, ownLine, 'open'), same(theirPoint));
+      expect(preferOpenSketch(theirPoint, null, 'open'), same(theirPoint));
+      // Aimed at theirs, ten pixels off this sketch's: theirs, unless the tap would take this sketch's anyway.
+      final farPoint = HoverHit(entity: ownPoint.entity, rayT: 1, pixelDistance: 11);
+      expect(preferOpenSketch(theirPoint, farPoint, 'open'), same(theirPoint));
+      expect(preferOpenSketch(theirPoint, farPoint, 'open', slackPixels: double.infinity), same(farPoint));
     });
 
     test("the viewport's hit test (what preferEntityPickIncludesOtherSketches turns on) finds another sketch's entity with the id the backend knows", () {

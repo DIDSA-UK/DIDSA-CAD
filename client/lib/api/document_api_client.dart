@@ -6013,6 +6013,9 @@ class DocumentApiClient {
     double? offset,
     SketchEntityRefDto? lineRef,
     SketchEntityRefDto? pointRef,
+    // `normal_to_line_at_point` on a 3D sketch: its line and one of its ends, instead of [lineRef] and [pointRef].
+    Sketch3DEntityRefDto? sketch3DLineRef,
+    Sketch3DEntityRefDto? sketch3DPointRef,
     SubShapeRefDto? edgeRef,
     SubShapeRefDto? vertexRef,
     List<PointRefDto> pointRefs = const [],
@@ -6031,6 +6034,8 @@ class DocumentApiClient {
                 if (offset != null) 'offset': offset,
                 if (lineRef != null) 'line_ref': lineRef.toJson(),
                 if (pointRef != null) 'point_ref': pointRef.toJson(),
+                if (sketch3DLineRef != null) 'sketch_3d_line_ref': sketch3DLineRef.toJson(),
+                if (sketch3DPointRef != null) 'sketch_3d_point_ref': sketch3DPointRef.toJson(),
                 if (edgeRef != null) 'edge_ref': edgeRef.toJson(),
                 if (vertexRef != null) 'vertex_ref': vertexRef.toJson(),
                 if (pointRefs.isNotEmpty) 'point_refs': pointRefs.map((r) => r.toJson()).toList(),

@@ -518,6 +518,7 @@ from app.sketch.models import (
     Line,
     Plane,
     Point,
+    Sketch,
     SketchEntityRef,
     SketchEntityType,
     Spline,
@@ -527,6 +528,7 @@ from app.sketch.reference_signature import ReferenceStatus
 from app.sketch.profile import OpenChainStatus, Profile, ProfileStatus, detect_open_chain, detect_profile
 from app.sketch.schemas import ArcResponse, CircleResponse, LineResponse, PointResponse
 from app.sketch.store import all_sketches, create_sketch, delete_sketch, get_sketch_or_404, replace_all_sketches
+from app.sketch3d.models import ORIGIN as ORIGIN_3D, Sketch3D
 
 logger = logging.getLogger(__name__)
 
@@ -1032,6 +1034,8 @@ def _create_plane_feature_response(part: Part, feature: CreatePlaneFeature) -> C
         point_refs=[_point_ref_to_schema(ref) for ref in feature.point_refs],
         curve_feature_id=feature.curve_feature_id,
         curve_parameter=feature.curve_parameter,
+        sketch_3d_line_ref=_sketch_3d_ref_to_schema(feature.sketch_3d_line_ref) if feature.sketch_3d_line_ref else None,
+        sketch_3d_point_ref=_sketch_3d_ref_to_schema(feature.sketch_3d_point_ref) if feature.sketch_3d_point_ref else None,
         origin=origin,
         normal=normal,
         x_axis=x_axis,
@@ -3361,6 +3365,8 @@ def _all_other_create_plane_fields_empty(
     point_refs: list[PointRef],
     curve_feature_id: str | None = None,
     curve_parameter: float | None = None,
+    sketch_3d_line_ref: Sketch3DEntityRef | None = None,
+    sketch_3d_point_ref: Sketch3DEntityRef | None = None,
 ) -> bool:
     """C4: every `CreatePlaneFeature` field not named in `exclude` is empty
     (`None` for a single optional ref/`offset`, `[]` for a list) - the
@@ -3380,6 +3386,8 @@ def _all_other_create_plane_fields_empty(
         "point_refs": not point_refs,
         "curve_feature_id": curve_feature_id is None,
         "curve_parameter": curve_parameter is None,
+        "sketch_3d_line_ref": sketch_3d_line_ref is None,
+        "sketch_3d_point_ref": sketch_3d_point_ref is None,
     }
     return all(is_empty for name, is_empty in empty.items() if name not in exclude)
 
@@ -3553,6 +3561,8 @@ def _validate_create_plane_payload(
     point_refs: list[PointRef] | None = None,
     curve_feature_id: str | None = None,
     curve_parameter: float | None = None,
+    sketch_3d_line_ref: Sketch3DEntityRef | None = None,
+    sketch_3d_point_ref: Sketch3DEntityRef | None = None,
 ) -> None:
     """C2/C3/C4/C5: enforces exactly one combination of fields is supplied,
     matching `plane_type` (see `app.document.schemas.CreatePlaneFeatureCreate`
@@ -3589,6 +3599,8 @@ def _validate_create_plane_payload(
             point_refs=point_refs,
             curve_feature_id=curve_feature_id,
             curve_parameter=curve_parameter,
+            sketch_3d_line_ref=sketch_3d_line_ref,
+            sketch_3d_point_ref=sketch_3d_point_ref,
         )
 
     if plane_type == PlaneType.OFFSET_FACE:
@@ -3606,6 +3618,14 @@ def _validate_create_plane_payload(
             )
         for ref in face_refs:
             _validate_plane_ref(part, ref)
+    elif plane_type == PlaneType.NORMAL_TO_LINE_AT_POINT and (sketch_3d_line_ref is not None or sketch_3d_point_ref is not None):
+        if sketch_3d_line_ref is None or sketch_3d_point_ref is None or not other_fields_empty({"sketch_3d_line_ref", "sketch_3d_point_ref"}):
+            raise HTTPException(
+                status_code=422,
+                detail="NORMAL_TO_LINE_AT_POINT requires both sketch_3d_line_ref and sketch_3d_point_ref, and nothing else",
+            )
+        _validate_sketch_3d_ref(sketch_3d_line_ref, "sketch_3d_line_ref", Sketch3DEntityType.LINE)
+        _validate_sketch_3d_ref(sketch_3d_point_ref, "sketch_3d_point_ref", Sketch3DEntityType.POINT)
     elif plane_type == PlaneType.NORMAL_TO_LINE_AT_POINT:
         if line_ref is None or point_ref is None or not other_fields_empty({"line_ref", "point_ref"}):
             raise HTTPException(
@@ -7007,39 +7027,8 @@ def _convert_body_edge(part_id: str, feature_id: str, payload: ConvertEdgeCreate
     )
 
 
-@router.post(
-    "/parts/{part_id}/features/sketch/{feature_id}/convert-entities/sketch",
-    response_model=ConvertSketchResponse,
-    status_code=201,
-)
-def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketchCreate) -> ConvertSketchResponse:
-    """Bug report 2026-11-18 plan part C2: another Sketch's entities (all of them, or `entity_ids`) projected square onto this Sketch's plane
-    (`project_edge_onto_sketch`, the same function a Body edge goes through), each a pinned copy with an `ExternalCurveReference` (`sketch_entity`) so it
-    follows its source on every refresh and is reported lost when the source entity is deleted. Pattern and mirror instances are expanded first; Text is
-    skipped (listed in `skipped`); Points that belong to no entity are projected as Points. Copies made by one call share the Points their sources shared,
-    so a closed chain stays closed. Only a Sketch EARLIER in the tree can be the source (`source_after_sketch` 422 otherwise; a rebuild could loop).
-    Idempotent per source entity: one already converted answers with its copy."""
-    from app.sketch.store import all_sketches
-
-    part = get_part_or_404(part_id)
-    sketch_feature = _get_sketch_feature_or_404(part, feature_id)
-    sketch = get_sketch_or_404(sketch_feature.sketch_id)
-    source_feature = part.get_feature(payload.source_sketch_feature_id)
-    if not isinstance(source_feature, SketchFeature):
-        raise HTTPException(status_code=404, detail={"type": "source_sketch_missing", "message": "No such sketch in this part."})
-    if source_feature.id == feature_id:
-        raise HTTPException(status_code=422, detail={"type": "source_is_this_sketch", "message": "A sketch cannot be converted into itself."})
-    if not source_is_upstream(part, feature_id, source_feature.id):
-        raise HTTPException(
-            status_code=422,
-            detail={"type": "source_after_sketch", "message": "Only a sketch earlier in the feature tree can be converted into this one."},
-        )
-    source = all_sketches().get(source_feature.sketch_id)
-    if source is None:
-        raise HTTPException(status_code=404, detail={"type": "source_sketch_missing", "message": "No such sketch in this part."})
-    excluded = excluded_feature_ids_after(part, feature_id)
-    bodies = compute_part_bodies(part, excluded)
-    basis = basis_for_sketch(part, sketch, bodies, excluded)
+def _convert_wanted_2d(source: Sketch, payload: ConvertSketchCreate) -> tuple[list[tuple[str, bool]], list[ConvertSketchSkipped]]:
+    """What a convert of the 2D Sketch `source` takes, as (source id, the source is construction geometry), and what it leaves out."""
     expanded = source.expand_pattern_and_mirror_instances()
 
     skipped: list[ConvertSketchSkipped] = []
@@ -7068,6 +7057,66 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
             elif entity.type in CURVE_ENTITY_TYPES:
                 wanted.append((entity_id, entity.construction))
         wanted = list(dict.fromkeys(wanted))
+    return wanted, skipped
+
+
+def _convert_wanted_3d(state: Sketch3D, payload: ConvertSketchCreate) -> tuple[list[tuple[str, bool]], list[ConvertSketchSkipped]]:
+    """`_convert_wanted_2d` for a 3D sketch: its lines and points by id, `origin` only when it is asked for."""
+    lines = {line.id: line for line in state.lines}
+    if payload.entity_ids is None:
+        wanted = [(line.id, line.construction) for line in state.lines if payload.include_construction or not line.construction]
+        used = {end for line in state.lines for end in (line.a, line.b)}
+        return wanted + [(point.id, False) for point in state.points if point.id not in used], []
+    points = {ORIGIN_3D, *(point.id for point in state.points)}
+    wanted, skipped = [], []
+    for entity_id in dict.fromkeys(payload.entity_ids):
+        if entity_id in lines:
+            wanted.append((entity_id, lines[entity_id].construction))
+        elif entity_id in points:
+            wanted.append((entity_id, False))
+        else:
+            skipped.append(ConvertSketchSkipped(entity_id=entity_id, reason="not_found", message="No such line or point in the source sketch."))
+    return wanted, skipped
+
+
+@router.post(
+    "/parts/{part_id}/features/sketch/{feature_id}/convert-entities/sketch",
+    response_model=ConvertSketchResponse,
+    status_code=201,
+)
+def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketchCreate) -> ConvertSketchResponse:
+    """Bug report 2026-11-18 plan part C2: another Sketch's entities (all of them, or `entity_ids`) projected square onto this Sketch's plane
+    (`project_edge_onto_sketch`, the same function a Body edge goes through), each a pinned copy with an `ExternalCurveReference` (`sketch_entity`) so it
+    follows its source on every refresh and is reported lost when the source entity is deleted. Pattern and mirror instances are expanded first; Text is
+    skipped (listed in `skipped`); Points that belong to no entity are projected as Points. Copies made by one call share the Points their sources shared,
+    so a closed chain stays closed. Only a Sketch EARLIER in the tree can be the source (`source_after_sketch` 422 otherwise; a rebuild could loop).
+    Idempotent per source entity: one already converted answers with its copy. The source may be a 3D sketch: its lines, and its points
+    (`origin` among them); without `entity_ids`, every line that is not construction (unless `include_construction`) and every loose point."""
+    from app.sketch.store import all_sketches
+
+    part = get_part_or_404(part_id)
+    sketch_feature = _get_sketch_feature_or_404(part, feature_id)
+    sketch = get_sketch_or_404(sketch_feature.sketch_id)
+    source_feature = part.get_feature(payload.source_sketch_feature_id)
+    if not isinstance(source_feature, (SketchFeature, Sketch3DFeature)):
+        raise HTTPException(status_code=404, detail={"type": "source_sketch_missing", "message": "No such sketch in this part."})
+    if source_feature.id == feature_id:
+        raise HTTPException(status_code=422, detail={"type": "source_is_this_sketch", "message": "A sketch cannot be converted into itself."})
+    if not source_is_upstream(part, feature_id, source_feature.id):
+        raise HTTPException(
+            status_code=422,
+            detail={"type": "source_after_sketch", "message": "Only a sketch earlier in the feature tree can be converted into this one."},
+        )
+    excluded = excluded_feature_ids_after(part, feature_id)
+    bodies = compute_part_bodies(part, excluded)
+    basis = basis_for_sketch(part, sketch, bodies, excluded)
+    if isinstance(source_feature, Sketch3DFeature):
+        wanted, skipped = _convert_wanted_3d(source_feature.state, payload)
+    else:
+        source = all_sketches().get(source_feature.sketch_id)
+        if source is None:
+            raise HTTPException(status_code=404, detail={"type": "source_sketch_missing", "message": "No such sketch in this part."})
+        wanted, skipped = _convert_wanted_2d(source, payload)
 
     before_points, before_entities = set(sketch.points), set(sketch.entities)
     existing: dict[str, dict[int, str]] = {}
@@ -7077,6 +7126,15 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
     # Ends are shared with what earlier converts of this source made, as the source's own entities share them.
     pool = PointPool(sketch, [pid for made in existing.values() for made_id in made.values() for pid in copy_point_ids(sketch, made_id)])
     source_cache: dict = {}  # the expanded source and its basis, filled by the first projection below
+    ends_of: dict[str, tuple[str, ...]] = {}  # a 3D source: what each of its lines and points stands on
+    if isinstance(source_feature, Sketch3DFeature):
+        ends_of = {point_id: (point_id,) for point_id in (ORIGIN_3D, *(point.id for point in source_feature.state.points))}
+        ends_of.update({line.id: (line.a, line.b) for line in source_feature.state.lines})
+        for source_id, made in existing.items():
+            for made_id in made.values():
+                copy = sketch.entities.get(made_id)
+                stands_on = (copy.start_point_id, copy.end_point_id) if isinstance(copy, Line) else (made_id,)
+                pool.by_source.update(zip(ends_of.get(source_id, ()), stands_on))
     items: list[ConvertEdgeResponse] = []
     for source_id, source_construction in wanted:
         if source_id in existing:
@@ -7084,11 +7142,18 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
         else:
             reason, projected = project_source_entity(part, sketch, source_feature.id, source_id, basis, cache=source_cache)
             if reason is not None:
-                skipped.append(ConvertSketchSkipped(entity_id=source_id, reason="degenerate", message="This entity has no length or radius to convert."))
+                why, message = (
+                    ("square_line", "This line is square to the sketch, so it has no length here: take one of its ends as a point. An outline it was part of stays open there.")
+                    if isinstance(source_feature, Sketch3DFeature)
+                    else ("degenerate", "This entity has no length or radius to convert.")
+                )
+                skipped.append(ConvertSketchSkipped(entity_id=source_id, reason=why, message=message))
                 continue
             made_ids = []
             for piece, entity in enumerate(projected):
-                made_id = make_projected_entity(sketch, entity, construction=payload.construction or source_construction, pool=pool)
+                made_id = make_projected_entity(
+                    sketch, entity, construction=payload.construction or source_construction, pool=pool, source_points=ends_of.get(source_id, ())
+                )
                 sketch.external_curves[made_id] = ExternalCurveReference(
                     source="sketch_entity",
                     made_kind=entity.kind,
@@ -8043,6 +8108,8 @@ def create_create_plane_feature(
     edge_ref = _subshape_ref_to_domain(payload.edge_ref) if payload.edge_ref else None
     vertex_ref = _subshape_ref_to_domain(payload.vertex_ref) if payload.vertex_ref else None
     point_refs = [_point_ref_to_domain(ref) for ref in payload.point_refs]
+    sketch_3d_line_ref = _sketch_3d_ref_to_domain(payload.sketch_3d_line_ref) if payload.sketch_3d_line_ref else None
+    sketch_3d_point_ref = _sketch_3d_ref_to_domain(payload.sketch_3d_point_ref) if payload.sketch_3d_point_ref else None
     _validate_create_plane_payload(
         part,
         payload.plane_type,
@@ -8055,6 +8122,8 @@ def create_create_plane_feature(
         point_refs,
         payload.curve_feature_id,
         payload.curve_parameter,
+        sketch_3d_line_ref,
+        sketch_3d_point_ref,
     )
     feature = CreatePlaneFeature(
         id=str(uuid.uuid4()),
@@ -8068,6 +8137,8 @@ def create_create_plane_feature(
         point_refs=point_refs,
         curve_feature_id=payload.curve_feature_id,
         curve_parameter=payload.curve_parameter,
+        sketch_3d_line_ref=sketch_3d_line_ref,
+        sketch_3d_point_ref=sketch_3d_point_ref,
     )
     resolve_create_plane(part, feature)  # raises on an unresolvable reference; result unused here
     part.add_feature(feature)
@@ -8134,6 +8205,17 @@ def update_create_plane_feature(
     new_curve_parameter = (
         payload.curve_parameter if payload.curve_parameter is not None else feature.curve_parameter
     )
+    new_3d_line_ref, new_3d_point_ref = feature.sketch_3d_line_ref, feature.sketch_3d_point_ref
+    if payload.sketch_3d_line_ref is not None:
+        new_3d_line_ref = _sketch_3d_ref_to_domain(payload.sketch_3d_line_ref)
+    if payload.sketch_3d_point_ref is not None:
+        new_3d_point_ref = _sketch_3d_ref_to_domain(payload.sketch_3d_point_ref)
+    # A line and a point are of one kind of sketch: naming one kind lets go of the other.
+    if payload.sketch_3d_line_ref is not None or payload.sketch_3d_point_ref is not None:
+        if payload.line_ref is None and payload.point_ref is None:
+            new_line_ref = new_point_ref = None
+    elif payload.line_ref is not None or payload.point_ref is not None:
+        new_3d_line_ref = new_3d_point_ref = None
 
     _validate_create_plane_payload(
         part,
@@ -8147,6 +8229,8 @@ def update_create_plane_feature(
         new_point_refs,
         new_curve_feature_id,
         new_curve_parameter,
+        new_3d_line_ref,
+        new_3d_point_ref,
     )
     candidate = CreatePlaneFeature(
         id=feature.id,
@@ -8160,6 +8244,8 @@ def update_create_plane_feature(
         point_refs=new_point_refs,
         curve_feature_id=new_curve_feature_id,
         curve_parameter=new_curve_parameter,
+        sketch_3d_line_ref=new_3d_line_ref,
+        sketch_3d_point_ref=new_3d_point_ref,
     )
     refuse_loop(part, candidate)
     resolve_create_plane(part, candidate)  # raises on an unresolvable reference
@@ -8173,6 +8259,8 @@ def update_create_plane_feature(
     feature.point_refs = candidate.point_refs
     feature.curve_feature_id = candidate.curve_feature_id
     feature.curve_parameter = candidate.curve_parameter
+    feature.sketch_3d_line_ref = candidate.sketch_3d_line_ref
+    feature.sketch_3d_point_ref = candidate.sketch_3d_point_ref
     return _feature_response(part, feature)
 
 

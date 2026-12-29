@@ -189,8 +189,6 @@ Future<void> sweepAlong(PartHand p, String tool, String sketch) async {
 /// Makes a Plane through three points of the 3D sketch.
 Future<void> planeThrough(PartHand p, String sketch) async {
   await startTool(p, 'Plane');
-  await p.pick(lineOf(sketch, 'a'));
-  expect(find.text('Plane does not take a line of a 3D sketch'), findsOneWidget);
   for (final id in ['p', 'q', 'r']) {
     await p.pick(pointOf(sketch, id));
   }

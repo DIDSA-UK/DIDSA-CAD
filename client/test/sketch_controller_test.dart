@@ -18,6 +18,11 @@ import 'support/slvs_reference/solvespace_clamp.dart';
 import 'package:didsa_cad_client/sketch/label_drag_resolver.dart';
 import 'package:didsa_cad_client/sketch/sketch_canvas.dart' show dimensionLabelAt, dimensionLabelCenterScreen;
 import 'package:didsa_cad_client/sketch/sketch_controller.dart';
+import 'package:didsa_cad_client/sketch/sketch_screen.dart';
+import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
+import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
+import 'package:material_ui/material_ui.dart' show MaterialApp, SizedBox;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:didsa_cad_client/sketch/view_transform.dart';
 import 'package:didsa_cad_client/viewport3d/mouse_navigation.dart' show SelectClick;
 
@@ -10850,6 +10855,86 @@ void main() {
     test('with no list of earlier sketches known, nothing is refused here (the backend decides)', () async {
       final (c, _) = await adoptedController(sources: null);
       expect(c.stageConvertSketch('anything'), isTrue);
+    });
+
+    test("a reference to another sketch's Point is made by id, leaves no undo step and is this sketch's own Point", () async {
+      final (c, b) = await adoptedController();
+      c.exitToSelectMode();
+      final made = await c.ensureReferenceSketchEntity('src-1', 'point');
+      expect(made!.kind, SelectionKind.point);
+      expect(c.points.containsKey(made.id), isTrue);
+      expect(c.isReferenceHelper(made.id), isTrue);
+      expect(c.canUndo, isFalse);
+      expect(b.convertSketchRequests.single, {
+        'source_sketch_feature_id': 'src-1',
+        'entity_ids': ['point'],
+        'construction': true,
+        'reference': true,
+      });
+    });
+
+    test('a midpoint of another sketch, and a sketch later in the tree, are refused in words and nothing is asked', () async {
+      final (c, b) = await adoptedController();
+      expect(await c.ensureReferenceSketchEntity('src-1', 'mid:line-a'), isNull);
+      expect(c.errorMessage, SketchController.otherSketchMidpointMessage);
+      expect(await c.ensureReferenceSketchEntity('later-1', 'point'), isNull);
+      expect(c.errorMessage, SketchController.convertSourceAfterSketchMessage);
+      expect(b.convertSketchRequests, isEmpty);
+    });
+
+    test('a Tick of picks that are all left out draws nothing, says why, and does not stop the next source', () async {
+      final (c, b) = await adoptedController();
+      c.stageConvertSketchEntity('src-1', 'gone');
+      c.stageConvertSketchEntity('src-2', 'point');
+      await c.confirmConvertSelection();
+      expect(b.convertSketchRequests, hasLength(2));
+      expect(c.errorMessage, isNotNull);
+    });
+
+    test('a line the server leaves out (square to the sketch) is nothing to use, and its words are shown', () async {
+      final (c, _) = await adoptedController();
+      expect(await c.ensureReferenceSketchEntity('src-1', 'gone'), isNull);
+      expect(c.errorMessage, 'No such entity or point in the source sketch.');
+    });
+
+    testWidgets("Select: a tap on another sketch's point (2D and 3D), then Coincident, sends ids of this sketch", (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final (c, b) = await adoptedController(sources: {'flat-1', 'space-1'});
+      c.exitToSelectMode();
+      await tester.pumpWidget(MaterialApp(home: SketchScreen(controller: c)));
+      for (var i = 0; i < 50 && find.byType(PartViewport).evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      // The server answers 404 to an id that is not in this sketch, so a tie has to name this sketch's reference.
+      for (final (i, source) in const ['flat-1', 'space-1'].indexed) {
+        final own = 'own-$i';
+        b.points[own] = {'id': own, 'x': 1.0 + i, 'y': 2.0};
+        c.points[own] = SketchPointView(id: own, x: 1.0 + i, y: 2.0);
+        c.exitToSelectMode();
+        c.selectEntity(SketchSelection(kind: SelectionKind.point, id: own));
+        tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+              SelectionEntityRef(kind: SelectionEntityKind.sketchPoint, sketchFeatureId: source, sketchEntityId: 'point'),
+            );
+        for (var pumps = 0; pumps < 5; pumps++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        final selected = c.selectionSet.map((s) => s.id).toList();
+        expect(selected, hasLength(2));
+        expect(selected.every(b.points.containsKey), isTrue);
+        await c.addCoincidentConstraint();
+        final sent = b.constraints.values.lastWhere((k) => k['type'] == 'coincident');
+        expect([sent['point_a_id'], sent['point_b_id']], unorderedEquals(selected));
+      }
+      expect(b.convertSketchRequests.map((r) => r['source_sketch_feature_id']), ['flat-1', 'space-1']);
+      // A dimension tool and a draw tool take the same reference through the tap's own path.
+      c.enterDimensionMode();
+      await tester.pump();
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSketchEntityTap!(
+            const SelectionEntityRef(kind: SelectionEntityKind.sketchPoint, sketchFeatureId: 'flat-1', sketchEntityId: 'point'),
+          );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(b.convertSketchRequests, hasLength(3));
+      await tester.pumpWidget(const SizedBox());
     });
 
     test('the Tick converts a staged whole sketch through convertSketchEntities (entity_ids absent) and draws every shape', () async {

@@ -1857,8 +1857,9 @@ Stack(
         preferEntityPickIncludesFace: _controller.mode == SketchMode.convert,
         preferEntityPickIncludesEdge: _preferEntityPickIncludesEdge,
         preferEntityPickIncludesVertex: _preferEntityPickIncludesVertex,
-        // Bug report 2026-11-18 part C3: only Convert Entities picks the drawn geometry of the other sketches.
-        preferEntityPickIncludesOtherSketches: _controller.mode == SketchMode.convert,
+        // The drawn geometry of the other sketches: Convert Entities stages it, and Select, draw tools and Dimension take a reference to it.
+        preferEntityPickIncludesOtherSketches: !_controller.isReattaching && _controller.mode != SketchMode.offset,
+        preferEntityPickOtherSketchPointsOnly: _controller.mode == SketchMode.draw,
         onSketchEntityTap: _handleEmbeddedSketchEntityTap,
         hasEntityNearSketchTap: (x, y) => _controller.hasEntityNear(x, y, SketchController.snapRadius),
         // P19 on-device feedback: same _orbitCursorActive gating as
@@ -1935,7 +1936,8 @@ Stack(
     // A right click while a dimension is being placed cancels it (back one step) instead of opening a menu.
     if (_controller.cancelDimensionStep()) return;
     final entity = hit?.entity;
-    if (entity != null && _isSketchEntityKind(entity.kind)) {
+    // Another sketch's geometry has no menu here, and a right click makes no reference.
+    if (entity != null && _isSketchEntityKind(entity.kind) && !_isOfAnotherSketch(entity)) {
       if (!_embeddedSelectedEntities.contains(entity)) {
         final savedClick = _controller.selectClick;
         _controller.selectClick = SelectClick.replace;
@@ -2035,6 +2037,11 @@ Stack(
       }
       return;
     }
+    // Another sketch's Point or curve, outside Convert: a pinned reference to it, then on as with one of this sketch's.
+    if (!convert && !offset && _isOfAnotherSketch(entity)) {
+      unawaited(_tapOnOtherSketchEntity(entity));
+      return;
+    }
     // Implicit referencing (the DIDSA-VR design table's rule): Select and draw tools aimed at a body corner / edge make the pinned reference on demand.
     if (_controller.mode == SketchMode.select || _controller.mode == SketchMode.draw) {
       unawaited(_tapOnBodyEntity(entity));
@@ -2094,6 +2101,31 @@ Stack(
         if (_controller.mode != SketchMode.select) return;
         final selection = await _controller.ensureReferenceEdge(entity.bodyId, entity.id);
         if (selection != null) _controller.selectEntity(selection);
+      default:
+        break;
+    }
+  }
+
+  /// Whether [entity] is drawn geometry of a sketch that is not the one being edited (2D or 3D): its ids are not this sketch's.
+  bool _isOfAnotherSketch(SelectionEntityRef entity) =>
+      entity.kind != SelectionEntityKind.sketchPatternMirrorInstance &&
+      _isSketchEntityKind(entity.kind) &&
+      entity.sketchFeatureId.isNotEmpty &&
+      entity.sketchFeatureId != (_controller.sketchId ?? 'active-sketch');
+
+  /// [_tapOnBodyEntity] for another sketch's geometry: [SketchController.ensureReferenceSketchEntity] takes it into this sketch, and what that
+  /// made is what the tool gets (Select selects it, a draw tool draws from its Point, Dimension measures to it).
+  Future<void> _tapOnOtherSketchEntity(SelectionEntityRef entity) async {
+    final selection = await _controller.ensureReferenceSketchEntity(entity.sketchFeatureId, entity.sketchEntityId);
+    if (selection == null || !mounted) return;
+    switch (_controller.mode) {
+      case SketchMode.select:
+        _controller.selectEntity(selection);
+      case SketchMode.draw:
+        final point = selection.kind == SelectionKind.point ? _controller.points[selection.id] : null;
+        if (point != null) await _controller.handleCanvasTap(point.x, point.y, SketchController.snapRadius);
+      case SketchMode.dimension:
+        _controller.pickDimensionReference(selection);
       default:
         break;
     }
@@ -2191,6 +2223,11 @@ Stack(
         kind: isMirror ? SelectionKind.mirrorInstance : SelectionKind.patternInstance,
         id: entity.sketchEntityId,
       ));
+      return;
+    }
+    // Another sketch's geometry is never selected by its own id: this sketch has no such thing (the server answered 404 to a constraint on it).
+    if (_isOfAnotherSketch(entity)) {
+      _handleEmbeddedSketchEntityTap(entity);
       return;
     }
     // Reference-identity overhaul: Select aimed at a body corner / edge (enabled by [_embeddedCursorModeFilter]) makes the pinned reference and picks it.

@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart' show Offset, Rect, Size;
 import '../api/dimension_label_placement.dart';
 import '../api/sketch_api_client.dart';
 import '../viewport3d/mouse_navigation.dart' show SelectClick;
+import '../viewport3d/selection_hit_test.dart' show kSketchMidpointIdPrefix;
 import 'dimension_text.dart';
 import 'dimension_types.dart';
 import 'dof_analysis.dart';
@@ -15135,6 +15136,57 @@ class SketchController extends ChangeNotifier {
     return pointId;
   }
 
+  /// [ensureReferencePoint] for another sketch's Point or curve: [entityId] of the sketch Feature [sourceSketchFeatureId] (2D or 3D, earlier in
+  /// the tree) as a pinned CONSTRUCTION reference in this sketch that follows it, through `convert-entities/sketch`; asking again gives the same
+  /// copy. No undo entry and no Convert mode. A line's midpoint is not taken. Null, with [errorMessage] saying why, when there is nothing to use:
+  /// never an id of the other sketch.
+  Future<SketchSelection?> ensureReferenceSketchEntity(String sourceSketchFeatureId, String entityId) async {
+    if (_sketchId == null) return null;
+    final partId = _documentPartId;
+    final sketchFeatureId = _documentSketchFeatureId;
+    if (partId == null || sketchFeatureId == null) return null;
+    final refusal = entityId.startsWith(kSketchMidpointIdPrefix)
+        ? otherSketchMidpointMessage
+        : canConvertFromSketch(sourceSketchFeatureId)
+            ? null
+            : convertSourceAfterSketchMessage;
+    if (refusal != null) {
+      errorMessage = refusal;
+      notifyListeners();
+      return null;
+    }
+
+    SketchSelection? selection;
+    await _runGuarded(() async {
+      final ConvertSketchResultDto result;
+      try {
+        result = await _api.convertSketchEntities(partId, sketchFeatureId, sourceSketchFeatureId,
+            entityIds: [entityId], construction: true, reference: true);
+      } on ApiException catch (e) {
+        throw _convertSourceError(e);
+      }
+      if (result.items.isEmpty) {
+        // The server's own words: a 3D line square to this sketch can still be taken by its ends.
+        errorMessage = result.skipped.firstOrNull?.message;
+        return;
+      }
+      selection = await _drawConvertItems(result.items, _ConvertMade());
+      await _solveAndTrackDof();
+    });
+    return selection;
+  }
+
+  static const String otherSketchMidpointMessage = 'The middle of a line of another sketch cannot be used. Take the line or one of its ends.';
+
+  /// A server without `convert.sketch_3d` answers 404 `source_sketch_missing` for a 3D sketch that is there to be seen.
+  static const String convertSourceUnknownMessage = 'The server could not take from that sketch. For a 3D sketch, update the server.';
+
+  ApiException _convertSourceError(ApiException e) =>
+      e.detailType == 'source_sketch_missing' ? ApiException(convertSourceUnknownMessage, statusCode: e.statusCode) : e;
+
+  /// [pickReferenceGhostVertex] for a reference that has been made ([ensureReferenceSketchEntity]): Dimension mode takes it as any tap.
+  void pickDimensionReference(SketchSelection selection) => _applyDimensionHit(selection);
+
   /// [ensureReferencePoint]'s edge-shaped sibling: the pinned CONSTRUCTION line (or arc / circle, for a coplanar circular edge) between the edge's two
   /// pinned reference Points, reused if the Sketch already has one (see [_convertBodyEdgeToLocalState]'s duplicate check). Same no-undo, no-Convert-mode
   /// contract.
@@ -15561,11 +15613,17 @@ class SketchController extends ChangeNotifier {
     final text = skipped.where((s) => s.reason == 'text').length;
     final gone = skipped.where((s) => s.reason == 'not_found').length;
     final flat = skipped.where((s) => s.reason == 'degenerate').length;
+    // A 3D sketch's line square to this sketch: it can still be taken as a point.
+    final square = skipped.where((s) => s.reason == 'square_line').length;
     final parts = [
       if (text > 0) text == 1 ? 'Text is not converted (its outlines are a font\'s, not sketch geometry)' : '$text Text items are not converted (their outlines are a font\'s, not sketch geometry)',
       if (gone > 0) gone == 1 ? '1 item is no longer in the source sketch' : '$gone items are no longer in the source sketch',
       if (flat > 0) flat == 1 ? '1 item has no length or radius' : '$flat items have no length or radius',
-      if (skipped.length > text + gone + flat) '${skipped.length - text - gone - flat} more skipped',
+      if (square > 0)
+        square == 1
+            ? '1 line is square to this sketch (take one of its ends as a point; an outline it was part of stays open there)'
+            : '$square lines are square to this sketch (take their ends as points; an outline they were part of stays open there)',
+      if (skipped.length > text + gone + flat + square) '${skipped.length - text - gone - flat - square} more skipped',
     ];
     return 'Not converted: ${parts.join('; ')}.';
   }
@@ -15771,9 +15829,15 @@ class SketchController extends ChangeNotifier {
       return;
     }
     await _runGuarded(() async {
-      final result = await _api.convertSketchEntities(partId, sketchFeatureId, sourceSketchFeatureId, entityIds: entityIds);
+      final ConvertSketchResultDto result;
+      try {
+        result = await _api.convertSketchEntities(partId, sketchFeatureId, sourceSketchFeatureId, entityIds: entityIds);
+      } on ApiException catch (e) {
+        throw _convertSourceError(e);
+      }
+      // Nothing comes back when all that was picked is left out (a 3D line square to this sketch).
       final made = _ConvertMade();
-      await _drawConvertItems(result.items, made);
+      if (result.items.isNotEmpty) await _drawConvertItems(result.items, made);
       _recordConvertUndo(made);
       final batchSkipped = _convertSkipped;
       if (batchSkipped != null) {

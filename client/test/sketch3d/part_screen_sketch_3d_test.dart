@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
 import 'package:didsa_cad_client/viewport3d/feature_tree_helpers.dart';
 import 'package:didsa_cad_client/viewport3d/fillet_panel.dart';
+import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 import 'package:didsa_cad_client/viewport3d/sweep_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -49,6 +52,9 @@ class _Backend {
   final List<String> writes = [];
   final List<String> notBuilt = [];
 
+  /// The bodies of the calls that made a Create Plane.
+  final List<Map<String, dynamic>> planes = [];
+
   Future<http.Response> handle(http.Request r) async {
     if (await sketches.handle(r) case final answer?) return answer;
     final path = r.url.path;
@@ -60,6 +66,23 @@ class _Backend {
       return json({'id': 'part-1', 'name': 'Part 1', 'feature_ids': [for (final f in features) f['id']], 'occurrence_ids': <String>[]});
     }
     if (path.endsWith('/features') && r.method == 'GET') return json(features);
+    if (path.endsWith('/create-plane-features') && r.method == 'POST') {
+      final sent = jsonDecode(r.body) as Map<String, dynamic>;
+      planes.add(sent);
+      final plane = {
+        'type': 'create_plane',
+        'id': 'plane-1',
+        'plane_type': sent['plane_type'],
+        'origin': [600, 0, 0],
+        'normal': [1, 0, 0],
+        'x_axis': [0, 1, 0],
+        'y_axis': [0, 0, 1],
+        'locked': false,
+        'produces': 'plane',
+      };
+      others.add(plane);
+      return json(plane, 201);
+    }
     if (r.method == 'DELETE' && path.startsWith('/document/parts/part-1/features/')) {
       sketches.sketches.remove(path.split('/').last);
       return http.Response('', 204);
@@ -242,5 +265,47 @@ void main() {
     expect(find.byType(Sketch3DScreen), findsNothing);
     expect(find.text('Sweep does not take a line of a 3D sketch here'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  Future<PartHand> startPlane(WidgetTester tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.start();
+    await tester.tap(find.byKey(const ValueKey('start-tile-Plane')));
+    await p.settle();
+    return p;
+  }
+
+  SelectionEntityRef point(String id) => SelectionEntityRef(kind: SelectionEntityKind.sketchPoint, sketchFeatureId: 's1', sketchEntityId: id);
+
+  for (final (name, end, id) in [
+    ('its end', point('p'), 'p'),
+    ('the Origin it starts at', const SelectionEntityRef(kind: SelectionEntityKind.originPoint), originId),
+  ]) {
+    testWidgets('after Plane, a 3D line and $name make a plane square to the line there', (tester) async {
+      server.apiFeatures = ['sketch_3d', 'plane.sketch_3d_line'];
+      final p = await startPlane(tester);
+      await p.tapInView('s1', 'a');
+      expect(find.byType(Sketch3DScreen), findsNothing);
+      await p.pick(end);
+      await tester.tap(find.text('Create Plane'));
+      await p.settle();
+      expect(server.planes.single, {
+        'plane_type': 'normal_to_line_at_point',
+        'sketch_3d_line_ref': {'feature_id': 's1', 'entity_type': 'line', 'entity_id': 'a'},
+        'sketch_3d_point_ref': {'feature_id': 's1', 'entity_type': 'point', 'entity_id': id},
+      });
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a server that cannot make that plane is not asked, and the app says so', (tester) async {
+    final p = await startPlane(tester);
+    await p.tapInView('s1', 'a');
+    await p.pick(point('p'));
+    await tester.tap(find.text('Create Plane'));
+    await p.settle();
+    expect(server.planes, isEmpty);
+    expect(find.textContaining('cannot make a plane on a 3D sketch'), findsOneWidget);
   });
 }

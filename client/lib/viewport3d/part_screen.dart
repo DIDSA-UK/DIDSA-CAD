@@ -104,6 +104,7 @@ import 'create_plane_panel.dart';
 import 'curve_panel.dart';
 import '../api/sketch_3d_api.dart';
 import '../sketch3d/part_shapes.dart' show PartPlane;
+import '../sketch3d/sketch_3d_state.dart' show originId;
 import '../sketch3d/sketch_3d_geometry.dart';
 import '../sketch3d/sketch_3d_preferences.dart';
 import '../sketch3d/sketch_3d_screen.dart';
@@ -4333,7 +4334,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     if (_extrudePick != null) return; // Body picking is paused, the picks made so far with it.
-    _gathering = null;
+    _gathering = const {};
     setState(() {
       // Pattern/Mirror scoping Phase 2: unlike every other flow here,
       // Pattern's own picked directions live in [_patternDirection1]/
@@ -12378,6 +12379,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_linesByFeatureId] (populated alongside [_allSketchGeometries] - see
   /// [_refreshSketchGeometries]).
   bool _isPointOnLine(String sketchFeatureId, String lineEntityId, String pointEntityId) {
+    final sketch3D = _featureById(sketchFeatureId)?.sketch3D;
+    if (sketch3D != null) {
+      return sketch3D.state.lines.any((l) => l.id == lineEntityId && (l.a == pointEntityId || l.b == pointEntityId));
+    }
     final lines = _linesByFeatureId[sketchFeatureId];
     if (lines == null) return false;
     for (final line in lines) {
@@ -18254,7 +18259,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Starts the feature [action] - from the Feature picker sheet, or from a ribbon button on the desktop layout.
   Future<void> _runFeatureAction(FeaturePickerAction action) async {
     if (_busy) return;
-    _gathering = null;
+    _gathering = const {};
     // C10-1: a create flow is not an edit: whatever record an edit that never ended its rollback left must not be taken for this flow's own
     // (its end would reselect that edit's feature, [_finishFeatureEdit]). Not while an edit's panel is still open (a ribbon button is live
     // under it): that edit ends by itself and needs its record. D6 (X7 (a)): "its panel is open" is its own flag, not any tool session.
@@ -18666,9 +18671,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Sketch3DEntityRefDto _sketch3DRef(SelectionEntityRef entity, String type) =>
       Sketch3DEntityRefDto(featureId: entity.sketchFeatureId, entityType: type, entityId: entity.sketchEntityId);
 
-  /// What of a 3D sketch the next taps select, with no tool open: its points after Plane, its lines after Fill Surface, which both work
-  /// on what is selected. Null, as at most times: a tap opens the sketch.
-  SelectionEntityKind? _gathering;
+  /// What of a 3D sketch the next taps select, with no tool open: its points and lines after Plane, its lines after Fill Surface, which
+  /// both work on what is selected. Empty, as at most times: a tap opens the sketch.
+  Set<SelectionEntityKind> _gathering = const {};
+
+  static const Set<SelectionEntityKind> _gatheringForPlane = {SelectionEntityKind.sketchPoint, SelectionEntityKind.sketchLine};
+  static const Set<SelectionEntityKind> _gatheringForFill = {SelectionEntityKind.sketchLine};
 
   /// The last click in the view was one with Ctrl. Not [_selectClick], which Select Other changes.
   bool _ctrlClick = false;
@@ -18678,7 +18686,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// Whether a tap on this of a 3D sketch, with no tool open, selects it or lets it go.
   bool _selects3D(SelectionEntityRef entity) =>
-      _gathering == entity.kind || _ctrlClick || _selectClick != SelectClick.replace && _selectedEntities.contains(entity);
+      _gathering.contains(entity.kind) || _ctrlClick || _selectClick != SelectClick.replace && _selectedEntities.contains(entity);
 
   bool get _anyToolOpen =>
       _anyToolSessionActive ||
@@ -18744,8 +18752,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _showSnackNow('$_openToolName does not take a $what of a 3D sketch here');
     } else if (_selects3D(entity)) {
       return false;
-    } else if (_gathering != null) {
-      _showSnackNow('${_gathering == SelectionEntityKind.sketchPoint ? 'Plane' : 'Fill Surface'} does not take a $what of a 3D sketch');
+    } else if (_gathering.isNotEmpty) {
+      // Only Fill Surface gathers one kind: Plane takes both.
+      _showSnackNow('Fill Surface does not take a $what of a 3D sketch');
     } else if (!_busy) {
       unawaited(_onFeatureTap(_featureById(entity.sketchFeatureId)!));
     }
@@ -18898,7 +18907,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (total < 2 || total > 4) {
       setState(() {
         _selectionMode = true;
-        _gathering = SelectionEntityKind.sketchLine;
+        _gathering = _gatheringForFill;
       });
       _showSnack('Select 2 to 4 boundary curves (sketch curves and/or Curve features) to fill first');
       return;
@@ -18927,7 +18936,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!mounted) return;
     if (confirmed != true) {
       // Another line can be picked in place of a wrong one.
-      if (_selectedEntities.any(_isOf3DSketch)) _gathering = SelectionEntityKind.sketchLine;
+      if (_selectedEntities.any(_isOf3DSketch)) _gathering = _gatheringForFill;
       return;
     }
     await _runGuarded(() async {
@@ -18962,9 +18971,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _featureTreeVisible = false;
       _planeSelectionModeStack.pop();
-      _gathering = SelectionEntityKind.sketchPoint;
+      _gathering = _gatheringForPlane;
     });
-    _showSnack('Select a face or plane (or two, for a midplane), or three points, to create a plane');
+    _showSnack('Select a face or plane (or two, for a midplane), three points, or a line and one of its ends, to create a plane');
   }
 
   /// Extrudes the Feature currently selected in the tree, opened from the
@@ -19627,7 +19636,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _openFeatureForEdit(FeatureDto feature) async {
-    _gathering = null;
+    _gathering = const {};
     if (!await _beginFeatureEdit(feature) || !mounted) return;
     setState(() => _selectedFeatureId = feature.id);
     final rollbackIds = featureIdsAfter(_features, feature.id);
@@ -22853,11 +22862,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
       return;
     }
-    if (points.length == 1 && lines.length == 1) {
+    // A line of a 3D sketch can start at the part origin, which is picked as the Origin's point.
+    final lineEnds = [...points, ...originPoints];
+    if (lineEnds.length == 1 && lines.length == 1) {
       _openCreatePlanePanel(
         mode: CreatePlaneMode.normalToLineAtPoint,
         lineEntity: lines.single,
-        pointEntity: points.single,
+        pointEntity: lineEnds.single,
       );
       return;
     }
@@ -23066,6 +23077,28 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           curveFeatureId: curveFeatureId,
           curveParameter: _createPlaneCurveParameter,
         );
+      } else if (_isOf3DSketch(lineEntity!)) {
+        final ofOrigin = pointEntity!.kind == SelectionEntityKind.originPoint;
+        if (!ofOrigin && pointEntity.sketchFeatureId != lineEntity.sketchFeatureId) {
+          _showSnack('Take the line and the point from the same sketch');
+          return;
+        }
+        // An older server drops the fields and asks for a 2D sketch's line instead: say what is wrong.
+        await _askApiFeatures();
+        if (!_serverOffers('plane.sketch_3d_line')) {
+          _showSnack('This server cannot make a plane on a 3D sketch. Update the server.');
+          return;
+        }
+        feature = await _api.createCreatePlaneFeature(
+          _focusPartId,
+          planeType: 'normal_to_line_at_point',
+          sketch3DLineRef: _sketch3DRef(lineEntity, 'line'),
+          sketch3DPointRef: Sketch3DEntityRefDto(
+            featureId: lineEntity.sketchFeatureId,
+            entityType: 'point',
+            entityId: ofOrigin ? originId : pointEntity.sketchEntityId,
+          ),
+        );
       } else {
         // normalToLineAtPoint, or (on-device feedback: "allow 'point and
         // curve' as a valid combination to create a plane, on point and
@@ -23075,8 +23108,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         // reused for the Arc case too), differing only in `entity_type`/
         // `plane_type`.
         final isArc = mode == CreatePlaneMode.normalToArcAtPoint;
-        final sketchId = _sketchIdForFeatureId(lineEntity!.sketchFeatureId);
+        final sketchId = _sketchIdForFeatureId(lineEntity.sketchFeatureId);
         if (sketchId == null) return; // Defensive - see _sketchIdForFeatureId's own doc comment.
+        if (pointEntity!.kind == SelectionEntityKind.originPoint) return; // Offered only for a 3D line.
         final lineRef = SketchEntityRefDto(
           sketchId: sketchId,
           entityType: isArc ? 'arc' : 'line',
@@ -23085,7 +23119,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         final pointRef = SketchEntityRefDto(
           sketchId: sketchId,
           entityType: 'point',
-          entityId: pointEntity!.sketchEntityId,
+          entityId: pointEntity.sketchEntityId,
         );
         feature = await _api.createCreatePlaneFeature(
           _focusPartId,
@@ -23105,6 +23139,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       setState(() {
         _createPlaneMode = null;
         _selectedEntities = _entitiesBeforeCreatePlane ?? {};
+        // Another end can be picked in place of a wrong one.
+        if (_selectedEntities.any(_isOf3DSketch)) _gathering = _gatheringForPlane;
         _entitiesBeforeCreatePlane = null;
       });
     }
@@ -23237,7 +23273,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _createPlaneMode = null;
       _selectedEntities = _entitiesBeforeCreatePlane ?? {};
       // Another point can be picked in place of a wrong one.
-      if (!wasEditing && _selectedEntities.any(_isOf3DSketch)) _gathering = SelectionEntityKind.sketchPoint;
+      if (!wasEditing && _selectedEntities.any(_isOf3DSketch)) _gathering = _gatheringForPlane;
       _entitiesBeforeCreatePlane = null;
       _previewCreatePlaneFeatureId = null;
       _editingCreatePlaneFeatureId = null;
@@ -31757,13 +31793,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       };
 
   /// Bug report 2026-11-18 part C3: the sketch Features before ([earlier]) or after [sketchFeature] in the feature list. Convert Entities can take
-  /// only from an earlier one (the backend refuses a later one with 422 `source_after_sketch`).
+  /// only from an earlier one (the backend refuses a later one with 422 `source_after_sketch`). An earlier 3D sketch can be taken from too; the
+  /// later ones are only the 2D sketches, which the sketcher's tree locks in Convert.
   Set<String> _sketchFeatureIdsRelativeTo(FeatureDto sketchFeature, {required bool earlier}) {
     final index = _features.indexWhere((f) => f.id == sketchFeature.id);
     if (index == -1) return {};
     return {
       for (var i = 0; i < _features.length; i++)
-        if (i != index && _features[i].type == 'sketch' && (i < index) == earlier) _features[i].id,
+        if (i != index && (i < index) == earlier && (_features[i].type == 'sketch' || earlier && _features[i].sketch3D != null)) _features[i].id,
     };
   }
 
@@ -31944,7 +31981,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // The quick column closes when a tool session takes the Start button away, so it is not sitting open when the
     // session ends (a plain field reset: nothing below reads it before this).
     if (!_startButtonVisible) _quickColumnOpen = false;
-    if (_anyToolOpen) _gathering = null;
+    if (_anyToolOpen) _gathering = const {};
     _pingSketchSource();
     _syncHoverInputs();
     _syncMateEdit();

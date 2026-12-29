@@ -737,7 +737,7 @@ class ConvertSketchCreate(BaseModel):
 
 class ConvertSketchSkipped(BaseModel):
     """A source entity `convert-entities/sketch` did not convert, and why: `text` (a Text entity: its outlines are a font's, not sketch geometry),
-    `not_found` (no such entity or Point in the source), `degenerate` (a shape with no length or radius)."""
+    `not_found` (no such entity or Point in the source), `degenerate` (a shape with no length or radius), `square_line` (a 3D sketch's line square to this Sketch: only its ends can be taken)."""
 
     entity_id: str
     reason: str
@@ -950,7 +950,7 @@ class CreatePlaneFeatureCreate(BaseModel):
     of fields should be supplied, matching `plane_type`:
     - `OFFSET_FACE`: `face_refs` (one entry), `offset`.
     - `MIDPLANE`: `face_refs` (two entries).
-    - `NORMAL_TO_LINE_AT_POINT`: `line_ref`, `point_ref`.
+    - `NORMAL_TO_LINE_AT_POINT`: `line_ref`, `point_ref`; or `sketch_3d_line_ref`, `sketch_3d_point_ref` (a 3D sketch's).
     - `NORMAL_TO_CURVE_AT_POINT`: `line_ref` (an Arc, despite the field's
       name - see `PlaneType`'s own doc comment), `point_ref`.
     - `NORMAL_TO_EDGE_THROUGH_VERTEX`: `edge_ref`, `vertex_ref`.
@@ -980,6 +980,9 @@ class CreatePlaneFeatureCreate(BaseModel):
     # arc-length fraction along it.
     curve_feature_id: str | None = None
     curve_parameter: float | None = None
+    # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
+    sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
+    sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
 
 
 class CreatePlaneFeatureUpdate(BaseModel):
@@ -1002,6 +1005,9 @@ class CreatePlaneFeatureUpdate(BaseModel):
     point_refs: list[PointRefSchema] | None = None
     curve_feature_id: str | None = None
     curve_parameter: float | None = None
+    # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
+    sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
+    sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
 
 
 class CreatePlaneFeatureResponse(FeatureResponseBase):
@@ -1019,6 +1025,9 @@ class CreatePlaneFeatureResponse(FeatureResponseBase):
     point_refs: list[PointRefSchema] = []
     curve_feature_id: str | None = None
     curve_parameter: float | None = None
+    # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
+    sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
+    sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
     # Resolved world-space geometry (see app.document.models.ResolvedPlane)
     # for rendering - null when it can't currently be resolved (e.g. a
     # referenced Body/Sketch was deleted out from under it), rather than
