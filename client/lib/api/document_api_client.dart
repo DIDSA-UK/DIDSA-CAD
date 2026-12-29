@@ -64,6 +64,9 @@ class PartDto {
   /// [hiddenOriginItems]).
   final List<String> hiddenFeatureIds;
 
+  /// The Bodies hidden one by one (`<feature id>#0`...), of Features that made several and are not hidden themselves.
+  final List<String> hiddenBodyIds;
+
   /// Origin O3a: which of the seven Origin items are hidden ([kOriginItemIds]: `"origin"`, `"x"`, `"y"`, `"z"`, `"XY"`, `"XZ"`,
   /// `"YZ"`), from `hidden_origin_items` (see [hiddenOriginItemsFromJson]).
   final Set<String> hiddenOriginItems;
@@ -90,6 +93,7 @@ class PartDto {
     this.defaultMaterial,
     this.bodyMaterialAssignments = const {},
     this.hiddenFeatureIds = const [],
+    this.hiddenBodyIds = const [],
     this.hiddenOriginItems = const {},
   });
 
@@ -113,6 +117,7 @@ class PartDto {
           (k, v) => MapEntry(k, MaterialAssignmentDto.fromJson(v as Map<String, dynamic>)),
         ),
         hiddenFeatureIds: (json['hidden_feature_ids'] as List? ?? const []).cast<String>(),
+        hiddenBodyIds: (json['hidden_body_ids'] as List? ?? const []).cast<String>(),
         hiddenOriginItems: hiddenOriginItemsFromJson(json),
       );
 }
@@ -136,10 +141,13 @@ Set<String> hiddenOriginItemsFromJson(Map<String, dynamic> json) {
 class PartVisibilityDto {
   final Set<String> hiddenFeatureIds;
 
+  /// As [PartDto.hiddenBodyIds] (empty from a server without `visibility.bodies`).
+  final Set<String> hiddenBodyIds;
+
   /// Origin O3a: the hidden Origin items (as [PartDto.hiddenOriginItems]).
   final Set<String> hiddenOriginItems;
 
-  const PartVisibilityDto({required this.hiddenFeatureIds, this.hiddenOriginItems = const {}});
+  const PartVisibilityDto({required this.hiddenFeatureIds, this.hiddenBodyIds = const {}, this.hiddenOriginItems = const {}});
 
   /// The hidden default planes (the planes of [hiddenOriginItems]).
   Set<String> get hiddenReferencePlanes => hiddenOriginItems.where(kReferencePlaneApiValues.contains).toSet();
@@ -149,6 +157,7 @@ class PartVisibilityDto {
 
   factory PartVisibilityDto.fromJson(Map<String, dynamic> json) => PartVisibilityDto(
         hiddenFeatureIds: ((json['hidden_feature_ids'] as List? ?? const []).cast<String>()).toSet(),
+        hiddenBodyIds: ((json['hidden_body_ids'] as List? ?? const []).cast<String>()).toSet(),
         hiddenOriginItems: hiddenOriginItemsFromJson(json),
       );
 }
@@ -4117,10 +4126,15 @@ class DocumentApiClient {
   /// `curve`, `body`, `surface`, resolved on the server from each Feature's `produces` when the call is made) and
   /// Origin items ([originItemIds], any of [kOriginItemIds]; Origin O3a). At least one target is needed. Returns
   /// the Part's whole state.
+  ///
+  /// [bodyIds] (a server that lists `visibility.bodies`) are single Bodies of a Feature that made several; with them go the Features left
+  /// out of the mesh on screen ([rollbackExcludedFeatureIds]), since which Bodies there are can depend on it.
   Future<PartVisibilityDto> setVisibility(
     String partId, {
     required bool hidden,
     List<String> featureIds = const [],
+    List<String> bodyIds = const [],
+    List<String> rollbackExcludedFeatureIds = const [],
     List<String> categories = const [],
     List<String> originItemIds = const [],
   }) =>
@@ -4132,6 +4146,9 @@ class DocumentApiClient {
                 'hidden': hidden,
                 'feature_ids': featureIds,
                 'categories': categories,
+                if (bodyIds.isNotEmpty) 'body_ids': bodyIds,
+                if (bodyIds.isNotEmpty && rollbackExcludedFeatureIds.isNotEmpty)
+                  'rollback_excluded_feature_ids': rollbackExcludedFeatureIds,
                 if (originItemIds.isNotEmpty) 'origin_item_ids': originItemIds,
               }),
             ),

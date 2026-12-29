@@ -158,7 +158,7 @@ def read_didsa(data: bytes, most: int) -> Found:
 
     from app.document import slicer_models
     from app.document.appearance import base_segment
-    from app.document.graph import base_feature_id
+    from app.document.body_visibility import body_is_hidden
     from app.document.import_geometry import shape_has_solid
     from app.document.native_format import SCHEMA_VERSION, NativeFormatError, import_native
     from app.document.router import _assembly_export_bodies_or_400
@@ -216,7 +216,7 @@ def read_didsa(data: bytes, most: int) -> Found:
         for step in path:
             occurrence = next(o for o in part.occurrences if o.id == base_segment(step))
             part, out = document.parts[occurrence.part_id], out or occurrence.hidden
-        return out or base_feature_id(body_id) in part.hidden_feature_ids
+        return out or body_is_hidden(part, body_id)
 
     own: dict[int, TopoDS_Shape] = {}
     for key, (shape, transform) in keys.items():

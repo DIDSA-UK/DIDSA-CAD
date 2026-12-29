@@ -119,6 +119,7 @@ API_FEATURES = [
     # docs/slicer-worker-briefs.md, "Added by S1": `/slicer/files` makes a model of each solid of a STEP, IGES or .didsa file. Also without OrcaSlicer.
     "slicer.files",
     "slicer.join",  # "Added by S2": `/slicer/join` makes one model of several solids, joined where they touch
+    "visibility.bodies",  # PATCH visibility takes `body_ids`: one Body of a Feature that made several; `hidden_body_ids` in the answers
 ]
 
 

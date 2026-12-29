@@ -2199,6 +2199,30 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return _hiddenFeatureIdsByPart.putIfAbsent(key, () => {});
   }
 
+  /// The Bodies hidden one by one, by Part: only ever some of the Bodies of a Feature that made several and is not in
+  /// [_hiddenFeatureIds] (the backend's `Part.hidden_body_ids`, cached like [_hiddenFeatureIdsByPart]). Ask [_isBodyHidden].
+  final Map<String, Set<String>> _hiddenBodyIdsByPart = {};
+
+  Set<String> get _hiddenBodyIds => _hiddenBodyIdsByPart[_focusPartIdOrNull] ?? const {};
+
+  bool _isBodyHidden(String bodyId) => _hiddenFeatureIds.contains(baseFeatureId(bodyId)) || _hiddenBodyIds.contains(bodyId);
+
+  /// Whether a Feature is hidden as a whole: itself, or every Body it has now one by one.
+  bool _isFeatureHidden(String featureId) {
+    if (_hiddenFeatureIds.contains(featureId)) return true;
+    if (_hiddenBodyIds.isEmpty) return false;
+    final bodyIds = _bodyIdsOfFeature(featureId);
+    return bodyIds.isNotEmpty && bodyIds.every(_hiddenBodyIds.contains);
+  }
+
+  bool _isFeaturePartlyHidden(String featureId) =>
+      _hiddenBodyIds.isNotEmpty && !_isFeatureHidden(featureId) && _bodyIdsOfFeature(featureId).any(_hiddenBodyIds.contains);
+
+  Set<String> _bodyIdsOfFeature(String featureId) => {
+        for (final b in _bodies)
+          if (baseFeatureId(b.bodyId) == featureId) b.bodyId,
+      };
+
   // ---- Hide / Show as saved Part state (`docs/touch-viewport-ux-plan.md` section 6.1) ----
   //
   // The backend keeps each Part's hidden Features and whether its default reference planes are hidden, and saves them in the
@@ -2211,6 +2235,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _seedVisibility(PartDto part) {
     _visibilitySeededParts.add(part.id);
     _hiddenFeatureIdsByPart[part.id] = {...part.hiddenFeatureIds};
+    _hiddenBodyIdsByPart[part.id] = {...part.hiddenBodyIds};
     if (_part == null || part.id == _part!.id) _hiddenOriginItems = {...part.hiddenOriginItems};
   }
 
@@ -2228,24 +2253,53 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _visibilityQueue = Future<void>.value();
   final Map<String, int> _visibilityPendingByPart = {};
 
-  /// Hides ([hidden]) or shows the Features [ids] of the focused Part, now in the cache and then in the backend. Safe to call
-  /// inside `setState`; does nothing for an id already in the wanted state.
-  void _setFeaturesHidden(Iterable<String> ids, bool hidden) {
+  /// Goes up with every call sent, so [_refreshMesh] can tell that its answer may be older than what the screen shows.
+  int _visibilityCalls = 0;
+
+  /// Hides ([hidden]) or shows the Features [ids] of the focused Part, and the single Bodies [bodyIds] (ids with a `#`), now in the cache
+  /// and then in the backend, in one call. Safe to call inside `setState`; does nothing for an id already in the wanted state. The cache
+  /// follows the backend's own rules (`body_visibility.py`), and its answer replaces it.
+  void _setFeaturesHidden(Iterable<String> ids, bool hidden, {Iterable<String> bodyIds = const []}) {
     final partId = _focusPartIdOrNull;
     if (partId == null) return;
     final cache = _hiddenFeatureIdsByPart.putIfAbsent(partId, () => {});
+    final bodyCache = _hiddenBodyIdsByPart.putIfAbsent(partId, () => {});
+    void setWhole(String id, bool hide) {
+      hide ? cache.add(id) : cache.remove(id);
+      bodyCache.removeWhere((b) => baseFeatureId(b) == id);
+    }
+
     final changing = [
       for (final id in ids.toSet())
-        if (cache.contains(id) != hidden) id,
+        if (cache.contains(id) != hidden || bodyCache.any((b) => baseFeatureId(b) == id)) id,
     ];
-    if (changing.isEmpty) return;
-    if (hidden) {
-      cache.addAll(changing);
-    } else {
-      cache.removeAll(changing);
+    for (final id in changing) {
+      setWhole(id, hidden);
     }
-    unawaited(_sendVisibility(partId, hidden: hidden, featureIds: changing));
+    final changingBodies = [
+      for (final id in bodyIds.toSet())
+        if (_isBodyHidden(id) != hidden) id,
+    ];
+    for (final id in changingBodies) {
+      final featureId = baseFeatureId(id);
+      if (hidden) {
+        bodyCache.add(id);
+        if (_isFeatureHidden(featureId)) setWhole(featureId, true);
+      } else if (cache.contains(featureId)) {
+        setWhole(featureId, false);
+        bodyCache.addAll(_bodyIdsOfFeature(featureId).difference({id}));
+      } else {
+        bodyCache.remove(id);
+      }
+    }
+    if (changing.isEmpty && changingBodies.isEmpty) return;
+    unawaited(_sendVisibility(partId, hidden: hidden, featureIds: changing, bodyIds: changingBodies));
   }
+
+  /// Whether Hide / Show of the row or shape [bodyId] is of that Body alone: one of several that a Feature made (a Surface or a Curve goes
+  /// by its Feature), and the server can. Read once [_askApiFeaturesAgain] has answered.
+  bool _hidesAlone(String bodyId) =>
+      bodyId != baseFeatureId(bodyId) && _computedBodyIds.contains(bodyId) && _serverLists('visibility.bodies');
 
   /// Hides or shows a whole category of Features ([category] is a `produces`: plane, sketch, curve, body, surface) in the
   /// Part(s) the Visibility panel acts on - the focused Part in the cache at once, every target Part in the backend, which
@@ -2264,6 +2318,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       } else {
         cache.removeAll(ids);
       }
+      _hiddenBodyIdsByPart[partId]?.removeWhere((b) => ids.contains(baseFeatureId(b)));
       // An explicit act: the user's choice now stands for the consumed-sketch auto-hide too.
       _autoHiddenSketchFeatureIds.removeAll(ids);
       _refreshVisibilityDisplay();
@@ -2316,9 +2371,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     String partId, {
     required bool hidden,
     List<String> featureIds = const [],
+    List<String> bodyIds = const [],
     List<String> categories = const [],
     List<String> originItemIds = const [],
   }) {
+    _visibilityCalls++;
+    // As the mesh on screen was asked for, now: the call may wait behind another.
+    final without = bodyIds.isEmpty ? const <String>[] : _bodiesWithout.toList();
     _visibilityPendingByPart[partId] = (_visibilityPendingByPart[partId] ?? 0) + 1;
     final run = _visibilityQueue.then((_) async {
       try {
@@ -2326,6 +2385,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           partId,
           hidden: hidden,
           featureIds: featureIds,
+          bodyIds: bodyIds,
+          rollbackExcludedFeatureIds: without,
           categories: categories,
           originItemIds: originItemIds,
         );
@@ -2351,6 +2412,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   void _applyVisibility(String partId, PartVisibilityDto state) {
     _hiddenFeatureIdsByPart[partId] = {...state.hiddenFeatureIds};
+    _hiddenBodyIdsByPart[partId] = {...state.hiddenBodyIds};
     if (partId == _part?.id) _hiddenOriginItems = {...state.hiddenOriginItems};
     _refreshVisibilityDisplay();
   }
@@ -2373,11 +2435,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Brings everything derived from the hidden sets up to date: the Bodies' own `hidden` flag (so the mesh needs no refetch
   /// for a hide), the sketch outlines and the created planes drawn.
   void _refreshVisibilityDisplay() {
-    final hidden = _hiddenFeatureIds;
+    _refreshBodiesHidden();
+    _recomputeVisibleSketchGeometries();
+    _recomputeCreatePlaneGeometries();
+  }
+
+  void _refreshBodiesHidden() {
     var changed = false;
     final next = <BodyMeshDto>[];
     for (final body in _bodies) {
-      final nowHidden = hidden.contains(baseFeatureId(body.bodyId));
+      final nowHidden = _isBodyHidden(body.bodyId);
       if (nowHidden == body.hidden) {
         next.add(body);
         continue;
@@ -2395,8 +2462,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
     }
     if (changed) _bodies = next;
-    _recomputeVisibleSketchGeometries();
-    _recomputeCreatePlaneGeometries();
   }
 
   /// Categories (a Feature's `produces`) drawn and pickable whatever their hidden state, because the flow the user is in has
@@ -2488,14 +2553,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (f.produces == category) f.id,
     ];
     if (ids.isEmpty) return VisibilityChipState.shown;
-    final hiddenCount = ids.where(_hiddenFeatureIds.contains).length;
-    if (hiddenCount == 0) return VisibilityChipState.shown;
+    final hiddenCount = ids.where(_isFeatureHidden).length;
+    if (hiddenCount == 0 && !ids.any(_isFeaturePartlyHidden)) return VisibilityChipState.shown;
     return hiddenCount == ids.length ? VisibilityChipState.hidden : VisibilityChipState.partial;
   }
 
   /// Whether anything is hidden: the badge on the quick column's Visibility button, so hidden geometry is never a surprise.
   bool get _anythingHidden =>
-      _hiddenOriginItems.isNotEmpty || _features.any((f) => _hiddenFeatureIds.contains(f.id) && f.produces != 'none');
+      _hiddenOriginItems.isNotEmpty || _features.any((f) => f.produces != 'none' && (_isFeatureHidden(f.id) || _isFeaturePartlyHidden(f.id)));
 
   List<VisibilityChipData> _visibilityChips() {
     VisibilityChipData chip(String id, String label, String noun, Widget icon, String category) {
@@ -15362,6 +15427,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
 
     final without = {..._rollbackExcludedFeatureIds};
+    final visibilityCalls = _visibilityCalls;
+    final visibilityPending = (_visibilityPendingByPart[partId] ?? 0) > 0;
     final List<BodyMeshDto> response;
     try {
       response = await _api.getPartMesh(
@@ -15403,6 +15470,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _bodies = newBodies;
       _bodiesWithout = without;
       _bodiesPartId = partId;
+      // A Hide or Show was on its way when the mesh was asked for, or has been sent since: which Bodies it calls hidden may be out of date.
+      if (visibilityPending || visibilityCalls != _visibilityCalls) _refreshBodiesHidden();
       // Full detail has now landed for every Body named here - drop its
       // coarse override too, unless its owning Feature is pinned (in which
       // case the override stays, deliberately, until the user unpins it).
@@ -16720,7 +16789,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       canMeasure: !toolOpen && kind != SelectionEntityKind.body,
       measureDisabledReason: toolOpen ? 'Close the open tool first' : 'Pick a face, edge or vertex',
       canAppearance: !toolOpen && (kind == SelectionEntityKind.face || kind == SelectionEntityKind.body),
-      bodyHidden: feature == null ? null : _hiddenFeatureIds.contains(feature.id),
+      bodyHidden: feature == null ? null : _isBodyHidden(entity.bodyId),
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -16749,7 +16818,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           ),
         );
       case GeometryMenuAction.toggleBodyVisibility:
-        if (feature != null) await _toggleFeatureVisibility(feature);
+        if (feature != null) await _toggleBodyVisibility(entity.bodyId);
       case GeometryMenuAction.assignMaterial:
         await _assignMaterialToBody(entity.bodyId);
     }
@@ -20090,10 +20159,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// On-device feedback: long-pressing a Body row used to directly toggle
   /// its Hide/Show state; it now opens a context menu instead, matching the
   /// same bottom-sheet style a Feature row's long-press already shows (see
-  /// [showFeatureContextMenu]) - resolves [bodyId] back to the Feature that
-  /// produced it via [baseFeatureId] (`body_naming.dart`) since Hide/Show is
-  /// always Feature-scoped. Defensive no-op if that Feature can no longer be
-  /// found (a stale [bodyId] from a mesh response that's since changed).
+  /// [showFeatureContextMenu]). Hide / Show is of this Body alone when its Feature made several ([_toggleBodyVisibility]). Defensive no-op if
+  /// that Feature can no longer be found (a stale [bodyId] from a mesh response that's since changed).
   Future<void> _onBodyLongPress(String bodyId, {Offset? at}) async {
     if (_busy) return;
     final feature = _featureById(baseFeatureId(bodyId));
@@ -20102,14 +20169,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     final action = await showBodyContextMenu(
       context,
-      isHidden: _hiddenFeatureIds.contains(feature.id),
+      isHidden: _isBodyHidden(bodyId),
       at: at,
     );
     if (!mounted || action == null) return;
 
     switch (action) {
       case BodyContextMenuAction.toggleVisibility:
-        await _toggleFeatureVisibility(feature);
+        await _toggleBodyVisibility(bodyId);
       case BodyContextMenuAction.assignMaterial:
         await _assignMaterialToBody(bodyId);
     }
@@ -20403,7 +20470,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// The Feature a Build Tree multi-select key acts on - itself for a
   /// Feature row, or (like [_onBodyLongPress]) the Feature that produced a
-  /// Body/Surface row, since Hide/Show and Delete are both Feature-scoped.
+  /// Body/Surface row, since Delete is Feature-scoped (Hide / Show: [_buildMultiSelectHideTargets]).
   String? _featureIdForMultiSelectKey(String key) {
     final featureId = TreeMultiSelectKeys.featureIdOf(key);
     if (featureId != null) return featureId;
@@ -20426,6 +20493,30 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     ];
   }
 
+  /// What Hide / Show of the Build Tree selection acts on: whole Features, and single Bodies ([_hidesAlone]) of Features not among them.
+  ({List<String> features, List<String> bodies}) get _buildMultiSelectHideTargets {
+    final whole = <String>{};
+    final alone = <String>{};
+    for (final key in _buildMultiSelect.selectedIds) {
+      final bodyId = TreeMultiSelectKeys.bodyIdOf(key);
+      if (bodyId != null && _hidesAlone(bodyId)) {
+        alone.add(bodyId);
+      } else if (_featureIdForMultiSelectKey(key) case final id?) {
+        whole.add(id);
+      }
+    }
+    return (
+      features: [
+        for (final feature in _features)
+          if (whole.contains(feature.id)) feature.id,
+      ],
+      bodies: [
+        for (final id in alone)
+          if (!whole.contains(baseFeatureId(id))) id,
+      ],
+    );
+  }
+
   /// The selected Occurrences still present in [_occurrences].
   List<OccurrenceDto> get _assemblyMultiSelectOccurrences => [
         for (final occurrence in _occurrences)
@@ -20436,8 +20527,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [MultiSelectActionBar.allHidden].
   bool get _multiSelectAllHidden {
     if (_buildMultiSelect.active) {
-      final ids = _buildMultiSelectFeatureIds;
-      return ids.isNotEmpty && ids.every(_hiddenFeatureIds.contains);
+      final targets = _buildMultiSelectHideTargets;
+      return (targets.features.isNotEmpty || targets.bodies.isNotEmpty) &&
+          targets.features.every(_isFeatureHidden) &&
+          targets.bodies.every(_isBodyHidden);
     }
     final occurrences = _assemblyMultiSelectOccurrences;
     return occurrences.isNotEmpty && occurrences.every((o) => o.hidden);
@@ -20474,6 +20567,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// afterwards (so the same selection can be shown again or deleted).
   Future<void> _multiSelectToggleVisibility() async {
     if (_busy || _multiSelectBusy) return;
+    if (_buildMultiSelect.active) {
+      await _askApiFeaturesAgain();
+      if (!mounted || _busy || _multiSelectBusy) return;
+    }
     final hide = !_multiSelectAllHidden;
     if (_buildMultiSelect.active) {
       _buildMultiSelectSetHidden(hide);
@@ -20486,9 +20583,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Bulk counterpart of [_toggleFeatureVisibility] - one [_setFeaturesHidden] for every selected Feature in one `setState`
   /// (so one request), and the caller refreshes the mesh just once.
   void _buildMultiSelectSetHidden(bool hide) {
-    final featureIds = _buildMultiSelectFeatureIds;
+    final (features: featureIds, bodies: bodyIds) = _buildMultiSelectHideTargets;
     setState(() {
-      _setFeaturesHidden(featureIds, hide);
+      _setFeaturesHidden(featureIds, hide, bodyIds: bodyIds);
       for (final id in featureIds) {
         _autoHiddenSketchFeatureIds.remove(id);
       }
@@ -20758,7 +20855,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     final action = await showFeatureContextMenu(
       context,
-      isHidden: _hiddenFeatureIds.contains(feature.id),
+      isHidden: _isFeatureHidden(feature.id),
       showExtrude: isSketchFeature,
       canExtrude: canExtrude,
       extrudeDisabledReason: extrudeDisabledReason,
@@ -28160,12 +28257,29 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// exception.
   Future<void> _toggleFeatureVisibility(FeatureDto feature) async {
     setState(() {
-      _setFeaturesHidden([feature.id], !_hiddenFeatureIds.contains(feature.id));
+      _setFeaturesHidden([feature.id], !_isFeatureHidden(feature.id));
       _autoHiddenSketchFeatureIds.remove(feature.id);
       _recomputeVisibleSketchGeometries();
       _recomputeCreatePlaneGeometries();
     });
     await _runGuarded(_refreshMesh);
+  }
+
+  /// Hide / Show of one Body: alone when its Feature made several ([_hidesAlone]), else the Feature. Alone it needs no new mesh: only which
+  /// of the Bodies in hand are drawn changes.
+  Future<void> _toggleBodyVisibility(String bodyId) async {
+    if (bodyId != baseFeatureId(bodyId)) await _askApiFeaturesAgain();
+    if (!mounted) return;
+    if (!_hidesAlone(bodyId)) {
+      final feature = _featureById(baseFeatureId(bodyId));
+      if (feature != null) await _toggleFeatureVisibility(feature);
+      return;
+    }
+    setState(() {
+      _setFeaturesHidden(const [], !_isBodyHidden(bodyId), bodyIds: [bodyId]);
+      _refreshBodiesHidden();
+      _markPartDirty();
+    });
   }
 
   /// Cascade-deletes [feature] and every Feature that actually transitively
@@ -28222,6 +28336,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _selectedFeatureId = null;
     }
     _hiddenFeatureIds.removeWhere((id) => !_features.any((f) => f.id == id));
+    _hiddenBodyIdsByPart[_focusPartIdOrNull]?.removeWhere((id) => !_features.any((f) => f.id == baseFeatureId(id)));
     _autoHiddenSketchFeatureIds.removeWhere((id) => !_features.any((f) => f.id == id));
     // Bug-fix: deleting the ExtrudeFeature that consumed a Sketch (see
     // _confirmExtrude's auto-hide) used to leave that Sketch stuck in
@@ -28230,8 +28345,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // hidden even once it was editable again. The Sketch was only ever
     // hidden because something depended on it; once the new last Feature
     // is unlocked again, there's nothing left to make it redundant clutter.
+    // (Bodies hidden one by one were hidden by hand: they stay.)
     if (_features.isNotEmpty && !_features.last.locked) {
-      _setFeaturesHidden([_features.last.id], false);
+      if (_hiddenFeatureIds.contains(_features.last.id)) _setFeaturesHidden([_features.last.id], false);
       _autoHiddenSketchFeatureIds.remove(_features.last.id);
     }
     _recomputeVisibleSketchGeometries();
@@ -33318,6 +33434,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _features,
       _bodies,
       sorted(_hiddenFeatureIds),
+      sorted(_hiddenBodyIds),
       sorted(_rollbackExcludedFeatureIds),
       sorted(_pendingDetailFeatureIds),
       sorted(_hiddenOriginItems),
@@ -33334,7 +33451,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// The live part's inputs (spec section 13) for the row [key], from this screen's features, bodies and hidden, rolled-back and pending sets.
   AssemblyLivePart _livePartFor(String key) {
-    final hidden = _hiddenFeatureIds;
     final rolled = _rollbackExcludedFeatureIds;
     final pending = _pendingDetailFeatureIds;
     final features = _features;
@@ -33359,7 +33475,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             movedReference: features[i].hasMovedReference,
             pendingDetail: pending.contains(features[i].id),
             rolledBack: rolled.contains(features[i].id),
-            hidden: hidden.contains(features[i].id),
+            hidden: _isFeatureHidden(features[i].id),
           ),
       ],
       // In the order of the display names (a LinkedHashMap: "Body 2" before "Body 10").
@@ -33596,14 +33712,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// Hide / Show of a live row (the bar, the desktop eye, an eye-off icon): a feature itself; a body, surface or curve through the feature
-  /// that made it (Hide / Show is feature-scoped, [baseFeatureId]); a default plane on its own.
+  /// Hide / Show of a live row (the bar, the desktop eye, an eye-off icon): a feature itself; a body through [_toggleBodyVisibility]; a surface
+  /// or curve through the feature that made it ([baseFeatureId]); a default plane on its own.
   Future<void> _toggleLiveRowVisibility(AssemblyTreeRow row) async {
     switch (row.kind) {
       case AssemblyRowKind.feature:
         final f = _featureOfRow(row);
         if (f != null) await _toggleFeatureVisibility(f);
       case AssemblyRowKind.body:
+        if (row.itemId case final id?) await _toggleBodyVisibility(id);
       case AssemblyRowKind.surface:
       case AssemblyRowKind.curve:
         final f = row.itemId == null ? null : _featureById(baseFeatureId(row.itemId!));

@@ -196,6 +196,21 @@ def test_an_assembly_from_didsa_with_something_hidden(design):
     assert found["missing"] == []
 
 
+def test_one_hidden_body_of_two_from_one_extrude(design):
+    part = design.part("Lid")
+    sketch, _ = design.sketch(part, [(0, 0), (20, 0), (20, 10), (0, 10)])
+    address = f"/sketch/sketches/{next(f for f in design.http.get(f'/document/parts/{part}/features').json() if f['id'] == sketch)['sketch_id']}"
+    points = [design.post(f"{address}/points", {"x": x, "y": y})["id"] for x, y in [(40, 0), (45, 0), (45, 10), (40, 10)]]
+    for a, b in zip(points, points[1:] + points[:1]):
+        design.post(f"{address}/lines", {"start_point_id": a, "end_point_id": b})
+    body = {"sketch_feature_id": sketch, "extrude_type": "boss", "start_distance": 0.0, "end_distance": 5.0, "target_body_ids": []}
+    made = design.post(f"/document/parts/{part}/extrude-features", body)
+    answer = design.http.patch(f"/document/parts/{part}/visibility", json={"hidden": True, "body_ids": [f"{made['id']}#1"]})
+    assert answer.status_code == 200, answer.text
+    found = read("didsa", didsa(design, part))
+    assert [(s["size_mm"], s["hidden"]) for s in found["solids"]] == [([20, 10, 5], False), ([5, 10, 5], True)]
+
+
 def test_files_that_an_assembly_needs_are_named(design):
     root, plate = design.part("Machine"), design.part("Plate")
     design.box(plate)
