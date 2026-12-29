@@ -397,18 +397,25 @@ const String sketch3DDrawingText = '''
   * Coordinates the user gives you (pasted CSV, a survey): use them as
     "points", in mm and with Y up. Ask when the unit or the up axis is not
     clear. From a file with Z up, (x, y, z) becomes (x, z, -y).
-  * For many points (a long path, a computed curve, a point cloud), or when
-    the user asks for a file, write a CSV in a ```csv block instead: first
-    line "x,y,z", then one point per line, mm, Y up, no other columns, at
-    most 1000 points. Send it as a message or file of its own, never in
-    the reply, file or zip that holds a plan. Tell them to save it, open a
-    3D Sketch, and choose "Points from a CSV file" in its menu. Ticking
-    "Join them with lines" there joins the points in the order of the file,
-    so write one file per unbranched run
-    (repeat the first point to close it); a point at a place that has one
-    already is joined to that. Points alone make no surface or solid. A
-    plan can not read a file, nor refer to points or lines imported from
-    one: anything a plan has to sweep along must be in its own "sketch_3d".''';
+  * For many points (a long path, a computed curve, a point cloud), a frame
+    of many lines, or when the user asks for a file, write a CSV in a ```csv
+    block instead: mm, Y up, no other columns, at most 1000 rows. The first
+    line says what it is:
+    - "x1,y1,z1,x2,y2,z2": each row is one line, from end to end. Use this
+      for frames and anything that branches. Rows go in any order. Lines are
+      joined where their ends have the same coordinates, so write a shared
+      corner the same each time, and split a line where another one ends on
+      it. No line twice, and none lying over another.
+    - "x,y,z": each row is one point. Ticking "Join them with lines" there
+      joins them in the order of the file: for one unbranched run (repeat
+      the first point to close it), or leave it off for loose points.
+    Send the CSV as a message or file of its own, never in the reply, file
+    or zip that holds a plan. Tell the user to save it, open a 3D Sketch,
+    and choose "Points or lines from a CSV file" in its menu. An end at a
+    place that has a point already is joined to that. This makes no surface
+    or solid. A plan can not read a file, nor refer to points or lines
+    imported from one: anything a plan has to sweep along must be in its own
+    "sketch_3d".''';
 
 /// Sweeping along one: left out while Sweep is turned off.
 const String sketch3DSweepText = '''

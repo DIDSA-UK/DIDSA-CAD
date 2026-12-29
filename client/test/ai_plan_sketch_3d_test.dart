@@ -190,19 +190,24 @@ void main() {
 
   test('the prompt tells how to give points as a CSV file, in the words of the sketcher', () {
     final screen = File('lib/sketch3d/sketch_3d_screen.dart').readAsStringSync();
-    for (final words in ['Points from a CSV file', 'Join them with lines']) {
+    for (final words in ['Points or lines from a CSV file', 'Join them with lines']) {
       expect(sketch3DDrawingText, contains(words));
       expect(screen, contains(words));
     }
-    expect(sketch3DDrawingText, contains('most $mostCsvPoints points'));
+    expect(sketch3DDrawingText, contains('most $mostCsvPoints rows'));
     // The turn it gives for Z up is the one the import makes.
     expect(sketch3DDrawingText, contains('(x, y, z) becomes (x, z, -y)'));
     expect(fromZUp([Vector3(1, 2, 3)]).single, Vector3(1, 3, -2));
-    expect(pointsFromCsv(utf8.encode('x,y,z\n0,900,0\n')).single, Vector3(0, 900, 0));
+    for (final (heading, row, areLines) in [('x,y,z', '0,900,0', false), ('x1,y1,z1,x2,y2,z2', '0,0,0,0,900,0', true)]) {
+      expect(sketch3DDrawingText, contains('"$heading"'));
+      final got = pointsFromCsv(utf8.encode('$heading\n$row\n'));
+      expect(got.areLines, areLines);
+      expect(got.points.last, Vector3(0, 900, 0));
+    }
     expect(detectPlanInAssistantText('Here:\n```csv\nx,y,z\n0,0,0\n```\n```json\n${jsonEncode({'version': 1, 'steps': [_rail]})}\n```'), isNotNull);
     for (final handoff in [false, true]) {
-      expect(buildAiScopingSystemPrompt(sketch3D: true, externalHandoff: handoff), contains('Points from a CSV file'));
-      expect(buildAiScopingSystemPrompt(externalHandoff: handoff), isNot(contains('Points from a CSV file')));
+      expect(buildAiScopingSystemPrompt(sketch3D: true, externalHandoff: handoff), contains('Points or lines from a CSV file'));
+      expect(buildAiScopingSystemPrompt(externalHandoff: handoff), isNot(contains('Points or lines from a CSV file')));
     }
   });
 

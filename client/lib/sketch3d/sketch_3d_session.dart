@@ -871,9 +871,9 @@ class Sketch3DSession extends ChangeNotifier {
   }
 
   /// Points from a file: see [Drawing.addPlaces].
-  void addPlaces(List<Vector3> places, {bool join = false}) {
+  void addPlaces(List<Vector3> places, {List<(int, int)> lines = const []}) {
     draw();
-    _doAndSit(() => drawing.addPlaces(places, join: join));
+    _doAndSit(() => drawing.addPlaces(places, lines: lines));
     fitAll();
   }
 

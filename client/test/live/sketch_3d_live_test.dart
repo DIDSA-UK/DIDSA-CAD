@@ -97,17 +97,15 @@ void main() {
     }, skip: _server == null);
   }
 
-  testWidgets('1,000 points from a file, joined', (tester) async {
+  /// A new sketch with what is in [csv].
+  Future<Sketch3DState> imported(WidgetTester tester, String csv) async {
     final h = ScreenHand(tester);
     final opened = (await tester.runAsync(() async {
       await post('/document/new', {});
       part = (await post('/document/parts', {'name': 'p'}))['id'] as String;
       return api.create(part);
     }))!;
-    await h.open(api, part, opened, csv: [
-      'x (m),y (m),z (m)',
-      for (var i = 0; i < 1000; i++) '${2 * math.cos(i / 20)},${i * 0.005},${2 * math.sin(i / 20)}',
-    ].join('\n'));
+    await h.open(api, part, opened, csv: csv);
     await h.press('csv');
     await h.press('csv-add');
     await h.answered();
@@ -115,9 +113,33 @@ void main() {
     await h.press('close');
     await h.isLeft();
     final got = (await tester.runAsync(() => api.get(part, opened.id)))!.state;
+    api.close();
+    return got;
+  }
+
+  testWidgets('1,000 points from a file, joined', (tester) async {
+    final got = await imported(tester, [
+      'x (m),y (m),z (m)',
+      for (var i = 0; i < 1000; i++) '${2 * math.cos(i / 20)},${i * 0.005},${2 * math.sin(i / 20)}',
+    ].join('\n'));
     expect(got.lines, hasLength(999));
     expect(got.points.last.at, near(Vector3(2000 * math.cos(999 / 20), 4995, 2000 * math.sin(999 / 20))));
-    api.close();
+  }, skip: _server == null);
+
+  testWidgets('a tower of 960 lines from a file, each a row', (tester) async {
+    const floors = 80;
+    List<int> at(int k, int floor) => [k == 1 || k == 2 ? 1000 : 0, floor * 1000, k >= 2 ? 1000 : 0];
+    final got = await imported(tester, [
+      'x1,y1,z1,x2,y2,z2',
+      for (var f = 0; f < floors; f++)
+        for (var k = 0; k < 4; k++) ...[
+          [...at(k, f), ...at(k, f + 1)].join(','),
+          [...at(k, f + 1), ...at((k + 1) % 4, f + 1)].join(','),
+          [...at(k, f), ...at((k + 1) % 4, f + 1)].join(','),
+        ],
+    ].join('\n'));
+    expect(got.lines, hasLength(floors * 12));
+    expect(got.points, hasLength((floors + 1) * 4 - 1), reason: 'each corner once, and the origin is there');
   }, skip: _server == null);
 
   for (final (screen, size) in [('phone', phoneSize), ('desktop', deskSize)]) {

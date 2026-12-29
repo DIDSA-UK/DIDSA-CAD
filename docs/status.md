@@ -5003,4 +5003,4 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - All of it, and what was left: `docs/3d-sketch-worker-briefs.md`, "R1. DIDSA-CAD". Tests: `test_sketch3d_steps.py`, `test_sketch_3d_references.py`, `test_sketch_3d_feature.py`, `test_ai_plan_sketch_3d.py`, `copies_test.dart`. Open: a phone, a headset, the Pi.
 
 **3D sketch: points from a CSV file** (29 Dec 2026). `client/lib/sketch3d/points_csv.dart` reads the file, `Drawing.addPlaces` makes one edit of it (`add_point`, `add_line`; nothing new on the server). See `docs/3d-sketch-scope.md`, end of section 4. Tests: `points_csv_test.dart`, and 1,000 joined points on a real server in
-`sketch_3d_live_test.dart`. Not tried on a phone. VR has no import; it shows the points and lines.
+`sketch_3d_live_test.dart`. Not tried on a phone. VR has no import; it shows the points and lines. The same day also **lines,** one on each row (`x1,y1,z1,x2,y2,z2`), for frames that branch; `CsvPoints.joined` gives the pairs. The AI's text (`sketch3DDrawingText`, also in the hand-off) tells of both.
