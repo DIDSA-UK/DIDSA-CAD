@@ -693,6 +693,7 @@ def test_visibility_takes_origin_item_ids_in_the_origin_order():
     assert response.status_code == 200, response.text
     assert response.json() == {
         "hidden_feature_ids": [],
+        "hidden_body_ids": [],
         "hidden_origin_items": ["origin", "z", "YZ"],
     }
     part = client.get(f"/document/parts/{part_id}").json()
