@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 
@@ -185,6 +186,14 @@ def check_bends(sketch: Sketch3D) -> tuple[str, str] | None:
             if used[line.id] > norm(sub(end, at[bend.point_id])) * (1 + 1e-9):
                 return bend.point_id, "bend_too_short"
     return None
+
+
+def bends_left_out(sketch: Sketch3D) -> dict[str, str]:
+    """Every bend that is not made, by point id, with why: the first that cannot be, then the first of the rest, and so on."""
+    out: dict[str, str] = {}
+    while (bad := check_bends(dataclasses.replace(sketch, bends=[b for b in sketch.bends if b.point_id not in out]))) is not None:
+        out[bad[0]] = bad[1]
+    return out
 
 
 def check_radius(bend: Bend3D) -> None:

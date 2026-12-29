@@ -5,6 +5,7 @@ import math
 
 import pytest
 
+from app.document import ai_plan_sketch_3d
 from app.sketch.store import all_sketches
 from tests.wall_helpers import client, new_part, ok, only_body, post_sweep, volume
 
@@ -167,6 +168,19 @@ def test_a_failed_sketch_fails_the_sweep_along_it() -> None:
 def test_a_disabled_3d_sketch() -> None:
     results = validate(new_part(), RAIL, disabled_kinds=["sketch_3d"])
     assert results["rail"]["error"] == {"type": "kind_disabled", "kind": "sketch_3d"}
+
+
+def test_a_large_frame_with_every_member_sized_is_not_solved_once_for_each_size(monkeypatch) -> None:
+    places = {f"p{i}_{j}_{k}": [1000 * i, 800 * j, 1200 * k] for i in range(4) for j in range(3) for k in range(3)}
+    lines = [[a, b] for a in places for b in places if sum(int(p != q) for p, q in zip(a[1:].split("_"), b[1:].split("_"))) == 1]
+    lines = [[a, b] for a, b in lines if sum(int(q) - int(p) for p, q in zip(a[1:].split("_"), b[1:].split("_"))) == 1]
+    sizes = [{"kind": "length", "points": [a, b], "value": math.dist(places[a], places[b])} for a, b in lines]
+    edits = []
+    really = ai_plan_sketch_3d.sketch_steps.edit
+    monkeypatch.setattr(ai_plan_sketch_3d.sketch_steps, "edit", lambda *a, **more: edits.append(1) or really(*a, **more))
+    made = ok(build(new_part(), {"local_id": "f", "kind": "sketch_3d", "points": places, "lines": lines, "sizes": sizes}))
+    assert len(lines) == 75 and len(made["state"]["sizes"]) == 7  # one for each step of the grid
+    assert len(edits) < 10
 
 
 def test_a_box_frame() -> None:

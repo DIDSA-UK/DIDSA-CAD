@@ -31,6 +31,10 @@ RUN if [ "$WITH_SLICER" = 1 ]; then /tmp/install_orca.sh image-libs; fi && rm /t
 COPY --from=orca /opt/slicer /opt/slicer
 RUN if [ "$WITH_SLICER" = 1 ]; then ! ldd /opt/slicer/orca/bin/orca-slicer | grep "not found"; fi
 
+# numpy's own threads win nothing on matrices as small as this server's, and where several requests or processes run at once they wait for
+# each other: 80 ms became minutes for an edit of a 3D sketch of 300 lines, four at a time on four processors.
+ENV OPENBLAS_NUM_THREADS=1
+
 WORKDIR /app
 COPY app ./app
 COPY tests ./tests

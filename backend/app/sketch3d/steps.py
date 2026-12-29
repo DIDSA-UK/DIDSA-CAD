@@ -36,7 +36,7 @@ from app.sketch3d.models import (
 from app.sketch3d.shared import Shared
 from app.sketch3d.solver import HOLDS, Equation, Problem, is_lost
 from app.sketch3d.validate import (
-    check_bends,
+    bends_left_out,
     check_id,
     check_item,
     check_line,
@@ -166,8 +166,7 @@ def _answer(sketch: Sketch3D, problem: Problem, solved: bool = True) -> Answer:
         columns = problem.columns_of[point.id]
         shared[point.id] = [numbers.setdefault(c, len(numbers) + 1) if c in can_move else 0 for c in columns]
     warnings: list[dict] = [{"type": "lost_reference", "id": item_id} for item_id in problem.lost]
-    if bend := check_bends(sketch):
-        warnings.append({"type": bend[1], "point_id": bend[0]})
+    warnings += [{"type": why, "point_id": point_id} for point_id, why in bends_left_out(sketch).items()]
     return Answer(sketch, solved, freedoms, [p for p, groups in shared.items() if any(groups)], shared, warnings=warnings)
 
 
@@ -556,10 +555,16 @@ class Work:
         problem = self._solve_with_ties()
         if self.added or any(self.made.values()):
             dropped = self._leave_out_implied(problem)
+        # A bend that was left out before this edit (the part has changed since it was made) stands in the way of nothing: it stays a warning, and
+        # goes behind the others, so that it takes only the room they leave.
+        before = {point_id for point_id in bends_left_out(self._first) if "bend " + point_id not in self.step_of}
+        self.bends = dict(sorted(self.bends.items(), key=lambda bend: bend[0] in before))
         sketch = self.state()
-        if bend := check_bends(sketch):
-            index = self.step_of.get("bend " + bend[0], self.index)
-            raise Sketch3DError("invalid_step", index=index, reason=bend[1], point_id=bend[0])
+        if left_out := bends_left_out(sketch):
+            for point_id, why in left_out.items():
+                index = self.step_of.get("bend " + point_id)
+                if index is not None or point_id not in before:
+                    raise Sketch3DError("invalid_step", index=self.index if index is None else index, reason=why, point_id=point_id)
         answer = _answer(sketch, Problem(sketch, self.resolved, self.sides))
         answer.dropped = dropped
         answer.made = {
@@ -694,10 +699,11 @@ class Work:
             problem = Problem(sketch, self.resolved, self.sides)
             others = [i for i in problem.items if all(i.id != a.id for a in asked)]
             whole = find_implied(problem, [*others, *asked], {i.id for i in asked}).whole
-            for item in asked:
-                if item.id in whole:
-                    more = {}
-                    if isinstance(item, Size3D):
-                        more["measured"] = equations.measure(item, equations.positions(sketch), self.lines, self.resolved)
-                    raise Sketch3DError("already_implied", index=self.step_of[item.id], **more)
+            if said := [item for item in asked if item.id in whole]:
+                at = equations.positions(sketch)
+                measured = {i.id: equations.measure(i, at, self.lines, self.resolved) for i in said if isinstance(i, Size3D)}
+                more = {"measured": measured[said[0].id]} if said[0].id in measured else {}
+                error = Sketch3DError("already_implied", index=self.step_of[said[0].id], **more)
+                error.implied_sizes = measured
+                raise error
         return dropped

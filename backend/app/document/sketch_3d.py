@@ -52,7 +52,7 @@ from app.sketch3d.models import (
     times,
 )
 from app.sketch3d.steps import Answer
-from app.sketch3d.validate import bend_tangent, check_bends
+from app.sketch3d.validate import bend_tangent, bends_left_out
 
 logger = logging.getLogger(__name__)
 
@@ -301,10 +301,8 @@ def drawn_edges(solved: SolvedSketch3D) -> list[TopoDS_Edge]:
 
 
 def _bends_that_fit(state: Sketch3D) -> dict[str, float]:
-    bends = {bend.point_id: bend.radius for bend in state.bends}
-    while (bad := check_bends(dataclasses.replace(state, bends=[b for b in state.bends if b.point_id in bends]))) is not None:
-        del bends[bad[0]]
-    return bends
+    left_out = bends_left_out(state)
+    return {bend.point_id: bend.radius for bend in state.bends if bend.point_id not in left_out}
 
 
 def _bent(solved: SolvedSketch3D, index_of: dict[str, int]) -> Iterator[tuple[int, PathLine]]:

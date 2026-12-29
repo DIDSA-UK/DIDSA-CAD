@@ -279,7 +279,9 @@ def _edit(sketch: Sketch3D, work: _Work) -> Sketch3D:
             )
             if not said_already:
                 raise _refused(error, work) from None
-            del work[index]
+            # All that say nothing new go at once: one solve for each made a large frame with every member sized take a minute.
+            gone = {work[index][1]["id"], *error.implied_sizes}
+            work = [one for one in work if one[1].get("id") not in gone]
 
 
 def _last(sketch: Sketch3D, work: _Work) -> Sketch3D:

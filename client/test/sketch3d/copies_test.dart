@@ -506,6 +506,17 @@ void main() {
       expect([for (final c in roundCorners(bent({'b': 350, 'c': 251}))) c.pointId], ['b']);
     });
 
+    test('a corner with a construction line stays sharp, as in a path and in what the server sends, and still takes its room', () {
+      final state = bent({'b': 350, 'c': 251}), helper = Sketch3DState(points: state.points, bends: state.bends, lines: [
+        for (final l in state.lines) l.id == 'left' ? Sketch3DLine(l.id, l.a, l.b, construction: true) : l,
+      ]);
+      expect(roundCorners(helper), isEmpty);
+      expect(sketch3DGeometry(helper).lineCurves, isEmpty);
+      final fits = Sketch3DState(points: helper.points, lines: helper.lines, bends: const [Sketch3DBend('b', 100), Sketch3DBend('c', 100)]);
+      expect([for (final c in roundCorners(fits)) c.pointId], ['c']);
+      expect(sketch3DGeometry(fits).lineCurves.keys, unorderedEquals(['beam', 'right']));
+    });
+
     test('the part view draws them round, and still has each line from corner to corner', () {
       final g = sketch3DGeometry(bent({'c': 100}));
       expect(g.lineSegments, sketch3DGeometry(portal()).lineSegments);

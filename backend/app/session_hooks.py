@@ -90,12 +90,14 @@ class SessionHooks:
             if record is not None:
                 session_id = record.session_id
                 token_request = True
+        # Where a route says that this request changed nothing (`request.state.document_unchanged`): a `dry_run` in a body, which is not read here.
+        said = scope.setdefault("state", {})
         mutating = method not in ("GET", "HEAD", "OPTIONS") and not _NON_MUTATING.search(path) and not _is_dry_run(path, scope)
 
         async def send_with_revision(message):
             if message["type"] == "http.response.start":
                 status = message.get("status", 500)
-                if has_key and mutating and 200 <= status < 300:
+                if has_key and mutating and 200 <= status < 300 and not said.get("document_unchanged"):
                     rev = revision.bump(session_id)
                 else:
                     rev = revision.current(session_id)
