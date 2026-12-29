@@ -121,8 +121,9 @@ class PlaneResizeDrag {
   final (double, double) _grabbed;
   final double _minWidth;
   final double _minHeight;
+  final bool _orthographic;
 
-  PlaneResizeDrag._(this.featureId, this.handle, this.plane, this._grabbed, this._minWidth, this._minHeight);
+  PlaneResizeDrag._(this.featureId, this.handle, this.plane, this._grabbed, this._minWidth, this._minHeight, this._orthographic);
 
   /// [ray]: the pointer's, in the plane's own frame ([localRayFromWorldRay]). Null when it does not meet the plane.
   static PlaneResizeDrag? begin(
@@ -134,7 +135,8 @@ class PlaneResizeDrag {
     required Size viewSize,
     vm.Matrix4? focus,
   }) {
-    final grabbed = _meet(ray, plane);
+    final orthographic = camera is OrthographicCamera;
+    final grabbed = _meet(ray, plane, orthographic: orthographic);
     if (grabbed == null) return null;
     final (x, y) = handle.on(plane.extent);
     double leastSide(double side, vm.Vector3 axis) {
@@ -143,12 +145,12 @@ class PlaneResizeDrag {
     }
 
     return PlaneResizeDrag._(
-      featureId, handle, plane, grabbed, leastSide(plane.extent.width, plane.xAxis), leastSide(plane.extent.height, plane.yAxis));
+      featureId, handle, plane, grabbed, leastSide(plane.extent.width, plane.xAxis), leastSide(plane.extent.height, plane.yAxis), orthographic);
   }
 
   /// The size with the pointer at [ray]; null while the ray does not meet the plane, and the last size stays.
   PlaneExtent? extentAt(vm.Ray ray) {
-    final at = _meet(ray, plane);
+    final at = _meet(ray, plane, orthographic: _orthographic);
     if (at == null) return null;
     final (dx, dy) = (at.$1 - _grabbed.$1, at.$2 - _grabbed.$2);
     final from = plane.extent;
@@ -167,13 +169,14 @@ class PlaneResizeDrag {
 }
 
 /// Where [ray] meets [plane], along its axes. Null behind the ray's start, where they are all but parallel, and for a ray that is no number
-/// (a camera zoomed in as far as single precision goes).
-(double, double)? _meet(vm.Ray ray, ResolvedPlaneGeometry plane) {
+/// (a camera zoomed in as far as single precision goes). An [orthographic] ray has no start: it begins where the depth range does, and what is
+/// behind that is under the pointer all the same.
+(double, double)? _meet(vm.Ray ray, ResolvedPlaneGeometry plane, {required bool orthographic}) {
   final along = ray.direction.normalized();
   final facing = along.dot(plane.normal);
   if (!(facing.abs() >= _leastRaySine)) return null;
   final t = (plane.origin - ray.origin).dot(plane.normal) / facing;
-  if (t < 0) return null;
+  if (t < 0 && !orthographic) return null;
   final from = ray.origin + along * t - plane.origin;
   final (x, y) = (from.dot(plane.xAxis), from.dot(plane.yAxis));
   return x.isFinite && y.isFinite ? (x, y) : null;

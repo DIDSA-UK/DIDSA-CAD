@@ -18662,6 +18662,79 @@ void main() {
           expect(extent(tester), first);
         });
 
+        testWidgets('an offset typed while a size is on its way is sent, also when Confirm comes first', (tester) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: sized, around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).onOffsetChanged!(50);
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.tap(find.text('Confirm'));
+          await settle(tester);
+          expect(backend.planePatches, hasLength(1));
+          gate.complete();
+          gate = null;
+          await settle(tester);
+          await settle(tester);
+          expect(backend.planePatches, [
+            {'extent': dragged.toList()},
+            {'offset': 50.0},
+          ]);
+        });
+
+        testWidgets('Cancel puts the size back also when the screen is left before the server answers', (tester) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: sized, around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          await tester.tap(find.text('Cancel'));
+          await settle(tester);
+          await tester.pumpWidget(const SizedBox());
+          gate.complete();
+          gate = null;
+          await settle(tester);
+          expect(backend.planePatches, hasLength(2));
+          expect(backend.planePatches.last, containsPair('extent', first.toList()));
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('Cancel keeps a size from before the panel, also one that was still on its way', (tester) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: sized, around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          await _tapTreeRow(tester, row);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+          await settle(tester);
+          expect(find.text('Edit Plane'), findsOneWidget);
+          await tester.tap(find.text('Cancel'));
+          await settle(tester);
+          gate.complete();
+          gate = null;
+          await settle(tester);
+          await settle(tester);
+          expect(backend.planePatches.last, containsPair('extent', dragged.toList()));
+          expect(extent(tester), dragged);
+        });
+
+        testWidgets('Resize is not offered while a tool holds the selection', (tester) async {
+          await openPart(tester, features: sized);
+          await tapStartCommand(tester, 'Measure', tab: 'evaluate');
+          await settle(tester);
+          viewport(tester).onCreatePlaneTap!('feature-3');
+          await settle(tester);
+          expect(find.text('Create Sketch on Plane'), findsOneWidget);
+          expect(find.text('Resize'), findsNothing);
+        });
+
         testWidgets('Confirm keeps it', (tester) async {
           final backend = await openPart(tester, features: sized);
           await edit(tester);

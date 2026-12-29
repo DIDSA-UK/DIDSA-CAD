@@ -187,6 +187,21 @@ void main() {
     expect(answers.whereType<PlaneExtent>().every((e) => e.width < 1e5 && e.height < 1e5), isTrue);
   });
 
+  test('a jump towards the viewer past where an orthographic view begins is followed', () {
+    final view = _above(tip: 1.0, perspective: false);
+    final plane = _flat();
+    view.madePlaneCorners = plane.corners.toList();
+    final camera = view.cameraFor(_size);
+    Offset screen(double x, double y) => worldToScreen(camera, _size, plane.pointAt(x, y))!;
+    final drag = PlaneResizeDrag.begin('p', PlaneHandle.minY, plane,
+        ray: camera.screenPointToRay(screen(10, -10), _size), camera: camera, viewSize: _size)!;
+    final perMm = screen(10, -11) - screen(10, -10);
+    final sizes = [for (final mm in [100, 1000, 5000]) drag.extentAt(camera.screenPointToRay(screen(10, -10) + perMm * mm.toDouble(), _size))?.minY];
+    for (final (i, mm) in [100, 1000, 5000].indexed) {
+      expect(sizes[i], closeTo(-10 - mm, mm * 0.01));
+    }
+  });
+
   test('the distance to the border is in pixels on the screen, also of a plane seen at a slant', () {
     for (final tip in [0.0, 1.1]) {
       final camera = _above(tip: tip).cameraFor(_size);
@@ -241,6 +256,7 @@ void main() {
       bool planesFirst = false,
       Map<String, ResolvedPlaneGeometry>? planes,
       vm.Matrix4? focus,
+      void Function(vm.Vector3 origin, vm.Vector3 normal)? onSection,
     }) async {
       final state = key ?? GlobalKey<PartViewportState>();
       await tester.pumpWidget(
@@ -268,6 +284,8 @@ void main() {
                   resizablePlaneFeatureId: resizable,
                   onPlaneResized: (id, extent) => resized.add((id, extent)),
                   focusWorldTransformMatrix: focus,
+                  sectionPlacementActive: onSection != null,
+                  onSectionPlacementTap: onSection,
                 ),
               ),
             ),
@@ -417,6 +435,21 @@ void main() {
       await tester.tapAt(const Offset(200, 200), kind: PointerDeviceKind.mouse);
       await tester.pump(const Duration(milliseconds: 400));
       expect(taps, ['plane plane']);
+    });
+
+    testWidgets('a section is put on what is nearest where it is tapped, not on a plane behind the face', (tester) async {
+      final key = GlobalKey<PartViewportState>();
+      late double z;
+      for (final (height, onFace, onBorder) in [(-3.0, 0.0, 0.0), (3.0, 3.0, 3.0)]) {
+        final state = await pump(tester,
+            key: key, resizable: null, planesFirst: true, planes: {'plane': _flat(const PlaneExtent(-7, -7, 7, 7), height)}, onSection: (origin, _) => z = origin.z);
+        for (final (x, y, wanted) in [(0.0, 0.0, onFace), (-6.8, 0.0, onBorder)]) {
+          z = double.nan;
+          await tester.tapAt(state.debugScreenOf(vm.Vector3(x, y, height))!);
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(z, closeTo(wanted, 1e-3), reason: 'plane at $height, tapped at $x');
+        }
+      }
     });
   });
 }

@@ -5353,7 +5353,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // first, ahead of every other tap target below, same "this panel is
     // live for the whole time it's open" precedence [MoveBodyPanel]'s own
     // rotation-axis pick already has. Tries, in order: a fixed reference
-    // plane, an existing created Plane, then a planar Body face (a curved
+    // plane, an existing created Plane in front of the model, then a planar Body face (a curved
     // face is silently rejected - falls through to whatever this tap would
     // ordinarily hit instead, mirroring how a curved-face tap already has
     // no effect for Create Plane's own `offsetFace` mode).
@@ -5369,14 +5369,6 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         );
         return;
       }
-      final createHit = hitTestCreatePlanes(localRay, widget.createPlanes);
-      if (createHit != null) {
-        final geometry = widget.createPlanes[createHit.featureId];
-        if (geometry != null) {
-          widget.onSectionPlacementTap!(geometry.origin, geometry.normal);
-          return;
-        }
-      }
       final faceHit = hitTestBodies(
         ray: localRay,
         viewportSize: _viewportSize,
@@ -5386,6 +5378,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         orthographicHalfHeight: _orthographicHalfHeightOf(camera),
         fovRadiansY: _perspectiveFovOf(camera),
       );
+      // A created Plane may be as large as the part, so it is picked over the model as everywhere, and never through it.
+      final createHit = _createPlaneHit(localRay, overModel: faceHit != null);
+      if (createHit != null && (faceHit == null || createHit.rayT * ray.direction.length <= faceHit.rayT)) {
+        final geometry = widget.createPlanes[createHit.featureId];
+        if (geometry != null) {
+          widget.onSectionPlacementTap!(geometry.origin, geometry.normal);
+          return;
+        }
+      }
       if (faceHit != null && faceHit.entity.kind == SelectionEntityKind.face) {
         final normal = _bodyFaceNormal(faceHit.entity.bodyId, faceHit.entity.id);
         if (normal != null) {

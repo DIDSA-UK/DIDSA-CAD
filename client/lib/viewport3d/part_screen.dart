@@ -12320,12 +12320,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Whether the server keeps the size of the made plane [featureId] (`plane.extent`: an older one answers none) and it is in sight.
   bool _canSizePlane(String featureId) => _createPlaneGeometries.containsKey(featureId) && _featureById(featureId)?.extent != null;
 
+  /// Whether a plane selected alone may have handles: no tool is open that the selection belongs to.
+  bool get _noToolHoldsSelection =>
+      !_createPlaneActive &&
+      !_anyToolOpen &&
+      !_mateActive &&
+      !_mateEditActive &&
+      !_componentPatternPickingSources &&
+      !_componentPatternPanelActive;
+
   /// The made plane with handles ([PartViewport.resizablePlaneFeatureId]): the one the Plane panel is open on, or the only thing selected.
   String? get _resizablePlaneId {
     final String? id;
     if (_createPlaneActive) {
       id = _previewCreatePlaneFeatureId;
-    } else if (_anyToolOpen || _mateActive || _mateEditActive || _componentPatternPickingSources || _componentPatternPanelActive) {
+    } else if (!_noToolHoldsSelection) {
       id = null;
     } else {
       final only = _selectedEntities.length == 1 ? _selectedEntities.single : null;
@@ -16787,7 +16796,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Feature that may have Sketches (and their own downstream Extrudes)
   /// depending on it.
   Future<void> _showCreatePlaneContextSheet(String featureId, {Offset? at}) async {
-    final action = await showCreatePlaneContextSheet(context, featureId: featureId, canResize: _canSizePlane(featureId), at: at);
+    final action = await showCreatePlaneContextSheet(
+      context,
+      featureId: featureId,
+      canResize: _noToolHoldsSelection && _canSizePlane(featureId), // it takes the place of what is selected
+      at: at,
+    );
     if (!mounted) return;
     setState(() => _selectedCreatePlaneFeatureId = null);
     if (action == CreatePlaneContextSheetAction.newSketch) {
@@ -23248,7 +23262,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         edgeRef: feature.edgeRef,
         vertexRef: feature.vertexRef,
         pointRefs: feature.pointRefs,
-        extent: feature.extent,
+        extent: _planeExtentsSent[feature.id]?.toList() ?? feature.extent, // a size on its way is the one from before the panel
       );
       _entitiesBeforeCreatePlane = _selectedEntities;
       _selectedEntities = {};
@@ -23263,9 +23277,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _onCreatePlaneOffsetChanged(double offset) {
     _createPlaneOffset = offset;
     _createPlaneDebounce?.cancel();
-    _createPlaneDebounce = Timer(const Duration(milliseconds: 500), () {
-      _afterPlaneCalls(_ensureCreatePlaneOffsetUpdated);
-    });
+    _createPlaneDebounce = Timer(const Duration(milliseconds: 500), _sendCreatePlaneOffset);
   }
 
   /// [_onCreatePlaneOffsetChanged]'s counterpart for [CreatePlaneMode.
@@ -23275,33 +23287,30 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _createPlaneCurveFeatureId = curveFeatureId;
     _createPlaneCurveParameter = curveParameter;
     _createPlaneDebounce?.cancel();
-    _createPlaneDebounce = Timer(const Duration(milliseconds: 500), () {
-      _afterPlaneCalls(_ensureCreatePlaneCurveParameterUpdated);
-    });
+    _createPlaneDebounce = Timer(const Duration(milliseconds: 500), _sendCreatePlaneCurveParameter);
   }
 
-  Future<void> _ensureCreatePlaneOffsetUpdated() async {
-    final part = _part;
+  /// Queued, with what it sends read now: the panel may be confirmed before its turn comes ([_planeCalls]).
+  void _sendCreatePlaneOffset() {
     final featureId = _previewCreatePlaneFeatureId;
-    if (part == null || featureId == null) return;
-    await _api.updateCreatePlaneFeature(_focusPartId, featureId, offset: _createPlaneOffset);
-    await _refreshFeatures();
+    if (_part == null || featureId == null) return;
+    final (partId, offset) = (_focusPartId, _createPlaneOffset);
+    unawaited(_afterPlaneCalls(() async {
+      await _api.updateCreatePlaneFeature(partId, featureId, offset: offset);
+      await _refreshFeatures();
+    }));
   }
 
-  /// [_ensureCreatePlaneOffsetUpdated]'s counterpart for [CreatePlaneMode.
-  /// normalToCurveFeatureAtParameter].
-  Future<void> _ensureCreatePlaneCurveParameterUpdated() async {
-    final part = _part;
+  /// [_sendCreatePlaneOffset]'s counterpart for [CreatePlaneMode.normalToCurveFeatureAtParameter].
+  void _sendCreatePlaneCurveParameter() {
     final featureId = _previewCreatePlaneFeatureId;
     final curveFeatureId = _createPlaneCurveFeatureId;
-    if (part == null || featureId == null || curveFeatureId == null) return;
-    await _api.updateCreatePlaneFeature(
-      _focusPartId,
-      featureId,
-      curveFeatureId: curveFeatureId,
-      curveParameter: _createPlaneCurveParameter,
-    );
-    await _refreshFeatures();
+    if (_part == null || featureId == null || curveFeatureId == null) return;
+    final (partId, parameter) = (_focusPartId, _createPlaneCurveParameter);
+    unawaited(_afterPlaneCalls(() async {
+      await _api.updateCreatePlaneFeature(partId, featureId, curveFeatureId: curveFeatureId, curveParameter: parameter);
+      await _refreshFeatures();
+    }));
   }
 
   /// Keeps the just-created/edited Feature (it's already fully persisted -
@@ -23321,6 +23330,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _editingCreatePlaneFeatureId = null;
       _createPlaneEditSnapshot = null;
     });
+    await _planeCalls; // The model is built again after the last of them.
+    if (!mounted) return;
     await _endRollback();
   }
 
@@ -23344,12 +23355,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _editingCreatePlaneFeatureId = null;
       _createPlaneEditSnapshot = null;
     });
+    final partId = part == null ? null : _focusPartId;
     await _planeCalls; // A size on its way must not arrive after what is put back.
-    if (part != null && previewId != null) {
-      if (wasEditing && editSnapshot != null) {
-        await _runGuarded(() async {
+    if (partId != null && previewId != null) {
+      Future<void> putBack() async {
+        if (wasEditing && editSnapshot != null) {
           await _api.updateCreatePlaneFeature(
-            _focusPartId,
+            partId,
             previewId,
             faceRefs: editSnapshot.faceRefs,
             offset: editSnapshot.offset,
@@ -23360,15 +23372,26 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             pointRefs: editSnapshot.pointRefs,
             extent: editSnapshot.extent,
           );
-          await _refreshFeatures();
-        });
-      } else {
-        await _runGuarded(() async {
-          await _api.deleteFeature(_focusPartId, previewId);
-          await _refreshFeatures();
-        });
+        } else {
+          await _api.deleteFeature(partId, previewId);
+        }
       }
+
+      if (!mounted) {
+        // The screen was left while it waited: the part is put back all the same.
+        try {
+          await putBack();
+        } on ApiException catch (e) {
+          debugPrint('[PartScreen] the plane $previewId was not put back: ${e.message}');
+        }
+        return;
+      }
+      await _runGuarded(() async {
+        await putBack();
+        await _refreshFeatures();
+      });
     }
+    if (!mounted) return;
     await _endRollback();
   }
 
