@@ -467,11 +467,13 @@ def resolve_normal_to_line_at_point(
     end = sketch.points[line.end_point_id]
 
     dx, dy = end.x - start.x, end.y - start.y
-    direction = _basis_vector(basis, dx, dy)
+    return plane_square_to(basis_point(basis, point.x, point.y), _basis_vector(basis, dx, dy))
+
+
+def plane_square_to(origin: Vector3, direction: Vector3) -> ResolvedPlane:
+    """The plane through `origin` square to `direction` (of any length above nothing). It has no in-plane direction of its own to inherit."""
     length = math.sqrt(sum(c * c for c in direction))
     normal = tuple(c / length for c in direction)
-
-    origin = basis_point(basis, point.x, point.y)
     x_axis, y_axis = arbitrary_perpendicular_basis(normal)
     return ResolvedPlane(origin=origin, normal=normal, x_axis=x_axis, y_axis=y_axis)
 

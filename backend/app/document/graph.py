@@ -1149,7 +1149,7 @@ def _create_plane_dependencies(part: Part, feature: CreatePlaneFeature) -> tuple
       SketchFeature wrapping its `sketch_point_ref`'s `sketch_id`.
     - `NORMAL_TO_LINE_AT_POINT`: the SketchFeature wrapping `line_ref`'s
       `sketch_id` (`line_ref`/`point_ref` always share one Sketch by
-      construction - see `app.document.router._validate_create_plane_payload`).
+      construction - see `app.document.router._validate_create_plane_payload`), or the Sketch3DFeature of `sketch_3d_line_ref`.
     """
     if feature.plane_type in (PlaneType.OFFSET_FACE, PlaneType.MIDPLANE) and feature.face_refs:
         deps = {_plane_ref_dependency(ref) for ref in feature.face_refs}
@@ -1179,6 +1179,8 @@ def _create_plane_dependencies(part: Part, feature: CreatePlaneFeature) -> tuple
         return tuple(deps)
     if feature.plane_type == PlaneType.NORMAL_TO_CURVE_FEATURE_AT_PARAMETER:
         return (feature.curve_feature_id,) if feature.curve_feature_id is not None else ()
+    if feature.sketch_3d_line_ref is not None and feature.sketch_3d_point_ref is not None:
+        return tuple({feature.sketch_3d_line_ref.feature_id, feature.sketch_3d_point_ref.feature_id})
     if feature.line_ref is not None:
         sketch_feature_id = sketch_feature_id_for_sketch(part, feature.line_ref.sketch_id)
         return (sketch_feature_id,) if sketch_feature_id is not None else ()

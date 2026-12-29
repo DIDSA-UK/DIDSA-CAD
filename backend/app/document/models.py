@@ -701,6 +701,9 @@ class CreatePlaneFeature(Feature):
     # `PlaneType.NORMAL_TO_CURVE_FEATURE_AT_PARAMETER`'s own doc comment.
     curve_feature_id: str | None = None
     curve_parameter: float | None = None
+    # NORMAL_TO_LINE_AT_POINT only: a line of a 3D sketch and one of its ends, instead of `line_ref` and `point_ref`. Both or neither.
+    sketch_3d_line_ref: Sketch3DEntityRef | None = None
+    sketch_3d_point_ref: Sketch3DEntityRef | None = None
 
     @property
     def type(self) -> str:

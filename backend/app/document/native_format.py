@@ -1581,6 +1581,12 @@ def _feature_to_dict(feature: Feature) -> dict:
             "point_refs": [_point_ref_to_dict(r) for r in feature.point_refs],
             "curve_feature_id": feature.curve_feature_id,
             "curve_parameter": feature.curve_parameter,
+            # Written only when set: a file without a 3D sketch is byte for byte what it was.
+            **{
+                key: _sketch_3d_entity_ref_to_dict(ref)
+                for key, ref in (("sketch_3d_line_ref", feature.sketch_3d_line_ref), ("sketch_3d_point_ref", feature.sketch_3d_point_ref))
+                if ref is not None
+            },
         }
     if isinstance(feature, CurveFeature):
         return {
@@ -2018,6 +2024,8 @@ def _feature_from_dict(data: dict) -> Feature:
             point_refs=[_point_ref_from_dict(r) for r in data.get("point_refs", [])],
             curve_feature_id=data.get("curve_feature_id"),
             curve_parameter=data.get("curve_parameter"),
+            sketch_3d_line_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_line_ref"]) if data.get("sketch_3d_line_ref") else None,
+            sketch_3d_point_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_point_ref"]) if data.get("sketch_3d_point_ref") else None,
         )
     if feature_type == "curve":
         return CurveFeature(

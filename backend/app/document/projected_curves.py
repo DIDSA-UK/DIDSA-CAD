@@ -13,6 +13,7 @@ import math
 
 from app.sketch.models import Arc, Circle, Ellipse, EllipseArc, Line, Spline, Sketch
 from app.sketch.projection import ProjectedEntity, Vec2
+from app.sketch3d.models import SAME_PLACE
 
 # Two positions closer than this (mm) are the same Point: the ends a copy shares with a vertex reference or with another copy made by the same convert.
 POINT_MATCH = 1e-6
@@ -361,6 +362,13 @@ def project_source_entity(
     from app.sketch.projection import ProjectedEntity, project_edge_onto_sketch
     from app.sketch.store import all_sketches
 
+    from app.document.models import Sketch3DFeature
+
+    source_3d = part.get_feature(source_feature_id)
+    if isinstance(source_3d, Sketch3DFeature):
+        if not source_is_upstream(part, sketch_feature_id_for_sketch(part, target_sketch.id), source_feature_id):
+            return "source_after_sketch", None
+        return _project_sketch_3d_entity(part, source_3d, source_entity_id, basis, cache={} if cache is None else cache)
     feature = _source_sketch_feature(part, source_feature_id)
     source = all_sketches().get(feature.sketch_id) if feature is not None else None
     if source is None:
@@ -383,3 +391,37 @@ def project_source_entity(
         return "source_entity_deleted", None
     world = basis_point_to_world(source_basis, point.x, point.y)
     return None, [ProjectedEntity(kind="point", start=world_point_to_basis(basis, (world.X(), world.Y(), world.Z())))]
+
+
+def solved_source_sketch_3d(part, feature):
+    """A 3D sketch as a source: solved against the Part as it stood right after it, as `source_sketch_basis` is for a 2D one."""
+    from app.document.extrude import compute_part_bodies
+    from app.document.graph import excluded_feature_ids_after
+    from app.document.sketch_3d import resolved_sketch_3d
+
+    excluded = excluded_feature_ids_after(part, feature.id)
+    return resolved_sketch_3d(part, feature, compute_part_bodies(part, excluded), excluded)
+
+
+def _project_sketch_3d_entity(part, feature, entity_id: str, basis, *, cache: dict):
+    """`project_source_entity` for a line or a point of a 3D sketch (`origin` included). A line goes corner to corner, whatever its bends; one
+    square to `basis` has no length there (`source_degenerate`: it can still be taken as a point, by its ends)."""
+    from app.document.plane_geometry import world_point_to_basis
+    from app.document.sketch_3d import line_edge
+    from app.sketch.projection import ProjectedEntity, project_edge_onto_sketch
+
+    if feature.id not in cache:
+        solved = solved_source_sketch_3d(part, feature)
+        cache[feature.id] = (solved.places(), {line.id: line for line in solved.answer.state.lines})
+    places, lines = cache[feature.id]
+    line = lines.get(entity_id)
+    if line is not None:
+        a, b = places[line.a], places[line.b]
+        if math.dist(a, b) < SAME_PLACE:
+            return "source_degenerate", None
+        projected = project_edge_onto_sketch(line_edge(a, b), basis)
+        return ("source_degenerate", None) if any(entity.kind == "point" for entity in projected) else (None, projected)
+    place = places.get(entity_id)
+    if place is None:
+        return "source_entity_deleted", None
+    return None, [ProjectedEntity(kind="point", start=world_point_to_basis(basis, place))]

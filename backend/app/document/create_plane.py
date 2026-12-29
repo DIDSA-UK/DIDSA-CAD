@@ -56,6 +56,7 @@ from app.document.face_normal import plane_axis_points_inward
 from app.document.extrude import compute_part_bodies, resolve_subshape_from_bodies
 from app.document.graph import sketch_feature_id_for_sketch
 from app.document.models import (
+    Sketch3DEntityRef,
     CreatePlaneFeature,
     Part,
     PlaneRef,
@@ -73,6 +74,7 @@ from app.document.plane_geometry import (
     basis_point,
     oriented_basis_for_plane,
     resolve_normal_to_arc_at_point,
+    plane_square_to,
     resolve_normal_to_line_at_point,
     resolve_three_points,
     sketch_basis_for_plane,
@@ -93,6 +95,7 @@ from app.sketch.reference_signature import (
     shape_distance,
 )
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
+from app.sketch3d.models import SAME_PLACE
 
 if TYPE_CHECKING:
     from app.document.reference_history import ReferenceHistory
@@ -1224,12 +1227,40 @@ def resolve_create_plane_from_bodies(
         return resolve_normal_to_curve_feature_at_parameter_from_bodies(
             part, bodies, feature.curve_feature_id, feature.curve_parameter, excluded_feature_ids
         )
+    if feature.sketch_3d_line_ref is not None:
+        assert feature.sketch_3d_point_ref is not None
+        return _resolve_normal_to_sketch_3d_line(part, feature.sketch_3d_line_ref, feature.sketch_3d_point_ref, bodies, excluded_feature_ids)
     assert feature.line_ref is not None and feature.point_ref is not None
     sketch = get_sketch_or_404(feature.line_ref.sketch_id)
     basis = basis_for_sketch(part, sketch, bodies, excluded_feature_ids)
     if feature.plane_type == PlaneType.NORMAL_TO_CURVE_AT_POINT:
         return resolve_normal_to_arc_at_point(feature.line_ref, feature.point_ref, basis)
     return resolve_normal_to_line_at_point(feature.line_ref, feature.point_ref, basis)
+
+
+def _resolve_normal_to_sketch_3d_line(
+    part: Part,
+    line_ref: Sketch3DEntityRef,
+    point_ref: Sketch3DEntityRef,
+    bodies: dict[str, TopoDS_Shape],
+    excluded_feature_ids: frozenset[str],
+) -> ResolvedPlane:
+    """NORMAL_TO_LINE_AT_POINT on a 3D sketch: square to the line (from its `a` to its `b`) at the end named. 422 `point_not_on_line` for a point
+    that is not an end of it, and `collinear_points` (as three points in one place) for a line of no length."""
+    from app.document.sketch_3d import line_ends, point_position
+
+    a, b = line_ends(part, line_ref, bodies, excluded_feature_ids)
+    origin = point_position(part, point_ref, bodies, excluded_feature_ids)
+    line = next(line for line in part.get_feature(line_ref.feature_id).state.lines if line.id == line_ref.entity_id)
+    if point_ref.feature_id != line_ref.feature_id or point_ref.entity_id not in (line.a, line.b):
+        raise HTTPException(
+            status_code=422,
+            detail={"type": "point_not_on_line", "feature_id": line_ref.feature_id, "line_id": line_ref.entity_id, "point_id": point_ref.entity_id},
+        )
+    direction = tuple(q - p for p, q in zip(a, b))
+    if math.dist(a, b) < SAME_PLACE:
+        raise HTTPException(status_code=422, detail={"type": "collinear_points"})
+    return plane_square_to(origin, direction)
 
 
 def resolve_create_plane(

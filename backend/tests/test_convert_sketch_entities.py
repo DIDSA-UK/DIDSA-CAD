@@ -6,11 +6,22 @@ Needs a real pythonocc-core environment."""
 import math
 
 import pytest
+from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
+from OCC.Core.GeomAbs import GeomAbs_Plane
+from OCC.Core.TopAbs import TopAbs_FACE
+from OCC.Core.TopoDS import topods
 
 from app.document.native_format import sketch_to_dict
 from app.sketch.store import all_sketches
 from tests.test_convert_projected_body_edge import COS30, _part, _tilted_sketch
+from tests.sketch3d_support import line as line3
+from tests.sketch3d_support import point, rel
+from tests.test_extrude_end_conditions import block, refused
 from tests.test_reference_identity import _feature, _json, client
+from tests.test_sketch_3d_feature import edit as edit3
+from tests.test_sketch_3d_feature import edited, new_sketch_3d
+from tests.test_sketch_3d_references import corner, subshapes
+from tests.wall_helpers import bodies, chain, new_part, ok, post_extrude
 
 
 def _sketch(part_id: str, **where):
@@ -373,3 +384,114 @@ def test_a_copy_that_would_change_kind_is_flagged_lost_and_kept():
     assert _xy(_points(target), ellipse["center_point_id"]) == pytest.approx(before)
     # The lines are still lines: they followed.
     assert _xy(_points(target), items[ids["right"]]["line"]["end_point_id"]) == pytest.approx((20.0, 10.0))
+
+
+# --- a 3D sketch as the source (bug report 29 Dec, brief B) ----------------------------------------------------------------------
+
+# A sloping line, a line square to XY, a construction line and a loose point.
+SPACE = [point("a", 0, 0, 10), point("b", 30, 20, 40), point("c", 30, 20, 90), point("d", 5, 6, 7), point("e", 8, 9, 7), point("p", 4, 8, 12)]
+SPACE += [line3("ab", "a", "b"), line3("bc", "b", "c"), line3("de", "d", "e", construction=True)]
+
+
+def _space(part_id: str) -> dict:
+    return new_sketch_3d(part_id, *SPACE)
+
+
+def _line_ends(target: dict, item: dict):
+    points = _points(target)
+    return _xy(points, item["line"]["start_point_id"]), _xy(points, item["line"]["end_point_id"])
+
+
+def test_a_whole_3d_sketch_converts_as_its_lines_and_loose_points():
+    part_id = _part()
+    source = _space(part_id)
+    target = _sketch(part_id)
+    data = _json(_convert(part_id, target, source))
+    items = _by_source(data["items"])
+    assert set(items) == {"ab", "p"}  # the construction line was not asked for, the one square to XY is skipped
+    assert [(s["entity_id"], s["reason"]) for s in data["skipped"]] == [("bc", "degenerate")]
+    assert "one of its ends" in data["skipped"][0]["message"]
+    assert _line_ends(target, items["ab"]) == (pytest.approx((0, 0)), pytest.approx((30, 20)))
+    assert _xy(_points(target), items["p"]["point"]["id"]) == pytest.approx((4, 8))
+
+
+def test_points_and_the_origin_of_a_3d_sketch_convert_onto_a_sloping_plane_and_follow():
+    part_id = _part()
+    source = _space(part_id)
+    target = _tilted_sketch(part_id)
+    before = _json(_convert(part_id, target, source, entity_ids=["c", "origin", "nope"], reference=True, construction=True))
+    items = _by_source(before["items"])
+    assert set(items) == {"c", "origin"} and [s["reason"] for s in before["skipped"]] == ["not_found"]
+    copy = items["c"]["point"]["id"]
+    first = _xy(_points(target), copy)
+    assert first[0] == pytest.approx(30)
+    again = _by_source(_json(_convert(part_id, target, source, entity_ids=["c"]))["items"])
+    assert again["c"]["point"]["id"] == copy  # asked twice: the same copy
+    edited(part_id, source, {"op": "move", "points": {"c": [45, 20, 90]}})
+    listed = _feature(part_id, target["id"])
+    assert not listed["has_lost_reference"], listed
+    assert _xy(_points(target), copy) == pytest.approx((45, first[1]))
+
+
+def _is_at_z(face, z: float) -> bool:
+    surface = BRepAdaptor_Surface(topods.Face(face))
+    if surface.GetType() != GeomAbs_Plane:
+        return False
+    plane = surface.Plane()
+    return abs(plane.Location().Z() - z) < 1e-6 and abs(plane.Axis().Direction().Z()) > 0.99
+
+
+def test_a_3d_point_converts_onto_a_face():
+    part_id = new_part()
+    source = _space(part_id)
+    base = block(part_id, 200, 240)
+    top = next(i for i, face in enumerate(subshapes(bodies(part_id)[base["id"]], TopAbs_FACE)) if _is_at_z(face, 20))
+    plane = _json(
+        client.post(
+            f"/document/parts/{part_id}/create-plane-features",
+            json={"plane_type": "offset_face", "face_refs": [{"face_ref": {"body_id": base["id"], "shape_type": "face", "index": top}}], "offset": 0},
+        )
+    )
+    target = _sketch(part_id, plane_feature_id=plane["id"])
+    items = _by_source(_json(_convert(part_id, target, source, entity_ids=["b"]))["items"])
+    point_id = items["b"]["point"]["id"]
+    x, y = _xy(_points(target), point_id)
+    world = [plane["origin"][i] + x * plane["x_axis"][i] + y * plane["y_axis"][i] for i in range(3)]
+    assert world == pytest.approx((30, 20, 20))
+
+
+def test_a_3d_line_that_turns_square_and_a_deleted_one_are_lost():
+    part_id = _part()
+    source = _space(part_id)
+    target = _sketch(part_id)
+    items = _by_source(_json(_convert(part_id, target, source, entity_ids=["ab", "p"]))["items"])
+    ends = _line_ends(target, items["ab"])
+    edited(part_id, source, {"op": "move", "points": {"b": [0, 0, 40]}})
+    listed = _feature(part_id, target["id"])
+    assert listed["has_lost_reference"] and set(listed["reference_reasons"].values()) == {"source_degenerate"}
+    assert _line_ends(target, items["ab"]) == ends  # kept where it was
+    edited(part_id, source, {"op": "delete", "ids": ["ab", "p"]})
+    assert set(_feature(part_id, target["id"])["reference_reasons"].values()) == {"source_entity_deleted"}
+    _json(client.delete(f"/document/parts/{part_id}/features/{source['id']}/cascade"))
+    listed = _feature(part_id, target["id"])
+    assert set(listed["reference_reasons"].values()) == {"source_sketch_missing"}
+
+
+def test_a_later_3d_sketch_is_refused():
+    part_id = _part()
+    target = _sketch(part_id)
+    source = _space(part_id)
+    answer = _convert(part_id, target, source)
+    assert answer.status_code == 422 and answer.json()["detail"]["type"] == "source_after_sketch"
+
+
+def test_the_3d_sketch_cannot_follow_a_body_made_by_the_sketch_that_copied_it():
+    part_id = new_part()
+    source = _space(part_id)
+    target = _sketch(part_id)
+    _json(_convert(part_id, target, source, entity_ids=["p"], reference=True, construction=True))
+    chain(target, [(0, 0), (20, 0), (20, 20), (0, 20)], True)
+    made = ok(post_extrude(part_id, target))
+    step = rel("r", "follow", ["b"], part=corner(part_id, made["id"], 20, 20, 10))
+    assert refused(edit3(part_id, source, step)) == {"type": "invalid_step", "index": 0, "reason": "reference_not_upstream"}
+    assert not _feature(part_id, target["id"])["has_lost_reference"]
