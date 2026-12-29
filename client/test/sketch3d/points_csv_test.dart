@@ -16,7 +16,7 @@ import 'screen_hand.dart';
 void main() {
   group('a file', () {
     void gives(String name, String text, List<List<double>> want) => test(name, () {
-          final got = pointsFromCsv(utf8.encode(text));
+          final got = pointsFromCsv(utf8.encode(text)).points;
           expect(got, hasLength(want.length));
           for (final (i, p) in got.indexed) {
             expect(p, near(Vector3.array(want[i])));
@@ -43,6 +43,18 @@ void main() {
     refuses('a heading without Y', 'x,z\n1,2', 'no column Y');
     refuses('an unknown unit', 'x (furlong),y,z\n1,2,3', 'furlong');
     refuses('too far', '1,2,30000000', 'further out');
+    const six = 'x1,y1,z1,x2,y2,z2';
+    test('a heading with two ends makes every row a line', () {
+      final got = pointsFromCsv(utf8.encode('Z2 (m);x1;y1;z1;x2;y2;mark\n3;0;0;0;1,5;0;a\n0;1,5;0;3000;0;0;b'));
+      expect(got.areLines, isTrue);
+      expect(got.points, [near(Vector3(0, 0, 0)), near(Vector3(1.5, 0, 3000)), near(Vector3(1.5, 0, 3000)), near(Vector3(0, 0, 0))]);
+      expect(got.joined(), [(0, 1), (2, 3)]);
+    });
+    refuses('a line without an end', '$six\n0,0,0,1,1,1\n0,0,0,5,5', 'Line 3: there is no Z2');
+    refuses('a line of no length', '$six\n1,2,3,1,2,3', 'Line 2: it starts and ends at the same place');
+    refuses('half a heading for lines', 'x1,y1,z1,x2,y2\n0,0,0,1,1', 'no column Z2');
+    refuses('six columns without a heading', '0,0,0,1,1,1', 'x1, y1, z1, x2, y2, z2 for lines');
+    refuses('too many lines', [six, ...List.filled(1001, '0,0,0,1,2,3')].join('\n'), 'more than 1,000 lines');
     refuses('too many', List.filled(1001, '1,2,3').join('\n'), 'more than 1,000');
     test('what is not text', () => expect(() => pointsFromCsv([0xFF, 0xFE, 0x31, 0x00]), throwsA(isA<PointsCsvException>())));
   });
@@ -98,6 +110,30 @@ void main() {
       await h.answered();
       expect(there().lines, isEmpty);
       expect([for (final p in there().points) p.at], [near(Vector3(0, 1000, 0)), near(Vector3(0, 1000, -300))]);
+    });
+
+    testWidgets('lines in any order: branches, a brace and a loose piece, each corner once', (tester) async {
+      final h = await open(tester, 'x1,y1,z1,x2,y2,z2\n6000,2500,0,6000,0,0\n0,0,0,0,2500,0\n0,2500,0,6000,2500,0\n0,2500,0,6000,0,0\n6000,0,0,0,2500,0\n0,2500,0,0,2500,4000\n9000,0,0,9000,0,500');
+      await h.press('csv');
+      expect(find.text('7 lines'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sketch3d-csv-join')), findsNothing);
+      await h.press('csv-add');
+      await h.answered();
+      expect(
+          lines(there()),
+          pieces([
+            ([6000, 2500, 0], [6000, 0, 0]),
+            ([0, 0, 0], [0, 2500, 0]),
+            ([0, 2500, 0], [6000, 2500, 0]),
+            ([0, 2500, 0], [6000, 0, 0]),
+            ([0, 2500, 0], [0, 2500, 4000]),
+            ([9000, 0, 0], [9000, 0, 500]),
+          ]));
+      expect(there().lines, hasLength(6), reason: 'the one that was there twice is there once');
+      expect(there().points, hasLength(6));
+      await h.press('undo');
+      await h.answered();
+      expect(there().points, isEmpty);
     });
 
     testWidgets('a second time adds nothing; a closed outline closes on its first point', (tester) async {

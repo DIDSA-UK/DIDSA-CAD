@@ -303,18 +303,19 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
   // Points from a file.
 
   Future<void> _importCsv() async {
-    final List<Vector3> points;
+    final CsvPoints file;
     try {
       final bytes = await widget.pickCsv();
       if (bytes == null) return;
-      points = pointsFromCsv(bytes);
+      file = pointsFromCsv(bytes);
     } on PointsCsvException catch (e) {
       return _sayNoCsv(e.message);
     } catch (_) {
       return _sayNoCsv('The file could not be read');
     }
     if (!mounted || _leaving) return;
-    var join = points.length > 1, zUp = false;
+    final points = file.points, choose = !file.areLines && points.length > 1, count = file.areLines ? points.length ~/ 2 : points.length;
+    var join = choose, zUp = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(builder: (context, setState) {
@@ -325,11 +326,11 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
         }
         final size = high - low;
         return AlertDialog(
-          title: Text(points.length == 1 ? '1 point' : '${points.length} points'),
+          title: Text('$count ${file.areLines ? 'line' : 'point'}${count == 1 ? '' : 's'}'),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('They reach over ${[for (var k = 0; k < 3; k++) '${axisNames[k]} ${plainNumber(size[k])}'].join(', ')} mm.', key: const ValueKey('sketch3d-csv-size')),
-              if (points.length > 1)
+              if (choose)
                 CheckboxListTile(
                     key: const ValueKey('sketch3d-csv-join'),
                     contentPadding: EdgeInsets.zero,
@@ -352,7 +353,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
         );
       }),
     );
-    if (ok == true && mounted && !_leaving) session.addPlaces(zUp ? fromZUp(points) : points, join: join);
+    if (ok == true && mounted && !_leaving) session.addPlaces(zUp ? fromZUp(points) : points, lines: file.joined(inOrder: join));
   }
 
   void _sayNoCsv(String why) {
@@ -490,7 +491,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
           tooltip: 'More',
           padding: EdgeInsets.zero,
           itemBuilder: (context) => [
-            PopupMenuItem(key: const ValueKey('sketch3d-csv'), onTap: () => unawaited(_importCsv()), child: const Text('Points from a CSV file')),
+            PopupMenuItem(key: const ValueKey('sketch3d-csv'), onTap: () => unawaited(_importCsv()), child: const Text('Points or lines from a CSV file')),
             PopupMenuItem(key: const ValueKey('sketch3d-cancel'), onTap: () => unawaited(_cancel()), child: const Text('Cancel: put the sketch back')),
           ],
         ),
@@ -537,7 +538,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
                 selected: drawing.snap,
                 onPressed: _toggleSnap),
             RibbonCommand(label: 'Infer', icon: drawing.infer ? Icons.link : Icons.link_off, tooltip: _inferWords, selected: drawing.infer, onPressed: _toggleInfer),
-            RibbonCommand(label: 'CSV', icon: Icons.upload_file, tooltip: 'Points from a CSV file', onPressed: () => unawaited(_importCsv())),
+            RibbonCommand(label: 'CSV', icon: Icons.upload_file, tooltip: 'Points or lines from a CSV file', onPressed: () => unawaited(_importCsv())),
           ]),
           RibbonGroup([
             RibbonCommand(
