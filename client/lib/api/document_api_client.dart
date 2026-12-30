@@ -976,6 +976,24 @@ class FeatureDto {
   /// Feature whose [planeType] is `"three_points"`.
   final List<PointRefDto> pointRefs;
 
+  /// A `"create_plane"` Feature whose [planeType] is `"square_to_line"`: the line it is square to, and exactly one of [through], [atFraction]
+  /// (0 to 1, by length) or [atDistance] (mm), counted from the line's other end with [fromEnd].
+  final PathRefDto? along;
+  final PointRefDto? through;
+  final double? atFraction;
+  final double? atDistance;
+  final bool fromEnd;
+
+  /// Of a `"square_to_line"` plane as it is now: the line's length, and where on it the plane is, counted as [fromEnd] says (below 0 or above
+  /// the length for a point beside the ends of a straight line). Null while the plane cannot be found.
+  final double? lineLength;
+  final double? fractionInUse;
+  final double? distanceInUse;
+
+  /// A `"create_plane"` Feature whose [planeType] is `"normal_to_curve_feature_at_parameter"`.
+  final String? curveFeatureId;
+  final double? curveParameter;
+
   /// C2: the resolved world-space plane geometry (see the backend's
   /// `ResolvedPlane`) - `[x, y, z]` triples, null whenever the backend
   /// couldn't currently resolve this Plane (e.g. its reference went stale -
@@ -1475,6 +1493,16 @@ class FeatureDto {
     this.produces = 'none',
     this.planeFeatureId,
     this.planeType,
+    this.along,
+    this.through,
+    this.atFraction,
+    this.atDistance,
+    this.fromEnd = false,
+    this.lineLength,
+    this.fractionInUse,
+    this.distanceInUse,
+    this.curveFeatureId,
+    this.curveParameter,
     this.faceRefs = const [],
     this.offset,
     this.lineRef,
@@ -1600,6 +1628,16 @@ class FeatureDto {
         produces: json['produces'] as String? ?? 'none',
         planeFeatureId: json['plane_feature_id'] as String?,
         planeType: json['plane_type'] as String?,
+        along: json['along'] is Map<String, dynamic> ? PathRefDto.fromJson(json['along'] as Map<String, dynamic>) : null,
+        through: json['through'] is Map<String, dynamic> ? PointRefDto.fromJson(json['through'] as Map<String, dynamic>) : null,
+        atFraction: (json['at_fraction'] as num?)?.toDouble(),
+        atDistance: (json['at_distance'] as num?)?.toDouble(),
+        fromEnd: json['from_end'] as bool? ?? false,
+        lineLength: (json['line_length'] as num?)?.toDouble(),
+        fractionInUse: (json['fraction_in_use'] as num?)?.toDouble(),
+        distanceInUse: (json['distance_in_use'] as num?)?.toDouble(),
+        curveFeatureId: json['curve_feature_id'] as String?,
+        curveParameter: (json['curve_parameter'] as num?)?.toDouble(),
         faceRefs: (json['face_refs'] as List?)
                 ?.map((r) => PlaneRefDto.fromJson(r as Map<String, dynamic>))
                 .toList() ??
@@ -6113,6 +6151,12 @@ class DocumentApiClient {
     // a Curve feature id plus a 0-1 arc-length fraction along it.
     String? curveFeatureId,
     double? curveParameter,
+    // `square_to_line`: [along] and one of [through], [atFraction] or [atDistance] (see [FeatureDto.along]).
+    PathRefDto? along,
+    PointRefDto? through,
+    double? atFraction,
+    double? atDistance,
+    bool fromEnd = false,
   }) =>
       _send(
         () => _httpClient.post(
@@ -6131,6 +6175,11 @@ class DocumentApiClient {
                 if (pointRefs.isNotEmpty) 'point_refs': pointRefs.map((r) => r.toJson()).toList(),
                 if (curveFeatureId != null) 'curve_feature_id': curveFeatureId,
                 if (curveParameter != null) 'curve_parameter': curveParameter,
+                if (along != null) 'along': along.toJson(),
+                if (through != null) 'through': through.toJson(),
+                if (atFraction != null) 'at_fraction': atFraction,
+                if (atDistance != null) 'at_distance': atDistance,
+                if (fromEnd) 'from_end': true,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
@@ -6153,6 +6202,14 @@ class DocumentApiClient {
     List<PointRefDto>? pointRefs,
     String? curveFeatureId,
     double? curveParameter,
+    // `square_to_line`. Naming one of [through], [atFraction] and [atDistance] lets go of the other two.
+    PathRefDto? along,
+    PointRefDto? through,
+    double? atFraction,
+    double? atDistance,
+    bool? fromEnd,
+    // Puts back values the plane had (Cancel): the server asks nothing of them.
+    bool restore = false,
     List<double>? extent,
     bool fitExtent = false,
   }) =>
@@ -6170,6 +6227,12 @@ class DocumentApiClient {
                 if (pointRefs != null) 'point_refs': pointRefs.map((r) => r.toJson()).toList(),
                 if (curveFeatureId != null) 'curve_feature_id': curveFeatureId,
                 if (curveParameter != null) 'curve_parameter': curveParameter,
+                if (along != null) 'along': along.toJson(),
+                if (through != null) 'through': through.toJson(),
+                if (atFraction != null) 'at_fraction': atFraction,
+                if (atDistance != null) 'at_distance': atDistance,
+                if (fromEnd != null) 'from_end': fromEnd,
+                if (restore) 'restore': true,
                 if (extent != null) 'extent': extent,
                 if (fitExtent) 'fit_extent': true,
               }),

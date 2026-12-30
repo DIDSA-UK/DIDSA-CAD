@@ -10,10 +10,10 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
-| **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | Started 30 Dec |
+| **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | Merged 30 Dec, #606 |
 | **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Built 30 Dec, PR #609. For C: `build_frame` (`build.py`), `joint_options` (`options.py`); for L: `Member.shape_key`, `mirror_key` |
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Started 30 Dec |
-| **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | |
+| **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Started 30 Dec |
 | **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | |
@@ -72,6 +72,8 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 | `tee` | `h, b, tw, tf, r` |
 | `bar_round`; `bar_rect` | `d`; `h, b` (flat and square) |
 | `own` | none; `outline` holds its loops of lines and arcs |
+
+`slope` is rise over run, and a sloped flange's `tf` is measured half way along it (b/2 from the toe), as in `frame_trial.py`.
 
 Section axes: `x` right along `b`, `y` up along `h`, 0,0 in the middle of the bounding box. **Where the line runs** (`anchor`): `1` to `9` as a phone keypad laid over the bounding box (1 top left, 5 the middle, the default), `centroid`, or for an `own` section `origin`: where the origin of its sketch was (`outline: {loops, origin}`).
 
@@ -218,6 +220,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 **Goal.** The catalogue, its API, and the materials. **Not yours:** 3D shapes (A), any sheet in the app (D).
 
 **Read:** the investigation, section 6 (print it by its heading).
+
+**Changed by the owner, 30 Dec 2026** (scope, D8): the tables come from PDFs the owner attaches to the session; this overrides items 1 and 2 where they differ. One publisher will do where there is no second, if the kg/m check passes. Aluminium and stainless sizes are in, as their own families. Tees only with a proper table; no American sections. Never commit a PDF or its text: the repo is public. UPN over 300 high gives `tf` at (b − tw)/2 from the toe: convert to the half-way value.
 
 **Where:** `backend/app/main.py` 80 (`API_FEATURES`); `backend/app/document/wrap_routes.py` (98 lines: how a separate routes file is laid out, and how `router.py` includes it at 11568); `client/lib/materials/`: `material_seed_data.dart` (83 lines), `material.dart` (121), `material_store.dart` (103).
 
@@ -477,10 +481,25 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 ## Hand-over
 
-**30 Dec 2026, planner to manager.** Every session but I has a brief. Checked against `5d2d668`: every file, symbol and line named. The joints and the speed were tried (investigation, 3.3). **In flight:** nothing.
-P, A and B can start at once (CAD PR #603, which P waited for, is merged).
-**The owner owes:** what the manager may do by itself (Progress); the devices after D. The planner's own choices were accepted (30 Dec).
-**Ask the owner to try after D:** a table drawn from nothing in a 3D sketch; a portal frame of beams; a handrail with bends; on the phone and with a mouse.
+**30 Dec 2026, about 22:55 UTC, second manager** (`session_01UQ8ToMohuW5Jtqf4hbCL3i`): P is merged (#606). M is started (`session_01UQ8ToN7zF24onR8aLMKaGX`, `claude/fabrications-m-mesh`). A and B were told to report to the second manager. Auto mode blocked the first merge; the owner then said "You are authorised to merge PRs from the fabrications plan".
+
+**30 Dec 2026, about 22:25 UTC, first manager to second.** No session PR is merged yet. Planning checks are done: the lines P, A and B name were right, and no contradiction in "Agreed" stopped them.
+
+**In flight** (each was told to message the manager only when its PR is ready or it is blocked, and to switch to the new manager's id when sent it):
+
+| Worker | Session | Branch, PR |
+|---|---|---|
+| P | `session_01UQ8ToK6rBpbinBJkZYY2n1` | `claude/plane-square-to-line`, PR #606. Its own review found 3 important points; not reported ready |
+| A | `session_01UQ8ToJGXb3SgNrNH758j2X` | `claude/fabrications-a-members-joints` |
+| B | `session_01UQ8ToLgEADfuCPvGnYwGkt` | `claude/fabrications-b-sections`. No PR yet. **It has the owner's 11 table PDFs** (22:23) and is building from them |
+
+**The owner said,** 30 Dec: on the tables, "Yes, build the tables from all these files" (scope D8). On handing over: "Yes, inform inflight sessions. They shouldn't respond to you unless necessary". The leave under "What the manager may do" passes on as it stands.
+
+**The owner owes:** nothing now. Asked for later if they have them, not blocking: a proper tee table (EN 10055), and stainless and aluminium material datasheets for strengths.
+
+**For B's check:** numbers copied by script, kg/m test passes, no PDF or PDF text committed (the repo is public), steel UPE radius from ArcelorMittal (the Montanstahl sheet is stainless, laser welded), UPN over 300 high converted to the half-way `tf`. B's outline call needs A merged. SCI P363 is marked against copying; the owner was told and said build.
+
+**Next:** check and merge P, A, B as they report (section 5); A before B's outline call. Then M (after P), C (after A, B, M), in the table's order.
 
 ## Whole-plan review
 

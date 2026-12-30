@@ -81,6 +81,7 @@ from app.document.plane_geometry import (
     world_point_to_basis,
 )
 from app.document.reference_signature import BodyVertexMeasurer, measurer_for
+from app.document.square_to_line import resolve_square_to_line
 from app.sketch.constraints import DistanceConstraint
 from app.sketch.models import Arc, Circle, ExternalVertexReference, Line, Point, Sketch
 from app.sketch.reference_signature import (
@@ -1197,8 +1198,10 @@ def resolve_create_plane_from_bodies(
     excluded_feature_ids: frozenset[str] = frozenset(),
 ) -> ResolvedPlane:
     """C2/C3/C4: the `_from_bodies` core of `resolve_create_plane` - the
-    single dispatch point for all six `PlaneType`s that never triggers its
+    single dispatch point for every `PlaneType` that never triggers its
     own top-level `compute_part_bodies` call (see module docstring)."""
+    if feature.plane_type == PlaneType.SQUARE_TO_LINE:
+        return resolve_square_to_line(part, feature, bodies, excluded_feature_ids).plane
     if feature.plane_type == PlaneType.OFFSET_FACE:
         assert len(feature.face_refs) == 1 and feature.offset is not None
         return resolve_offset_face_from_bodies(
