@@ -5095,6 +5095,13 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - A `PATCH` naming one of the three lets go of the others; `restore` puts back values that are no longer accepted (Cancel).
 - App: a line or edge alone, or with any point, offers Create Plane; the panel moves it; planes on curves open again. Tests: `test_create_plane_square_to_line.py`, `create_plane_panel_test.dart`, `part_screen_test.dart`. Open: a phone, a mouse.
 
+## 2026-12-30 — Fabrications: members and joints as solids (`docs/fabrications-worker-briefs.md`, session A)
+
+- `backend/app/fabrication/` (new, no API yet): lines, sections and joint choices in, one solid for each member out, with length, end angles, mass, `shape_key` and warnings. `build_frame` is the way in, `joint_options` gives the pictures of one corner.
+- Cuts are worked out from lines and outlines alone (`joints.py`); the kernel only makes pieces it has not made before (`build.py`), and equal ones share a shape.
+- Speeds: `docs/fabrications-investigation.md`, 3.3. Round tube coped onto round posts is a little over the goal.
+- Tests: `test_fabrication_shapes.py`, `test_fabrication_joints.py`. Open: the Pi (one command, in 3.3); the feature and its API (session C).
+
 ## 2026-12-30 — Section catalogue and its materials (`docs/fabrications-worker-briefs.md`, brief B)
 
 - `backend/app/sections/`: 35 families, 2,609 sizes, as JSON written by `tools/section_tables.py` from the publishers' PDFs (not in the repo). `GET /document/sections`; `sections` in `API_FEATURES`.
