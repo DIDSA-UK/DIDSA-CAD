@@ -1011,33 +1011,128 @@ class SplineDto {
       );
 }
 
-class TextDto {
-  final String id;
+/// Every field of a Text that a create, an update and a preview take, apart from its anchor Point and the construction flag
+/// (`docs/text-tool-worker-briefs.md`, "Agreed between sessions"; the server's `TextCreate` holds the allowed values). One value, so
+/// that no field is dropped between the answer, the cached view, the panel's draft and an undo.
+class TextFields {
   final String content;
   final String font;
+  final bool bold;
+  final bool italic;
+
+  /// Millimetres: the height of a capital letter.
   final double size;
-  final String anchorPointId;
+
+  /// "left", "center" or "right".
+  final String align;
+
+  /// "baseline", "top", "middle" or "bottom".
+  final String verticalAlign;
+
+  /// Extra room after each letter, in % of [size].
+  final double letterSpacing;
+
+  /// Times the font's own line height.
+  final double lineSpacing;
+  final bool mirrored;
   final double rotationDegrees;
+
+  const TextFields({
+    required this.content,
+    this.font = 'Open Sans',
+    this.bold = false,
+    this.italic = false,
+    this.size = 10,
+    this.align = 'left',
+    this.verticalAlign = 'baseline',
+    this.letterSpacing = 0,
+    this.lineSpacing = 1,
+    this.mirrored = false,
+    this.rotationDegrees = 0,
+  });
+
+  factory TextFields.fromJson(Map<String, dynamic> json) => TextFields(
+        content: json['content'] as String,
+        font: json['font'] as String,
+        bold: json['bold'] as bool? ?? false,
+        italic: json['italic'] as bool? ?? false,
+        size: (json['size'] as num).toDouble(),
+        align: json['align'] as String? ?? 'left',
+        verticalAlign: json['vertical_align'] as String? ?? 'baseline',
+        letterSpacing: (json['letter_spacing'] as num?)?.toDouble() ?? 0,
+        lineSpacing: (json['line_spacing'] as num?)?.toDouble() ?? 1,
+        mirrored: json['mirrored'] as bool? ?? false,
+        rotationDegrees: (json['rotation_degrees'] as num?)?.toDouble() ?? 0,
+      );
+
+  Map<String, Object> toJson() => {
+        'content': content,
+        'font': font,
+        'bold': bold,
+        'italic': italic,
+        'size': size,
+        'align': align,
+        'vertical_align': verticalAlign,
+        'letter_spacing': letterSpacing,
+        'line_spacing': lineSpacing,
+        'mirrored': mirrored,
+        'rotation_degrees': rotationDegrees,
+      };
+
+  /// The fields that differ from [old], by their names in the API: what an update sends.
+  Map<String, Object> changesFrom(TextFields old) {
+    final before = old.toJson();
+    return {
+      for (final entry in toJson().entries)
+        if (before[entry.key] != entry.value) entry.key: entry.value,
+    };
+  }
+
+  /// These fields with [changes] (named as in [toJson]) made.
+  TextFields withChanges(Map<String, Object> changes) => TextFields.fromJson({...toJson(), ...changes});
+
+  @override
+  bool operator ==(Object other) => other is TextFields && other.changesFrom(this).isEmpty;
+
+  @override
+  int get hashCode => Object.hashAll(toJson().values);
+
+  @override
+  String toString() => 'TextFields(${toJson()})';
+}
+
+class TextDto {
+  final String id;
+  final String anchorPointId;
+  final TextFields fields;
   final bool construction;
 
-  TextDto({
-    required this.id,
-    required this.content,
-    required this.font,
-    required this.size,
-    required this.anchorPointId,
-    this.rotationDegrees = 0,
-    this.construction = false,
-  });
+  const TextDto({required this.id, required this.anchorPointId, required this.fields, this.construction = false});
 
   factory TextDto.fromJson(Map<String, dynamic> json) => TextDto(
         id: json['id'] as String,
-        content: json['content'] as String,
-        font: json['font'] as String,
-        size: (json['size'] as num).toDouble(),
         anchorPointId: json['anchor_point_id'] as String,
-        rotationDegrees: (json['rotation_degrees'] as num?)?.toDouble() ?? 0,
+        fields: TextFields.fromJson(json),
         construction: json['construction'] as bool? ?? false,
+      );
+}
+
+/// One of the fonts a Text can have (`GET /sketch/text-fonts`), and which cuts it has.
+class TextFontDto {
+  final String name;
+
+  /// "simple", "technical" or "decorative".
+  final String group;
+  final bool bold;
+  final bool italic;
+
+  const TextFontDto({required this.name, required this.group, this.bold = false, this.italic = false});
+
+  factory TextFontDto.fromJson(Map<String, dynamic> json) => TextFontDto(
+        name: json['name'] as String,
+        group: json['group'] as String,
+        bold: json['bold'] as bool? ?? false,
+        italic: json['italic'] as bool? ?? false,
       );
 }
 
@@ -1062,6 +1157,22 @@ class TextContourDto {
         holes: (json['holes'] as List)
             .map((hole) => (hole as List).map(_point).toList())
             .toList(),
+      );
+}
+
+/// A Text's outline as the server lays it out: the letters' [contours] and the block's [box], both placed and turned.
+class TextPreviewDto {
+  final List<TextContourDto> contours;
+
+  /// The block's four corners: bottom left, bottom right, top right, top left as the text reads (a mirrored text's "left" is on the
+  /// right).
+  final List<(double, double)> box;
+
+  const TextPreviewDto({required this.contours, this.box = const []});
+
+  factory TextPreviewDto.fromJson(Map<String, dynamic> json) => TextPreviewDto(
+        contours: (json['contours'] as List).map((e) => TextContourDto.fromJson(e as Map<String, dynamic>)).toList(),
+        box: (json['box'] as List?)?.map(TextContourDto._point).toList() ?? const [],
       );
 }
 
@@ -2369,6 +2480,7 @@ class SketchApiClient {
         statusCode: response.statusCode,
         detailType: detail?['type'] is String ? detail!['type'] as String : null,
         detailKind: detail?['kind'] is String ? detail!['kind'] as String : null,
+        detail: detail,
       );
     }
     return decodeOrUnreadable(response.body, (decoded) {
@@ -2839,18 +2951,33 @@ class SketchApiClient {
         (body) => (body as List).map((e) => TextDto.fromJson(e as Map<String, dynamic>)).toList(),
       );
 
-  /// Every one of a Text entity's own glyph contours, already positioned/
-  /// rotated per its anchor Point/`rotationDegrees` (see [TextContourDto]'s
-  /// own doc comment) - fetched once per content/font/size/rotation change
-  /// and cached client-side (see `SketchTextView`), never polled.
-  Future<List<TextContourDto>> getTextPreview(String sketchId, String textId) => _send(
-        () => _httpClient.get(
-              _uri('/sketch/sketches/$sketchId/texts/$textId/preview'),
+  /// The fonts a Text can have, in the order to show them.
+  Future<List<TextFontDto>> listTextFonts() => _send(
+        () => _httpClient.get(_uri('/sketch/text-fonts'), headers: _headers),
+        (body) => (body as List).map((e) => TextFontDto.fromJson(e as Map<String, dynamic>)).toList(),
+      );
+
+  /// A saved Text's outline and box, placed and turned (see [TextPreviewDto]) - fetched once per change of the Text and cached
+  /// client-side (see `SketchTextView`), never polled.
+  Future<TextPreviewDto> getTextPreview(String sketchId, String textId) => _send(
+        () => _httpClient.get(_uri('/sketch/sketches/$sketchId/texts/$textId/preview'), headers: _headers),
+        (body) => TextPreviewDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// What [getTextPreview] would answer for a Text made with these fields. Saves nothing. [number] lets characters no font has
+  /// through (the server's rule for a text brought back as it was).
+  Future<TextPreviewDto> previewText(String sketchId, String anchorPointId, TextFields fields, {bool construction = false, int? number}) => _send(
+        () => _httpClient.post(
+              _uri('/sketch/sketches/$sketchId/texts/preview'),
               headers: _headers,
+              body: jsonEncode({
+                if (number != null) 'number': number,
+                ...fields.toJson(),
+                'anchor_point_id': anchorPointId,
+                'construction': construction,
+              }),
             ),
-        (body) => ((body as Map<String, dynamic>)['contours'] as List)
-            .map((e) => TextContourDto.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        (body) => TextPreviewDto.fromJson(body as Map<String, dynamic>),
       );
 
   Future<LineDto> createLine(
@@ -3097,30 +3224,15 @@ class SketchApiClient {
         (body) => SplineDto.fromJson(body as Map<String, dynamic>),
       );
 
-  /// Always creates from an existing anchor Point (mirrors how the client
-  /// creates every other entity here). `font` is left to the backend's own
-  /// default (currently the only allow-listed font, "Open Sans" - see the
-  /// backend's `TextEntity`/`text_fonts` docstrings) since v1 has nothing
-  /// for the client to offer a choice between yet.
-  Future<TextDto> createText(
-    String sketchId,
-    String content,
-    String anchorPointId, {int? number, 
-    String? font, // the server's default if null
-    double size = 10.0,
-    double rotationDegrees = 0,
-    bool construction = false,
-  }) =>
-      _send(
+  /// Always creates from an existing anchor Point (mirrors how the client creates every other entity here).
+  Future<TextDto> createText(String sketchId, String anchorPointId, TextFields fields, {int? number, bool construction = false}) => _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/texts'),
               headers: _headers,
-              body: jsonEncode({if (number != null) 'number': number, 
-                'content': content,
-                if (font != null) 'font': font,
+              body: jsonEncode({
+                if (number != null) 'number': number,
+                ...fields.toJson(),
                 'anchor_point_id': anchorPointId,
-                'size': size,
-                'rotation_degrees': rotationDegrees,
                 'construction': construction,
               }),
             ),
@@ -3225,33 +3337,12 @@ class SketchApiClient {
         (body) => SplineDto.fromJson(body as Map<String, dynamic>),
       );
 
-  /// Updates any of a Text entity's own directly-editable fields - mirrors
-  /// [updateEllipse]'s "several independently-optional fields" shape.
-  /// Every field here is a plain direct edit (see the backend's
-  /// `TextEntity`/`TextUpdate` docstrings) - omitted fields are left
-  /// unchanged. `font` must be one of [textFontOptions] (mirrors the
-  /// backend's own FONT_ALLOWLIST validation - an unrecognized value
-  /// still reaches the server, which rejects it with a 422).
-  Future<TextDto> updateText(
-    String sketchId,
-    String textId, {
-    String? content,
-    String? font,
-    double? size,
-    double? rotationDegrees,
-    bool? construction,
-  }) =>
-      _send(
+  /// Updates a Text: [changes] holds the fields to set, named as in [TextFields.toJson]; the others are left as they are.
+  Future<TextDto> updateText(String sketchId, String textId, {Map<String, Object> changes = const {}, bool? construction}) => _send(
         () => _httpClient.patch(
               _uri('/sketch/sketches/$sketchId/texts/$textId'),
               headers: _headers,
-              body: jsonEncode({
-                if (content != null) 'content': content,
-                if (font != null) 'font': font,
-                if (size != null) 'size': size,
-                if (rotationDegrees != null) 'rotation_degrees': rotationDegrees,
-                if (construction != null) 'construction': construction,
-              }),
+              body: jsonEncode({...changes, if (construction != null) 'construction': construction}),
             ),
         (body) => TextDto.fromJson(body as Map<String, dynamic>),
       );

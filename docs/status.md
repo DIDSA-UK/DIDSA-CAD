@@ -5055,3 +5055,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Letters that overlap are joined while flat, in the solid and the preview alike.
 - Routes: `GET /sketch/text-fonts`, `POST .../texts/preview` (saves nothing), `box` in the preview. A character no font has is refused, by name.
 - Tests: `test_text_layout.py`, `test_text_shapes.py` (every cut of every font). Open: neither app uses the new fields yet (briefs B, C); a phone, a headset.
+
+## 2026-12-30 — Text tool: the app's Text panel (`docs/text-tool-worker-briefs.md`, session B)
+
+- The panel has every field of a Text, symbol keys, and Cancel. What it shows is the server's preview, asked 250 ms after the last change; Done saves it all as one edit.
+- `TextFields` (`sketch_api_client.dart`) is the one value carrying a Text's fields: DTO, cached view, panel and undo. The font list comes from the server.
+- The box and handles come from the preview's `box` and turn with the text. A resize keeps the anchor.
+- Tests: `sketch_text_bar_test.dart`, the text tests in `sketch_controller_test.dart`. Open: a phone (the panel with the keyboard up, the handles).

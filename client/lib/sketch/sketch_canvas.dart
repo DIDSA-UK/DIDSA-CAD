@@ -144,6 +144,10 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
   Offset? _mouseGrabDownScreen;
   bool _mouseGrabActive = false;
 
+  /// A mouse press on a selected Text's handle, whose click waits for the release: taken at once it could clear the selection, and
+  /// with it the handle that a drag was about to take.
+  bool _mouseClickDeferred = false;
+
   /// Desktop input D2: a middle double-click zooms to fit (the Zoom to fit
   /// button).
   final MiddleDoubleClickDetector _middleDoubleClick = MiddleDoubleClickDetector();
@@ -849,8 +853,16 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
         // Desktop input D2: a mouse box select starts on drag, not after a
         // hold - see [_mouseMarqueeDownScreen]. Checked before the tap,
         // which may change what's under the press.
-        _mouseMarqueeDownScreen = _marqueeMayStartAt(event.localPosition, transform, byMouse: true) ? event.localPosition : null;
-        _dispatchTap(transform);
+        final controller = widget.controller;
+        _mouseClickDeferred = controller.isOnTextHandle(
+          controller.cursorX,
+          controller.cursorY,
+          controller.hitRadiusForPixelsPerUnit(transform.pixelsPerUnit),
+        );
+        _mouseMarqueeDownScreen = !_mouseClickDeferred && _marqueeMayStartAt(event.localPosition, transform, byMouse: true)
+            ? event.localPosition
+            : null;
+        if (!_mouseClickDeferred) _dispatchTap(transform);
         _mouseGrabDownScreen = widget.controller.mode == SketchMode.select && !widget.controller.isEntityGrabbed
             ? event.localPosition
             : null;
@@ -936,6 +948,7 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
             event.buttons & kPrimaryMouseButton != 0 &&
             (event.localPosition - grabDown).distance > _tapTravelThreshold) {
           _mouseGrabDownScreen = null;
+          _mouseClickDeferred = false; // a drag, not a click
           if (widget.controller.mode == SketchMode.select && !widget.controller.isEntityGrabbed) {
             widget.controller.moveCursorAbsoluteScreen(grabDown, transform);
             if (_tryGrabAtCursor(widget.controller, transform)) {
@@ -1019,6 +1032,10 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
     if (event.kind == PointerDeviceKind.mouse) {
       _mouseMarqueeDownScreen = null;
       _mouseGrabDownScreen = null;
+      if (_mouseClickDeferred) {
+        _mouseClickDeferred = false;
+        if (event is PointerUpEvent) _dispatchTap(transform);
+      }
       // Releasing the button drops what a mouse drag picked up.
       if (_mouseGrabActive) {
         _mouseGrabActive = false;
@@ -5103,18 +5120,17 @@ class _SketchPainter extends CustomPainter {
       // comment), so an idle sketch full of Text entities doesn't get
       // cluttered with a box around every single one. Deliberately a pure
       // paint-time overlay, not real Line/Point entities - see
-      // [SketchController.textBounds]'s own doc comment for why: a real
+      // [SketchController.textBox]'s own doc comment: a real
       // construction Line loop would contradict `TextEntity`'s own
       // "never decomposed into Points/Lines" design.
       if (textIsSelected) {
-        final bounds = controller.textBounds(text);
+        final box = controller.textBox(text);
         final centerHandle = controller.textCenterHandle(text);
         final resizeHandle = controller.textResizeHandle(text);
-        if (bounds != null && centerHandle != null && resizeHandle != null) {
-          final topLeft = transform.sketchToScreen(bounds.minX, bounds.maxY);
-          final topRight = transform.sketchToScreen(bounds.maxX, bounds.maxY);
-          final bottomLeft = transform.sketchToScreen(bounds.minX, bounds.minY);
-          final bottomRight = transform.sketchToScreen(bounds.maxX, bounds.minY);
+        if (box != null && centerHandle != null && resizeHandle != null) {
+          // Turned with the text: bottom left, bottom right, top right, top left as it reads.
+          final corners = [for (final p in box) transform.sketchToScreen(p.$1, p.$2)];
+          final [bottomLeft, bottomRight, topRight, topLeft] = corners;
           final center = transform.sketchToScreen(centerHandle.x, centerHandle.y);
           final resizeScreen = transform.sketchToScreen(resizeHandle.x, resizeHandle.y);
 
@@ -5122,49 +5138,41 @@ class _SketchPainter extends CustomPainter {
             ..color = _constructionColor
             ..style = PaintingStyle.stroke
             ..strokeWidth = _lineStrokeWidth;
-          final boxPath = Path()
-            ..moveTo(topLeft.dx, topLeft.dy)
-            ..lineTo(topRight.dx, topRight.dy)
-            ..lineTo(bottomRight.dx, bottomRight.dy)
-            ..lineTo(bottomLeft.dx, bottomLeft.dy)
-            ..close();
-          _drawDashedPath(canvas, boxPath, boxPaint);
+          _drawDashedPath(canvas, Path()..addPolygon(corners, true), boxPaint);
 
           final centerLinePaint = Paint()
             ..color = _constructionColor.withValues(alpha: 0.6)
             ..style = PaintingStyle.stroke
             ..strokeWidth = _lineStrokeWidth;
-          _drawDashedPath(
-            canvas,
-            Path()
-              ..moveTo((topLeft.dx + bottomLeft.dx) / 2, (topLeft.dy + bottomLeft.dy) / 2)
-              ..lineTo((topRight.dx + bottomRight.dx) / 2, (topRight.dy + bottomRight.dy) / 2),
-            centerLinePaint,
-          );
-          _drawDashedPath(
-            canvas,
-            Path()
-              ..moveTo((topLeft.dx + topRight.dx) / 2, (topLeft.dy + topRight.dy) / 2)
-              ..lineTo((bottomLeft.dx + bottomRight.dx) / 2, (bottomLeft.dy + bottomRight.dy) / 2),
-            centerLinePaint,
-          );
+          for (final (from, to) in [
+            ((topLeft + bottomLeft) / 2, (topRight + bottomRight) / 2),
+            ((topLeft + topRight) / 2, (bottomLeft + bottomRight) / 2),
+          ]) {
+            _drawDashedPath(
+              canvas,
+              Path()
+                ..moveTo(from.dx, from.dy)
+                ..lineTo(to.dx, to.dy),
+              centerLinePaint,
+            );
+          }
 
-          final widthLabel = (bounds.maxX - bounds.minX).toStringAsFixed(1);
-          final heightLabel = (bounds.maxY - bounds.minY).toStringAsFixed(1);
-          _drawDimensionLabel(
-            canvas,
-            Offset((bottomLeft.dx + bottomRight.dx) / 2, math.max(bottomLeft.dy, bottomRight.dy) + 14),
-            widthLabel,
-            _constructionColor,
-            plainBlackText: true,
-          );
-          _drawDimensionLabel(
-            canvas,
-            Offset(math.max(topRight.dx, bottomRight.dx) + 22, (topRight.dy + bottomRight.dy) / 2),
-            heightLabel,
-            _constructionColor,
-            plainBlackText: true,
-          );
+          // The box's width and height, each set off its edge away from the middle.
+          void dimension(Offset from, Offset to, double offset, double length) {
+            final middle = (from + to) / 2;
+            final away = middle - center;
+            _drawDimensionLabel(
+              canvas,
+              away.distance < 1e-6 ? middle : middle + away / away.distance * offset,
+              length.toStringAsFixed(1),
+              _constructionColor,
+              plainBlackText: true,
+            );
+          }
+
+          double side(int a, int b) => math.sqrt(math.pow(box[b].$1 - box[a].$1, 2) + math.pow(box[b].$2 - box[a].$2, 2));
+          dimension(bottomLeft, bottomRight, 14, side(0, 1));
+          dimension(bottomRight, topRight, 22, side(1, 2));
 
           // Center (position) handle - dragging it is the ordinary
           // anchor-Point grab/drop gesture (see [SketchController.
