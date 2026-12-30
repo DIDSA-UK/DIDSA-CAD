@@ -49,7 +49,8 @@ def check_dims(shape: str, dims: Mapping[str, object]) -> dict[str, float]:
         value = dims[name]
         # Comparing, not `math.isfinite`: that raises on a JSON integer too big for a float. A NaN fails the comparison.
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) <= _LARGEST:
-            raise section_error(f"{name} is not a usable number.")
+            too_big = isinstance(value, (int, float)) and value > _LARGEST
+            raise section_error(f"{name} must be {_LARGEST:.0f} or less." if too_big else f"{name} is not a usable number.")
         if value < 0 or (value < _SMALLEST and name not in _MAY_BE_ZERO):
             raise section_error(f"{name} must be {'zero or more' if name in _MAY_BE_ZERO else f'{_SMALLEST} or more'}.")
         values[name] = 0.0 if name in _RADII and value < _SMALLEST else float(value)
@@ -74,7 +75,7 @@ def _tube_rect(h: float, b: float, t: float, ro: float, ri: float) -> None:
     _need(ro <= min(h, b) / 2 + _TOL, "The outside corner radius is more than half the smaller side.")
     _need(ri <= (min(h, b) - 2 * t) / 2 + _TOL, "The inside corner radius is more than half the smaller side of the hole.")
     # On the corner's diagonal the outer arc is (sqrt 2 - 1) ro from the corner and the inner one sqrt 2 t + (sqrt 2 - 1) ri.
-    _need((math.sqrt(2) - 1) * (ro - ri) < math.sqrt(2) * t, "The outside corner radius cuts through the wall at the corners.")
+    _need(_room(math.sqrt(2) * t - (math.sqrt(2) - 1) * (ro - ri)), "The outside corner radius cuts through the wall at the corners.")
 
 
 def _tube_round(d: float, t: float) -> None:

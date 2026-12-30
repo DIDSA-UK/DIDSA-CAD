@@ -353,3 +353,16 @@ def test_a_square_size_pushed_to_the_edge_is_drawn_or_refused(shape):
 
 def test_a_radius_too_small_to_draw_is_a_sharp_corner():
     assert check_dims("angle", {**FITS["angle"], "r1": 1.05e-6, "r2": 0})["r1"] == 0.0
+
+
+def test_the_corner_of_a_tube_keeps_some_wall():
+    dims = {"h": 50, "b": 50, "t": 3, "ri": 0}
+    check_dims("tube_rect", {**dims, "ro": 10.2})
+    with pytest.raises(HTTPException):
+        check_dims("tube_rect", {**dims, "ro": 10.2426})  # 0.00002 mm left on the diagonal
+
+
+def test_a_size_over_the_limit_is_told_the_limit():
+    with pytest.raises(HTTPException) as error:
+        check_dims("bar_rect", {"h": 1e7, "b": 20})
+    assert error.value.detail["reason"] == "h must be 1000000 or less."
