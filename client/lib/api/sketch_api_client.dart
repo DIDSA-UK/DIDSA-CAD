@@ -3098,6 +3098,7 @@ class SketchApiClient {
     String sketchId,
     String content,
     String anchorPointId, {int? number, 
+    String? font, // the server's default if null
     double size = 10.0,
     double rotationDegrees = 0,
     bool construction = false,
@@ -3108,6 +3109,7 @@ class SketchApiClient {
               headers: _headers,
               body: jsonEncode({if (number != null) 'number': number, 
                 'content': content,
+                if (font != null) 'font': font,
                 'anchor_point_id': anchorPointId,
                 'size': size,
                 'rotation_degrees': rotationDegrees,

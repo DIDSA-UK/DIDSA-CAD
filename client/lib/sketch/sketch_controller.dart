@@ -11769,6 +11769,7 @@ class SketchController extends ChangeNotifier {
         _sketchId!,
         text.content,
         idMap[text.anchorPointId] ?? text.anchorPointId,
+        font: text.font,
         size: text.size,
         rotationDegrees: text.rotationDegrees,
         construction: text.construction, number: _api.numberOf(text.id),

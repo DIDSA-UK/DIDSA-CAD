@@ -2569,7 +2569,7 @@ class _FakeBackend {
       final text = {
         'id': id,
         'content': body['content'] as String,
-        'font': 'Open Sans',
+        'font': body['font'] as String? ?? 'Open Sans',
         'size': (body['size'] as num?)?.toDouble() ?? 10.0,
         'anchor_point_id': body['anchor_point_id'] as String,
         'rotation_degrees': (body['rotation_degrees'] as num?)?.toDouble() ?? 0.0,
@@ -9369,6 +9369,18 @@ void main() {
     await controller.undo();
 
     expect(controller.texts[textId]!.font, 'Open Sans');
+  });
+
+  test('undoing the deletion of a Text brings it back in its own font', () async {
+    controller.selectDrawTool(SketchTool.text);
+    await controller.handleCanvasTap(5, 5);
+    await controller.setTextProperties(controller.texts.keys.single, font: 'IBM Plex Mono');
+
+    await controller.deleteSelected();
+    expect(controller.texts, isEmpty);
+    await controller.undo();
+
+    expect(controller.texts.values.single.font, 'IBM Plex Mono');
   });
 
   test('textFontOptions offers a small, fixed set of fonts, defaulting to Open Sans', () {
