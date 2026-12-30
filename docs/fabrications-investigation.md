@@ -116,7 +116,21 @@ no line has lost its length, and no corner has turned over; what is implied and 
 
 Several endless half spaces in one cut leave nothing at all: blocks of a sensible size do not.
 
-Not tried: bent members of open section; the feature itself; the Pi.
+**Built on 30 Dec 2026** (session A, `backend/app/fabrication/`). Measured with `fabrications-trials/speed.py`, nothing remembered, on that session's machine:
+
+| | 200 members, 10 different pieces (goal 1 s) | One joint changed (goal 0.2 s) | 8 members at a corner, in an order (goal 1 s) |
+|---|---|---|---|
+| SHS 50x3 | 0.3 s | 0.08 to 0.10 s | 0.9 to 1.1 s |
+| CHS 48.3x3, every rail coped onto round posts at both ends | **1.2 to 1.4 s** | 0.19 s | **1.15 s** |
+| IPE 100 | 0.3 s | 0.07 s | 0.8 s |
+| L 50x5 | 0.2 s | 0.06 s | 0.5 s |
+
+- **Round onto round is a little over the goal.** One such cope takes the kernel about 50 ms, whatever the size, place or order of the tool; everything around it is a small part. The times vary by a third from run to run.
+- **The Pi is not measured.** On the Pi, in the folder of `docker-compose.yml`, once the server is up to date: `docker compose exec -T cad-backend python - < docs/fabrications-trials/speed.py`
+- Some 400 random corners of 2 to 5 members and typical angles, of all eight kinds of section, mixed, in an order, mitred or by themselves: all valid, no overlap. Faults found that way were mended first. The kernel now and then leaves a cope out without a word, so each is checked, and tried again in another order.
+- Bent members of open section come out sound, with the exact volume.
+
+Not tried: the feature itself; the Pi.
 
 ## 4. How it would work
 

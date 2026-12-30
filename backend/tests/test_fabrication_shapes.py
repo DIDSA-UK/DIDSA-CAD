@@ -187,3 +187,10 @@ def test_the_ways_a_section_lies_on_itself(name, ways):
     assert len(outline(shape, dims).symmetries) == ways
     equal = outline("angle", dict(h=50, b=50, t=5, r1=7, r2=3.5))
     assert len(equal.symmetries) == 2  # as it is, and mirrored in its diagonal
+
+
+def test_an_area_that_only_touches_the_edge_of_a_round_section_still_meets_it():
+    tube = outline("tube_round", {"d": 48.3, "t": 3.2})
+    x0, y0, x1, y1 = tube.box
+    assert tube.meets(np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]))
+    assert not tube.meets(np.array([(-5, -5), (5, -5), (5, 5), (-5, 5)])) and not tube.meets(np.array([(30, 0), (40, 0), (40, 9)]))

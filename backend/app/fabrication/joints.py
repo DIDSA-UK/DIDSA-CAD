@@ -413,7 +413,8 @@ def _pruned(work: _Work) -> tuple[Cut, ...]:
             cuts.remove(plane)
     planes = len(cuts)
     starts = [starts_at(work.body.out, plane, points) for plane in cuts]
-    by_planes = np.max(starts, axis=0)
+    nowhere = np.full(len(points), -np.inf)
+    by_planes = np.max([nowhere, *starts], axis=0)
     stands_in, without_end = list(starts), list(starts)
     for cut in work.cuts:
         if isinstance(cut, Cope):
@@ -421,10 +422,10 @@ def _pruned(work: _Work) -> tuple[Cut, ...]:
             first, last = through_cope(work.body.out, cut, points)
             starts.append(first)
             # Only where nothing is left behind it does a cope stand in for another.
-            stands_in.append(np.where(last <= by_planes, first, -np.inf) if cut.outline.is_convex else np.full(len(points), -np.inf))
+            stands_in.append(np.where(last <= by_planes, first, -np.inf) if cut.outline.is_convex else nowhere)
             without_end.append(through_cope(work.body.out, replace(cut, planes=()), points)[0])
     for i in reversed(range(planes, len(cuts))):
-        others = np.max(stands_in[:i] + stands_in[i + 1 :], axis=0)
+        others = np.max([nowhere, *stands_in[:i], *stands_in[i + 1 :]], axis=0)
         if (starts[i] - others).max() <= -0.2:
             del cuts[i], starts[i], stands_in[i], without_end[i]
         elif cuts[i].instead is not None and (without_end[i] - np.maximum(others, stands_in[i])).max() <= 1e-6:
@@ -434,7 +435,7 @@ def _pruned(work: _Work) -> tuple[Cut, ...]:
 
 def _takes_off(body: Body, plane: Plane, others: list[Plane]) -> bool:
     """Whether `plane` cuts off more than all of `others` somewhere in the section: more by a hair, so that of two alike one goes."""
-    x0, y0, x1, y1 = body.outline.box
+    x0, y0, x1, y1 = (c + more for c, more in zip(body.outline.box, (-1, -1, 1, 1)))
     area = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
     corners = body.frame.points(area)
     a, b = body.frame.axes[0], body.frame.axes[1]

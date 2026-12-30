@@ -5088,3 +5088,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 
 - Fixed: a text stays on its curve when the curve is trimmed, whichever client trims it; a Wrap made as a surface is no target for a Cut or a join; a text moved onto a plate picked with it is built with the plate; Done in the Text panel with an empty Rotation. VR's part is in DIDSA-VR. What each was: `docs/text-tool-worker-briefs.md`, "Whole-plan review".
 - Tests: `test_text_path.py`, `test_text_shapes.py`, `test_wrap_feature.py`, `sketch_text_bar_test.dart`. Open: the check against the owner's decisions; a phone, a headset.
+
+## 2026-12-30 — Fabrications: members and joints as solids (`docs/fabrications-worker-briefs.md`, session A)
+
+- `backend/app/fabrication/` (new, no API yet): lines, sections and joint choices in, one solid for each member out, with length, end angles, mass, `shape_key` and warnings. `build_frame` is the way in, `joint_options` gives the pictures of one corner.
+- Cuts are worked out from lines and outlines alone (`joints.py`); the kernel only makes pieces it has not made before (`build.py`), and equal ones share a shape.
+- Speeds: `docs/fabrications-investigation.md`, 3.3. Round tube coped onto round posts is a little over the goal.
+- Tests: `test_fabrication_shapes.py`, `test_fabrication_joints.py`. Open: the Pi (one command, in 3.3); the feature and its API (session C).

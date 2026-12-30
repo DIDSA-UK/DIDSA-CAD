@@ -313,7 +313,7 @@ class Outline:
             crossing = (side(a1, b1, c) * side(a1, b1, d) < 0) & (side(c, d, a1) * side(c, d, b1) < 0)
             if crossing.any():
                 return True
-        return bool(inside_polygon(area, self.polygons[0][:1])[0])  # all of it
+        return bool(inside_polygon(area, self.polygons[0]).any())  # all of it, or a corner on its edge
 
     def crossings(self, start: Point, way: Point) -> list[Crossing]:
         """Where the line through `start` along `way` crosses the outside, in order."""

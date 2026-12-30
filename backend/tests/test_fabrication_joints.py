@@ -125,10 +125,10 @@ def test_a_portal_frame_of_tees_has_its_flange_outside(with_rail):
     lines = {"left": "AB", "raft1": "BC", "raft2": "CD", "right": "ED"} | ({"rail": "AE"} if with_rail else {})
     points = {"A": O, "B": (0, 2000, 0), "C": (2000, 2500, 0), "D": (4000, 2000, 0), "E": (4000, 0, 0)}
     frame = built(sketch(points, lines, TEE))
-    if with_rail:  # a rail lies as every level member does, with its flange up, which is inside this ring: its corners cannot be mitred
-        assert {j.kind for j in frame.joints} == {"mitre", "through"}
-    else:
-        assert {j.kind for j in frame.joints} == {"mitre"}
+    for corner in (("left", "raft1"), ("raft1", "raft2"), ("raft2", "right")):
+        assert joint(frame, *corner).kind == "mitre"
+    if with_rail:  # as every level member it has its flange up, here on the inside, so its own corners are not alike
+        assert joint(frame, "left", "rail").kind == joint(frame, "rail", "right").kind == "through"
     assert middle(by_id(frame)["left"].shape)[0] < -5 and middle(by_id(frame)["right"].shape)[0] > 4005
     assert frame.ups["left"] == (-1, 0, 0) and frame.ups["right"] == (1, 0, 0)
 
@@ -179,7 +179,7 @@ def round_onto_round(d, t, post):
 def test_a_round_tube_coped_onto_a_round_post(post):
     frame = built([member("post", (0, -300, 0), (0, 300, 0), post), member("rail", O, (1000, 0, 0), CHS48)])
     one = by_id(frame)["rail"]
-    assert one.ends[0].cut == "cope" and one.ends[0].angle_deg == 0
+    assert one.ends[0].cut == "cope" and one.ends[0].angle_deg == 0 and [end.is_plain for end in one.ends] == [False, True]
     assert one.volume == pytest.approx(round_onto_round(48.3, 3.2, post.width), rel=1e-6)
     assert one.length == approx(1000 - math.sqrt((post.width / 2) ** 2 - 24.15**2))
 
@@ -451,6 +451,28 @@ def test_the_frames_of_the_investigation(frame, section):
     if frame is platform and square_cut:
         assert lengths["joist0"] == approx(1950) and lengths["top12"] == approx(2950)
         assert joint(made, "post1", "knee1").kind == "flat"
+
+
+def way(round_y, up):
+    a, b = math.radians(round_y), math.radians(up)
+    return math.cos(b) * math.cos(a), math.sin(b), math.cos(b) * math.sin(a)
+
+
+@pytest.mark.parametrize(
+    "ends, passes, gap",
+    [
+        # A round tube cut by two flats, of which the first only touches the edge of its section.
+        ([(240, -45, CHS48), (120, 30, CHS48), (195, 45, SHS50), (195, 0, CHS48), (45, -60, IPE100)], False, 0),
+        # Open sections that go past what they are coped to, where another cope must not be left out for it.
+        ([(15, 0, TEE), (30, -30, FLAT), (285, 0, TEE)], True, 2),
+    ],
+)
+def test_corners_that_once_came_out_wrong(ends, passes, gap):
+    """Found by trying many at random."""
+    lines = [member(f"m{i}", O, tuple(600 * c for c in way(a, b)), section) for i, (a, b, section) in enumerate(ends)]
+    if passes:
+        lines[0] = member("m0", tuple(-c for c in lines[0].b), lines[0].b, lines[0].outline)
+    assert not built(lines, gap=gap).notes
 
 
 # --- Pieces that are the same

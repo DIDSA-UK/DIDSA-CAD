@@ -20,6 +20,7 @@ from typing import Sequence
 import numpy as np
 from OCC.Core.Bnd import Bnd_Box
 from OCC.Core.BOPAlgo import BOPAlgo_GlueFull
+from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepBndLib import brepbndlib
 from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace
@@ -29,8 +30,9 @@ from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape
 from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCC.Core.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
+from OCC.Core.GeomAbs import GeomAbs_Cylinder
 from OCC.Core.GProp import GProp_GProps
-from OCC.Core.TopAbs import TopAbs_IN, TopAbs_SOLID
+from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_SOLID
 from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopLoc import TopLoc_Location
 from OCC.Core.TopoDS import TopoDS_Shape
@@ -485,13 +487,13 @@ def _solid_of(piece: Piece, backwards: bool = False) -> TopoDS_Shape:
     solid = _kept(solid, piece, True)
     if not BRepCheck_Analyzer(solid).IsValid():
         raise _Failed("not a sound solid")
-    if copes and any(_is_in(solid, point) for point in _should_be_gone(piece)):
+    if copes and any(not _shows(solid, cut) and _is_in(solid, point) for cut, point in _should_be_gone(piece)):
         raise _Failed("a cut took nothing off")
     return solid
 
 
-def _should_be_gone(piece: Piece) -> list[Vec]:
-    """For every cope a point that only it takes off, where there is one."""
+def _should_be_gone(piece: Piece) -> list[tuple[Cope, Vec]]:
+    """The copes that alone take something off, each with a point of that."""
     found = []
     flat = wall_points(piece.outline)
     for cuts, frame, sign in ((piece.start_cuts, piece.frames[0], 1), (piece.end_cuts, piece.frames[-1], -1)):
@@ -508,8 +510,26 @@ def _should_be_gone(piece: Piece) -> list[Vec]:
             for plane in cut.planes:
                 taken &= (inside - np.array(plane.point)) @ np.array(plane.normal) < 0
             if taken.any():
-                found.append(tuple(float(c) for c in inside[taken][int(np.argmax(more[fibres][taken]))]))
+                found.append((cut, tuple(float(c) for c in inside[taken][int(np.argmax(more[fibres][taken]))])))
     return found
+
+
+def _shows(solid: TopoDS_Shape, cut: Cope) -> bool:
+    """Whether a round cope has left its surface on the solid: that takes no time, and `_is_in` some 10 to 30 ms on round faces."""
+    if not cut.outline.is_round:
+        return False
+    explorer = TopExp_Explorer(solid, TopAbs_FACE)
+    while explorer.More():
+        surface = BRepAdaptor_Surface(explorer.Current())
+        if surface.GetType() == GeomAbs_Cylinder:
+            tube = surface.Cylinder()
+            at, way = tube.Axis().Location(), tube.Axis().Direction()
+            x, y, _ = cut.frame.local((at.X(), at.Y(), at.Z()))
+            along = abs(dot((way.X(), way.Y(), way.Z()), cut.frame.z)) > 1 - 1e-9
+            if along and abs(tube.Radius() - cut.outline.loops[0].d / 2) < 1e-4 and math.hypot(x, y) < 1e-4:
+                return True
+        explorer.Next()
+    return False
 
 
 def _is_in(solid: TopoDS_Shape, point: Vec) -> bool:

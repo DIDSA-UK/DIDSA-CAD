@@ -6,7 +6,6 @@ The `Joint`s, `Note`s (warnings) and `up`s it gives are those of the answer unde
 from __future__ import annotations
 
 import math
-from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Sequence
 
