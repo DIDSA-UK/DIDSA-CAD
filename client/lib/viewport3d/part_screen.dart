@@ -15997,7 +15997,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         final textContours = <String, List<TextContourDto>>{};
         for (final text in texts) {
           try {
-            textContours[text.id] = await _sketchApi.getTextPreview(sketchId, text.id);
+            textContours[text.id] = (await _sketchApi.getTextPreview(sketchId, text.id)).contours;
           } catch (_) {
             // Swallow - see this method's own doc comment; a single Text's
             // preview failing just means that one contributes no loops.

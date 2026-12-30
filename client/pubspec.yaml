@@ -190,13 +190,11 @@ flutter:
           style: italic
 
     # 3D-viewport Text tool round (`docs/text-tool-3d-viewport-scope.md`
-    # §2.2): one family entry per `sketch_controller.dart`'s own
-    # `textFontOptions` name (and the backend's matching
-    # `app.sketch.text_fonts.FONT_ALLOWLIST` key) - unlike Lekton above,
-    # these are single-weight (Regular only, no Bold/Italic variants,
-    # matching each backend .ttf exactly) and exist so the Text tool's
-    # font picker can render every option in its own actual face, not a
-    # geometry preview substitute. Each font's own SIL OFL 1.1 license
+    # §2.2): one family entry per font of the backend's
+    # `app.sketch.text_fonts.FONT_ALLOWLIST`, by the same name - the Regular
+    # cut only, so the Text panel's font picker can show each name in its
+    # own face. What is drawn comes from the server.
+    # Each font's own SIL OFL 1.1 license
     # copy lives alongside it (assets/fonts/<name>/OFL.txt).
     - family: Open Sans
       fonts:

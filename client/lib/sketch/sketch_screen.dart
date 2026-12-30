@@ -288,28 +288,15 @@ List<CircleDto> _circleDtosFrom(SketchController controller) => [
 /// response), so this is a plain field-for-field wrap, not a recompute.
 List<TextDto> _textDtosFrom(SketchController controller) => [
       for (final text in controller.texts.values)
-        TextDto(
-          id: text.id,
-          content: text.content,
-          font: text.font,
-          size: text.size,
-          anchorPointId: text.anchorPointId,
-          rotationDegrees: text.rotationDegrees,
-          construction: text.construction,
-        ),
+        TextDto(id: text.id, anchorPointId: text.anchorPointId, fields: text.fields, construction: text.construction),
     ];
 
-/// [sketchGeometry3DFrom]'s `textContours` parameter -
-/// [SketchController.textLiveContours] (not [SketchController.
-/// textAbsoluteContours] directly) so a Text currently being resized via
-/// its own corner handle (see that controller method's own doc comment)
-/// renders the live scaled preview here too, not just on the flat 2D
-/// canvas - the two views must never visibly disagree about where an
-/// in-progress drag currently sits.
+/// [sketchGeometry3DFrom]'s `textContours` parameter - the outlines as shown now (a resize drag or the Text bar's preview included),
+/// the same ones the flat 2D canvas draws.
 Map<String, List<TextContourDto>> _textContoursFrom(SketchController controller) {
   final result = <String, List<TextContourDto>>{};
   for (final text in controller.texts.values) {
-    final contours = controller.textLiveContours(text);
+    final contours = controller.textAbsoluteContours(text);
     if (contours == null) continue;
     result[text.id] = [
       for (final contour in contours) TextContourDto(outer: contour.outer, holes: contour.holes),
@@ -317,6 +304,12 @@ Map<String, List<TextContourDto>> _textContoursFrom(SketchController controller)
   }
   return result;
 }
+
+/// [sketchGeometry3DFrom]'s `textBoxes` parameter.
+Map<String, List<(double, double)>> _textBoxesFrom(SketchController controller) => {
+      for (final text in controller.texts.values)
+        if (controller.textBox(text) case final box?) text.id: box,
+    };
 
 /// The 2D sketch screen: chained line/circle sketching against the live
 /// backend, against a single Sketch. By default it creates a brand-new
@@ -3016,6 +3009,7 @@ Stack(
       splines: _splineDtosFrom(_controller),
       texts: _textDtosFrom(_controller),
       textContours: _textContoursFrom(_controller),
+      textBoxes: _textBoxesFrom(_controller),
       selectedTextId:
           _controller.selection?.kind == SelectionKind.text ? _controller.selection!.id : null,
       hiddenPointIds: _hiddenPointIdsFrom(_controller),

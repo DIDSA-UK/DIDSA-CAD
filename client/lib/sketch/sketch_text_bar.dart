@@ -1,33 +1,21 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/sketch_api_client.dart';
 import '../viewport3d/resizable_tool_panel.dart';
 import 'sketch_controller.dart';
 import '../viewport3d/keyboard_shortcuts.dart';
 
-/// 3D-viewport Text tool round (`docs/text-tool-3d-viewport-scope.md`
-/// §2.3): the Text tool's own configuring bar, replacing the old "Edit
-/// Text" `AlertDialog` (`sketch_ribbon.dart`'s former
-/// `_SetTextPropertiesDialog`) - built on the same shared
-/// [ResizableToolPanel] shell `sketch_pattern_bar.dart`'s [PatternValueBar]
-/// uses (per the task's own "use the pattern tool bar as a reference"
-/// instruction), so it's draggable/scrollable the same way, rather than a
-/// fixed-size modal. Shown whenever [SketchController.textBarTextId] is
-/// non-null (set by the ribbon's "Edit Text" action;
-/// [SketchController.closeTextBar] clears it) - unlike [PatternValueBar]
-/// this isn't tied to a dedicated [SketchMode], since Text editing happens
-/// entirely within ordinary Select mode.
+/// The Text tool's panel, built on the shared [ResizableToolPanel] shell. Shown whenever [SketchController.textBarTextId] is
+/// non-null (set by placing a Text and by the ribbon's "Edit Text"); Text editing happens in ordinary Select mode.
 ///
-/// Every field applies on submit (Enter), when a font is picked, and on
-/// Done - each time everything typed so far, in one [SketchController.
-/// setTextProperties] PATCH. A phone's keyboard makes it easy to go from one
-/// field to the next, or to Done, without submitting. Esc closes the panel
-/// and leaves out what was not yet applied.
+/// What is changed here is drawn as it would be ([SketchController.previewTextDraft]) and saved by Done, all as one edit. Cancel
+/// and Esc close the panel and leave the Text as it was saved.
 ///
-/// The Text can also change behind the panel (the resize handle sets the
-/// same `size` as the height field; undo). A field the user has not touched
-/// follows it, and is never sent.
+/// The Text can also change behind the panel (the resize handle, undo). A field whose saved value changes that way takes the new
+/// value, so Done never puts the old one back.
 class TextValueBar extends StatelessWidget {
   final SketchController controller;
 
@@ -41,23 +29,49 @@ class TextValueBar extends StatelessWidget {
         final textId = controller.textBarTextId;
         if (textId == null) return const SizedBox.shrink();
         final text = controller.texts[textId];
-        // The Text this bar was opened for got deleted (undo of its own
-        // creation, or an external change) while the bar was still open -
-        // closes itself rather than showing stale/empty fields.
+        // The Text this bar was opened for got deleted (undo of its own creation, or an external change) while the bar was still
+        // open - closes itself rather than showing stale/empty fields.
         if (text == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             controller.closeTextBar();
           });
           return const SizedBox.shrink();
         }
-        // Fresh State per Text id, mirroring `sketch_pattern_bar.dart`'s
-        // own re-seeding key - switching to editing a *different* Text
-        // (in principle, via a fresh ribbon tap while this is open) must
-        // reset every field's starting value, not carry the previous
-        // Text's own text-editing-controller content over.
+        // Fresh State per Text id: editing a different Text must not carry over the previous one's fields.
         return _TextValueBarContent(key: ValueKey(textId), controller: controller, textId: textId);
       },
     );
+  }
+}
+
+/// The signs a phone's keyboard has no key for, or hides.
+const List<String> _symbols = ['⌀', '°', '±', '×', 'µ', 'Ω', '²'];
+
+/// The server's limit on a Text's characters.
+const int _maxContentLength = 500;
+
+/// Control characters but the line break, which the server refuses (a pasted tab, say).
+final RegExp _refusedCharacters = RegExp('[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029]');
+
+/// A number field: its controller, the values the server takes, and what to say about any other.
+class _Number {
+  final double min;
+  final double max;
+  final String problem;
+  final TextEditingController text = TextEditingController();
+  String? error;
+
+  _Number(this.min, this.max, this.problem);
+
+  double? get value {
+    final number = double.tryParse(text.text);
+    return number != null && number.isFinite && number >= min && number <= max ? number : null;
+  }
+
+  /// Takes a value changed behind the panel. Text that already says it (such as "20" for 20.0) is left as typed.
+  void take(double number) {
+    if (value != number) text.text = number.toString();
+    error = null;
   }
 }
 
@@ -72,98 +86,175 @@ class _TextValueBarContent extends StatefulWidget {
 }
 
 class _TextValueBarContentState extends State<_TextValueBarContent> {
-  late final TextEditingController _contentText;
-  late final TextEditingController _heightText;
-  late final TextEditingController _rotationText;
-  late String _font;
-  bool _fontExpanded = false;
-  String? _heightError;
-  String? _rotationError;
+  final TextEditingController _contentText = TextEditingController();
+  final _Number _size = _Number(0.001, 100000, 'From 0.001 to 100000');
+  final _Number _rotation = _Number(-double.maxFinite, double.maxFinite, 'Enter a number');
+  final _Number _letterSpacing = _Number(-50, 500, 'From -50 to 500');
+  final _Number _lineSpacing = _Number(0.5, 5, 'From 0.5 to 5');
 
-  /// The Text as the fields last took it over: one that still says this has not been touched.
-  late SketchTextView _shown;
+  /// The fields that are not typed.
+  late String _font;
+  late bool _bold;
+  late bool _italic;
+  late String _align;
+  late String _verticalAlign;
+  late bool _mirrored;
+
+  bool _fontExpanded = false;
+  bool _moreExpanded = false;
+  bool _saving = false;
+
+  /// The saved fields as the panel last took them over: what Done's changes are counted from.
+  late TextFields _shown;
 
   @override
   void initState() {
     super.initState();
-    _shown = widget.controller.texts[widget.textId]!;
-    _contentText = TextEditingController(text: _shown.content);
-    _heightText = TextEditingController(text: _shown.size.toString());
-    _rotationText = TextEditingController(text: _shown.rotationDegrees.toString());
+    _shown = widget.controller.texts[widget.textId]!.fields;
+    _contentText.text = _shown.content;
+    _size.take(_shown.size);
+    _rotation.take(_shown.rotationDegrees);
+    _letterSpacing.take(_shown.letterSpacing);
+    _lineSpacing.take(_shown.lineSpacing);
     _font = _shown.font;
+    _bold = _shown.bold;
+    _italic = _shown.italic;
+    _align = _shown.align;
+    _verticalAlign = _shown.verticalAlign;
+    _mirrored = _shown.mirrored;
+    unawaited(widget.controller.loadTextFonts());
   }
 
   /// Runs on every change of the controller (see [TextValueBar.build]).
   @override
   void didUpdateWidget(_TextValueBarContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final text = widget.controller.texts[widget.textId]!;
-    if (_contentText.text == _shown.content && _shown.content != text.content) _contentText.text = text.content;
-    // By value: "20" as typed is the 20.0 that was then saved.
-    void follow(TextEditingController field, double was, double now) {
-      if (was != now && double.tryParse(field.text) == was) field.text = now.toString();
-    }
-
-    follow(_heightText, _shown.size, text.size);
-    follow(_rotationText, _shown.rotationDegrees, text.rotationDegrees);
-    if (_font == _shown.font) _font = text.font;
-    _shown = text;
+    final saved = widget.controller.texts[widget.textId]!.fields;
+    if (saved == _shown) return;
+    if (saved.content != _shown.content && _contentText.text != saved.content) _contentText.text = saved.content;
+    if (saved.size != _shown.size) _size.take(saved.size);
+    if (saved.rotationDegrees != _shown.rotationDegrees) _rotation.take(saved.rotationDegrees);
+    if (saved.letterSpacing != _shown.letterSpacing) _letterSpacing.take(saved.letterSpacing);
+    if (saved.lineSpacing != _shown.lineSpacing) _lineSpacing.take(saved.lineSpacing);
+    if (saved.font != _shown.font) _font = saved.font;
+    if (saved.bold != _shown.bold) _bold = saved.bold;
+    if (saved.italic != _shown.italic) _italic = saved.italic;
+    if (saved.align != _shown.align) _align = saved.align;
+    if (saved.verticalAlign != _shown.verticalAlign) _verticalAlign = saved.verticalAlign;
+    if (saved.mirrored != _shown.mirrored) _mirrored = saved.mirrored;
+    _shown = saved;
+    // The preview of what is still unsaved is asked for again. Not from here: this runs during a build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _preview();
+    });
   }
 
   @override
   void dispose() {
     _contentText.dispose();
-    _heightText.dispose();
-    _rotationText.dispose();
+    for (final number in [_size, _rotation, _letterSpacing, _lineSpacing]) {
+      number.text.dispose();
+    }
     super.dispose();
   }
 
-  /// Applies every field the user has changed, all in one edit. False (and nothing sent) if a number cannot be read.
-  /// Emptied content is left out: a Text always has some.
-  bool _apply() {
-    final size = double.tryParse(_heightText.text);
-    final rotation = double.tryParse(_rotationText.text);
-    final sizeOk = size != null && size.isFinite && size > 0;
-    final rotationOk = rotation != null && rotation.isFinite;
-    setState(() {
-      _heightError = sizeOk ? null : 'Enter a positive number';
-      _rotationError = rotationOk ? null : 'Enter a number';
-    });
-    if (!sizeOk || !rotationOk) return false;
-    unawaited(widget.controller.setTextProperties(
-      widget.textId,
-      content: _contentText.text.isEmpty || _contentText.text == _shown.content ? null : _contentText.text,
-      font: _font == _shown.font ? null : _font,
-      size: size == _shown.size ? null : size,
-      rotationDegrees: rotation == _shown.rotationDegrees ? null : rotation,
-    ));
-    return true;
+  /// The Text as the panel now has it. A field that cannot be read, or emptied content (a Text always has some), is left as saved.
+  TextFields _draft() => TextFields(
+        content: _contentText.text.trim().isEmpty ? _shown.content : _contentText.text,
+        font: _font,
+        bold: _bold,
+        italic: _italic,
+        size: _size.value ?? _shown.size,
+        align: _align,
+        verticalAlign: _verticalAlign,
+        letterSpacing: _letterSpacing.value ?? _shown.letterSpacing,
+        lineSpacing: _lineSpacing.value ?? _shown.lineSpacing,
+        mirrored: _mirrored,
+        rotationDegrees: _rotation.value ?? _shown.rotationDegrees,
+      );
+
+  void _preview() => widget.controller.previewTextDraft(widget.textId, _draft());
+
+  /// Every change the user makes goes through here.
+  void _change([VoidCallback? change]) {
+    setState(() => change?.call());
+    _preview();
   }
 
-  void _selectFont(String font) {
-    setState(() {
-      _font = font;
-      _fontExpanded = false;
-    });
-    _apply();
+  void _numberTyped(_Number number) => _change(() {
+        if (number.value != null) number.error = null;
+      });
+
+  void _insert(String symbol) {
+    final value = _contentText.value;
+    final at = value.selection.isValid ? value.selection : TextSelection.collapsed(offset: value.text.length);
+    final text = value.text.replaceRange(at.start, at.end, symbol);
+    if (text.length > _maxContentLength) return;
+    _contentText.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: at.start + symbol.length));
+    _change();
   }
 
-  void _done() {
-    if (_apply()) _close();
+  void _selectFont(String name) => _change(() {
+        _fontExpanded = false;
+        _font = name;
+        final font = _fontNamed(name);
+        if (font?.bold == false) _bold = false;
+        if (font?.italic == false) _italic = false;
+      });
+
+  TextFontDto? _fontNamed(String name) {
+    for (final font in widget.controller.textFonts) {
+      if (font.name == name) return font;
+    }
+    return null;
+  }
+
+  /// Saves every field the user has changed, as one edit, and closes. Stays open if a number cannot be read or the server
+  /// refuses.
+  Future<void> _done() async {
+    if (_saving) return;
+    final numbers = [_size, _rotation, _letterSpacing, _lineSpacing];
+    setState(() {
+      for (final number in numbers) {
+        number.error = number.value == null ? number.problem : null;
+        if (number.error != null && number != _size) _moreExpanded = true;
+      }
+    });
+    if (numbers.any((number) => number.error != null)) return;
+    // Counted from what the panel shows, not from what is saved by now: an edit still running is not to be put back.
+    final changes = _draft().changesFrom(_shown);
+    setState(() => _saving = true);
+    final saved = changes.isEmpty || await widget.controller.setTextFields(widget.textId, changes);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (saved) _close();
   }
 
   void _close() {
-    // Same deferral every other bar's own close/confirm action here uses
-    // (see `sketch_pattern_bar.dart`'s `_confirm`/`_cancel`) - avoids
-    // tearing down this widget (and its still-focused TextFields) from
-    // inside the very callback one of them triggered.
+    // Same deferral every other bar's own close/confirm action here uses (see `sketch_pattern_bar.dart`) - avoids tearing down
+    // this widget (and its still-focused TextFields) from inside the very callback one of them triggered.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.controller.closeTextBar();
     });
   }
 
+  Widget _numberField(String key, String label, String suffix, _Number number) => TextField(
+        key: Key(key),
+        controller: number.text,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+        decoration: InputDecoration(
+          labelText: label,
+          suffixText: suffix,
+          errorText: number.error,
+          errorMaxLines: 2,
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: (_) => _numberTyped(number),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final font = _fontNamed(_font);
     return ResizableToolPanel(
       title: 'Text',
       dragHandleKey: const Key('textValueBarDragHandle'),
@@ -175,51 +266,138 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
           TextField(
             key: const Key('textValueBarContentField'),
             controller: _contentText,
-            decoration: const InputDecoration(labelText: 'Text', border: OutlineInputBorder()),
-            onEditingComplete: _apply,
+            minLines: 1,
+            maxLines: 4,
+            maxLength: _maxContentLength,
+            keyboardType: TextInputType.multiline,
+            textInputAction: TextInputAction.newline,
+            inputFormatters: [FilteringTextInputFormatter.deny(_refusedCharacters)],
+            decoration: InputDecoration(
+              labelText: 'Text',
+              counterText: '',
+              errorText: widget.controller.textDraftError,
+              errorMaxLines: 3,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) => _change(),
+          ),
+          const SizedBox(height: 8),
+          // Part of the text field as far as taps go, and never focused, so the keyboard stays up.
+          TextFieldTapRegion(
+            child: ExcludeFocus(
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final symbol in _symbols)
+                    OutlinedButton(
+                      key: Key('textValueBarSymbol$symbol'),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(40, 36), padding: EdgeInsets.zero),
+                      onPressed: () => _insert(symbol),
+                      child: Text(symbol, style: const TextStyle(fontSize: 16)),
+                    ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           _fontPicker(),
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('textValueBarHeightField'),
-                  controller: _heightText,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: 'Height',
-                    suffixText: 'mm',
-                    errorText: _heightError,
-                    border: const OutlineInputBorder(),
-                  ),
-                  onEditingComplete: _apply,
-                ),
+              IconButton.outlined(
+                key: const Key('textValueBarBold'),
+                tooltip: 'Bold',
+                isSelected: _bold,
+                icon: const Icon(Icons.format_bold),
+                onPressed: font?.bold == true || _bold ? () => _change(() => _bold = !_bold) : null,
+              ),
+              const SizedBox(width: 4),
+              IconButton.outlined(
+                key: const Key('textValueBarItalic'),
+                tooltip: 'Italic',
+                isSelected: _italic,
+                icon: const Icon(Icons.format_italic),
+                onPressed: font?.italic == true || _italic ? () => _change(() => _italic = !_italic) : null,
               ),
               const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  key: const Key('textValueBarRotationField'),
-                  controller: _rotationText,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                  decoration: InputDecoration(
-                    labelText: 'Rotation',
-                    suffixText: '°',
-                    errorText: _rotationError,
-                    border: const OutlineInputBorder(),
-                  ),
-                  onEditingComplete: _apply,
-                ),
+              Expanded(child: _numberField('textValueBarHeightField', 'Height', 'mm', _size)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SegmentedButton<String>(
+                key: const Key('textValueBarAlign'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'left', icon: Icon(Icons.format_align_left), tooltip: 'Align left'),
+                  ButtonSegment(value: 'center', icon: Icon(Icons.format_align_center), tooltip: 'Align centre'),
+                  ButtonSegment(value: 'right', icon: Icon(Icons.format_align_right), tooltip: 'Align right'),
+                ],
+                selected: {_align},
+                onSelectionChanged: (selected) => _change(() => _align = selected.single),
+              ),
+              DropdownButton<String>(
+                key: const Key('textValueBarVerticalAlign'),
+                value: _verticalAlign,
+                items: const [
+                  DropdownMenuItem(value: 'baseline', child: Text('Baseline')),
+                  DropdownMenuItem(value: 'top', child: Text('Top')),
+                  DropdownMenuItem(value: 'middle', child: Text('Middle')),
+                  DropdownMenuItem(value: 'bottom', child: Text('Bottom')),
+                ],
+                onChanged: (value) => _change(() => _verticalAlign = value!),
               ),
             ],
           ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('textValueBarMore'),
+              icon: Icon(_moreExpanded ? Icons.expand_less : Icons.expand_more),
+              label: const Text('More'),
+              onPressed: () => setState(() => _moreExpanded = !_moreExpanded),
+            ),
+          ),
+          if (_moreExpanded) ...[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _numberField('textValueBarLetterSpacingField', 'Letter spacing', '%', _letterSpacing)),
+                const SizedBox(width: 12),
+                Expanded(child: _numberField('textValueBarLineSpacingField', 'Line spacing', '×', _lineSpacing)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: _numberField('textValueBarRotationField', 'Rotation', '°', _rotation)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SwitchListTile(
+                    key: const Key('textValueBarMirrored'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Mirrored'),
+                    value: _mirrored,
+                    onChanged: (value) => _change(() => _mirrored = value),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               ToolPanelKeys(onConfirm: _done, onCancel: _close),
-              FilledButton(onPressed: _done, child: const Text('Done')),
+              TextButton(onPressed: _close, child: const Text('Cancel')),
+              const SizedBox(width: 8),
+              FilledButton(onPressed: _saving ? null : _done, child: const Text('Done')),
             ],
           ),
         ],
@@ -227,22 +405,11 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
     );
   }
 
-  /// Collapsed: a single tappable row naming the current font, rendered in
-  /// its own face (the task's own ask: "select font can expand to show
-  /// font names displayed in the font"). Expanded: every allowlisted font
-  /// as its own row, each likewise rendered in its own face, so picking
-  /// one is a genuine visual preview rather than a plain text dropdown -
-  /// tapping any row (including the current one, to collapse without
-  /// changing it) closes the list back down.
+  /// Collapsed: a single tappable row naming the current font, in its own face. Expanded: every font the server has, in its groups,
+  /// each in its own face (every one is an app asset too) - tapping a row, the current one included, closes the list again.
   Widget _fontPicker() {
-    // A single tap target per row (the collapsed tile and every expanded
-    // row alike) - deliberately *not* nesting one `InkWell` (row tap)
-    // inside another (the collapsed tile's own expand tap), which
-    // silently made both taps ambiguous (Flutter's gesture arena let the
-    // inner one win every time, so tapping the collapsed tile actually
-    // re-selected the *current* font - a no-op - instead of expanding;
-    // caught by `sketch_text_bar_test.dart`'s own expand test before this
-    // ever shipped). Plain content + an explicit `onTap` param instead.
+    // A single tap target per row: an `InkWell` nested in another made the collapsed tile's tap re-select the current font
+    // instead of expanding.
     Widget fontTile(String font, {required bool selected, required bool showChevron, required VoidCallback onTap, Key? key}) =>
         InkWell(
           key: key,
@@ -274,15 +441,26 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
         onTap: () => setState(() => _fontExpanded = true),
       );
     }
+    const groups = {'simple': 'Simple', 'technical': 'Technical', 'decorative': 'Decorative'};
+    final fonts = widget.controller.textFonts;
     return Column(
       key: const Key('textValueBarFontExpanded'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final font in textFontOptions)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: fontTile(font, selected: font == _font, showChevron: false, onTap: () => _selectFont(font)),
-          ),
+        // The list has not arrived: the current font only, to close the list again.
+        if (fonts.isEmpty) fontTile(_font, selected: true, showChevron: true, onTap: () => _selectFont(_font)),
+        for (final MapEntry(key: group, value: heading) in groups.entries)
+          if (fonts.any((font) => font.group == group)) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 4),
+              child: Text(heading, style: Theme.of(context).textTheme.titleSmall),
+            ),
+            for (final font in fonts.where((font) => font.group == group))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: fontTile(font.name, selected: font.name == _font, showChevron: false, onTap: () => _selectFont(font.name)),
+              ),
+          ],
       ],
     );
   }

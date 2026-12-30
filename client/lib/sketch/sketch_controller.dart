@@ -850,79 +850,57 @@ class SketchTextContourOffsets {
   const SketchTextContourOffsets({required this.outer, this.holes = const []});
 }
 
-/// The Text tool's own small, backend-bundled font allowlist, mirrored
-/// here for the Text tool bar's font picker - see the backend's
-/// `app.sketch.text_fonts.FONT_ALLOWLIST` (same names, same order,
-/// deliberately not fetched from the server: a plain trusted-allowlist
-/// mirror, the same pattern [setPolygonSides]'s own [3, 20] clamp mirrors
-/// the backend's own range rather than round-tripping it). Feedback
-/// round: expanded from Open Sans alone to a spread of registers a
-/// mechanical/engineering drawing might reasonably want - see
-/// text_fonts.py's own doc comment for the reasoning behind each one.
-///
-/// 3D-viewport Text tool round (`docs/text-tool-3d-viewport-scope.md`
-/// §2.2): widened from 8 to 20, grouped into Simple/Technical/Decorative
-/// registers (a plain visual grouping for the font picker, not a typed
-/// enum - nothing downstream branches on which group a font is in).
-/// Every name here is also a registered Flutter font family
-/// ([pubspec.yaml]'s own `fonts:` section, one entry per name, asset
-/// path `assets/fonts/<name>/<name-no-spaces>-Regular.ttf`) - unlike the
-/// original 8 (OCCT-side only, see the "Edit Text" dialog's own old doc
-/// comment this replaces), the font picker itself now renders each name
-/// in its own face, so every allowlisted font needs a real Flutter-side
-/// asset too, not just a backend one.
-const List<String> textFontOptions = [
-  // Simple / general-purpose
-  'Open Sans',
-  'Roboto',
-  'Lato',
-  'Fira Sans',
-  'Barlow',
-  'PT Sans',
-  // Technical / engineering-drawing register
-  'IBM Plex Serif',
-  'IBM Plex Mono',
-  'Space Mono',
-  'Rajdhani',
-  'Barlow Condensed',
-  'Aldrich',
-  'Michroma',
-  'Audiowide',
-  'Arvo',
-  'Zilla Slab',
-  // Decorative / display
-  'Bebas Neue',
-  'Bungee',
-  'Abril Fatface',
-  'Marcellus',
-];
+/// A Text's outline and the box around its block, both as offsets from its anchor Point, so that a move of the anchor needs no new
+/// answer from the server.
+class SketchTextOutline {
+  final List<SketchTextContourOffsets> contours;
+
+  /// The block's four corners: bottom left, bottom right, top right, top left as the text reads (see [TextPreviewDto.box]).
+  final List<(double, double)> box;
+
+  const SketchTextOutline({required this.contours, this.box = const []});
+
+  /// This outline with every point of it put through [f].
+  SketchTextOutline map((double, double) Function((double, double)) f) => SketchTextOutline(
+        contours: [
+          for (final contour in contours)
+            SketchTextContourOffsets(
+              outer: [for (final p in contour.outer) f(p)],
+              holes: [
+                for (final hole in contour.holes) [for (final p in hole) f(p)],
+              ],
+            ),
+        ],
+        box: [for (final p in box) f(p)],
+      );
+}
 
 class SketchTextView {
   final String id;
-  final String content;
-  final String font;
-  final double size;
   final String anchorPointId;
-  final double rotationDegrees;
+  final TextFields fields;
   final bool construction;
 
-  /// Null until the first [SketchController._refreshTextPreview] call
-  /// completes (fired right after creation, and after every content/
-  /// size/rotation edit) - see [SketchTextContourOffsets]'s own doc
-  /// comment for why these are anchor-relative offsets, not absolute
-  /// points.
-  final List<SketchTextContourOffsets>? previewContoursRelative;
+  /// The saved Text as the server lays it out: null until the first [SketchController._refreshTextPreview] completes.
+  final SketchTextOutline? outline;
 
-  const SketchTextView({
-    required this.id,
-    required this.content,
-    required this.font,
-    required this.size,
-    required this.anchorPointId,
-    this.rotationDegrees = 0,
-    this.construction = false,
-    this.previewContoursRelative,
-  });
+  const SketchTextView({required this.id, required this.anchorPointId, required this.fields, this.construction = false, this.outline});
+
+  factory SketchTextView.fromDto(TextDto dto, {SketchTextOutline? outline}) =>
+      SketchTextView(id: dto.id, anchorPointId: dto.anchorPointId, fields: dto.fields, construction: dto.construction, outline: outline);
+
+  SketchTextView copyWith({TextFields? fields, bool? construction, SketchTextOutline? outline}) => SketchTextView(
+        id: id,
+        anchorPointId: anchorPointId,
+        fields: fields ?? this.fields,
+        construction: construction ?? this.construction,
+        outline: outline ?? this.outline,
+      );
+
+  String get content => fields.content;
+  String get font => fields.font;
+  double get size => fields.size;
+  double get rotationDegrees => fields.rotationDegrees;
 }
 
 /// Which entity the next tap-to-place commits, while [SketchMode.draw] is
@@ -2853,6 +2831,7 @@ class SketchController extends ChangeNotifier {
     // that opened it. [_clickTextTool] itself calls this *before*
     // reopening the bar for the newly-placed Text, so the auto-open flow
     // is unaffected by clearing it here first.
+    _dropTextDraft();
     _textBarTextId = null;
     notifyListeners();
   }
@@ -3198,6 +3177,8 @@ class SketchController extends ChangeNotifier {
 
   bool _busy = false;
   bool get busy => _busy;
+
+  bool _disposed = false;
 
   String? errorMessage;
 
@@ -3563,28 +3544,131 @@ class SketchController extends ChangeNotifier {
 
   String? _textBarTextId;
 
-  /// The Text id [TextValueBar] (`sketch_text_bar.dart`) is currently
-  /// showing its Content/Font/Height/Rotation fields for - null when the
-  /// bar should be hidden. 3D-viewport Text tool round
-  /// (`docs/text-tool-3d-viewport-scope.md` §2.3): replaces the old
-  /// "Edit Text" `AlertDialog` - the ribbon's own "Edit Text" chip
-  /// ([openTextBar]) is still the entry point, unchanged, only what it
-  /// opens is new. Deliberately its own bit of state rather than reusing
-  /// [selection] directly - the bar should stay open even if the
-  /// underlying selection is ever cleared out from under it (e.g. a tap
-  /// elsewhere), the same "explicit close, not implicit" shape
-  /// [ribbonVisible] itself does not have but every modal-replacing bar in
-  /// this file (Pattern, Offset) does.
+  /// The Text id [TextValueBar] (`sketch_text_bar.dart`) is showing the fields of - null when the bar should be hidden. Its own bit
+  /// of state rather than [selection]: the bar stays open if the selection is cleared under it.
   String? get textBarTextId => _textBarTextId;
 
   void openTextBar(String textId) {
+    _dropTextDraft();
     _textBarTextId = textId;
     notifyListeners();
   }
 
+  /// Closes the bar. Whatever it had not saved is dropped.
   void closeTextBar() {
+    _dropTextDraft();
     _textBarTextId = null;
     notifyListeners();
+  }
+
+  /// The fonts a Text can have, in the order to show them: empty until [loadTextFonts] has an answer.
+  List<TextFontDto> textFonts = const [];
+  Future<List<TextFontDto>>? _textFontsRequest;
+
+  /// Asks the server for its fonts, once; the answer is kept. A failed request is asked again the next time.
+  Future<void> loadTextFonts() async {
+    if (textFonts.isNotEmpty) return;
+    try {
+      final fonts = await (_textFontsRequest ??= _api.listTextFonts());
+      if (_disposed) return;
+      textFonts = fonts;
+    } on ApiException catch (e) {
+      _textFontsRequest = null;
+      if (_disposed) return;
+      errorMessage = e.message;
+    }
+    notifyListeners();
+  }
+
+  // --- The Text bar's live preview --------------------------------------
+  //
+  // What is typed in the bar is not saved until Done. Meanwhile the server is asked what it would look like, a little after the last
+  // change, and that outline is drawn in place of the saved one.
+
+  static const Duration textPreviewDelay = Duration(milliseconds: 250);
+
+  Timer? _textDraftTimer;
+  int _textDraftSequence = 0;
+
+  /// What was last given to [previewTextDraft], and the saved fields it was a change of.
+  String? _textDraftId;
+  TextFields? _textDraft;
+  TextFields? _textDraftSaved;
+
+  /// The last answer: the outline, the fields it is of, and the saved fields at the time. It is shown only while the Text is still
+  /// saved as that, so an undo or a resize behind the bar is seen at once.
+  SketchTextOutline? _textDraftOutline;
+  TextFields? _textDraftOutlineFields;
+  TextFields? _textDraftOutlineSaved;
+
+  String? _textDraftError;
+
+  /// Why the server will not draw (or save) what is in the bar, such as characters no font has.
+  String? get textDraftError => _textDraftError;
+
+  void _dropTextDraft() {
+    _textDraftTimer?.cancel();
+    _textDraftSequence++; // an answer still on its way is no longer wanted
+    _textDraftId = null;
+    _textDraft = null;
+    _textDraftSaved = null;
+    _textDraftOutline = null;
+    _textDraftOutlineFields = null;
+    _textDraftOutlineSaved = null;
+    _textDraftError = null;
+  }
+
+  /// Shows [textId] as it would be with [draft], saving nothing. The server is asked [textPreviewDelay] after the last change.
+  void previewTextDraft(String textId, TextFields draft) {
+    final text = texts[textId];
+    if (text == null) return;
+    if (textId == _textDraftId && draft == _textDraft && text.fields == _textDraftSaved) return;
+    if (draft == text.fields) {
+      final wasShown = _textDraftOutline != null || _textDraftError != null;
+      _dropTextDraft();
+      if (wasShown) notifyListeners();
+      return;
+    }
+    _textDraftTimer?.cancel();
+    _textDraftId = textId;
+    _textDraft = draft;
+    _textDraftSaved = text.fields;
+    _textDraftTimer = Timer(textPreviewDelay, () => unawaited(_askTextPreview()));
+  }
+
+  Future<void> _askTextPreview() async {
+    final textId = _textDraftId;
+    final draft = _textDraft;
+    final text = texts[textId];
+    final anchor = text == null ? null : points[text.anchorPointId];
+    if (_sketchId == null || draft == null || text == null || anchor == null) return;
+    final sequence = ++_textDraftSequence;
+    final saved = text.fields;
+    // As an update does, the server refuses characters no font has only when what is drawn changes: a number lets them through.
+    final redrawn = draft.changesFrom(saved).keys.any(const {'content', 'font', 'bold', 'italic'}.contains);
+    try {
+      final preview = await _api.previewText(
+        _sketchId!,
+        text.anchorPointId,
+        draft,
+        construction: text.construction,
+        number: redrawn ? null : _api.numberOf(text.id),
+      );
+      if (sequence != _textDraftSequence) return; // a later question has been asked
+      _textDraftOutline = _textOutlineFrom(preview, anchor);
+      _textDraftOutlineFields = draft;
+      _textDraftOutlineSaved = saved;
+      _textDraftError = null;
+    } on ApiException catch (e) {
+      if (sequence != _textDraftSequence) return;
+      _textDraftError = _textProblem(e);
+    }
+    notifyListeners();
+  }
+
+  String _textProblem(ApiException e) {
+    final message = e.detail?['message'];
+    return message is String ? message : e.message;
   }
 
   /// True while nothing is currently being drawn - no chain in progress, no
@@ -5752,7 +5836,7 @@ class SketchController extends ChangeNotifier {
   /// construction-snap targets already have - a Line exposes one
   /// midpoint, a Slot exposes its two Arc apexes, never *every* point
   /// along an edge), so this makes those two - not the full box outline
-  /// itself, which stays pure paint-time chrome (see [textBounds]'s own
+  /// itself, which stays pure paint-time chrome (see [textBox]'s own
   /// doc comment for why it has no real backing geometry at all) -
   /// tappable/dimension-pickable the exact same way. Checked regardless
   /// of whether [text] is the current Select-mode [selection] - unlike
@@ -5794,7 +5878,7 @@ class SketchController extends ChangeNotifier {
   /// handle - deliberately unconstrained for the same reason: no existing
   /// solver primitive expresses "stays at this Text's own bounding-box
   /// corner/center" to hang a live-tracking constraint off of (the box
-  /// itself has no backing geometry at all - see [textBounds]'s own doc
+  /// itself has no backing geometry at all - see [textBox]'s own doc
   /// comment), so this is a one-shot reference Point, not something that
   /// re-tracks the Text if it's later resized/moved/re-rotated.
   Future<String> _materializeTextHandlePoint(SketchTextView text, {required bool isCorner}) async {
@@ -8954,134 +9038,59 @@ class SketchController extends ChangeNotifier {
 
   // --- Text resize/position handles -----------------------------------
   //
-  // 3D-viewport Text tool round (`docs/text-tool-3d-viewport-scope.md`
-  // §2.3): a Text entity gets two handles once it's the current
-  // [selection] - a corner handle that scales [SketchTextView.size]
-  // uniformly (this section), and a center handle that's just its own
-  // real anchor Point rendered at the bounding box's center instead of
-  // its own literal (often off-glyph, whitespace-y) baseline-origin
-  // position - dragging it is already the *existing* generic
-  // [beginPointDrag]/[updatePointDrag] gesture (a Text's anchor Point is
-  // a real Point like any other), so it needs no new drag machinery of
-  // its own, only a different place to draw/hit-test its handle glyph
-  // (see sketch_canvas.dart/sketch_geometry_3d.dart's own rendering).
-  //
-  // The corner handle is different: there's no backing Point to PATCH a
-  // position onto - scaling `size` regenerates the *entire* glyph outline
-  // via a real OCCT font-to-BRep call (`text_geometry.text_to_shape`),
-  // far too expensive to run on every pointer-move frame. This instead
-  // follows the same "cheap kinematic preview every frame, one real
-  // commit at drop" shape `docs/roadmap.md` already recommends for the
-  // general drag path - [_resizeLiveScale] is a pure client-side multiplier
-  // applied to the *already-cached* preview contours (see
-  // [textLiveContours]) for live rendering, with no PATCH at all until
-  // [endTextResizeDrag].
+  // A selected Text has two handles on its box (`TextPreviewDto.box`, turned with the text). The one at the box's centre stands for
+  // moving it: a drag there is the ordinary [beginPointDrag] of its anchor Point. The one at the top right corner, as the text reads,
+  // sets `size`. Resizing keeps the anchor where it is. The server lays the letters out, too slow for every frame of a drag, so while
+  // one is live the outline it started from is simply scaled about the anchor, and only the drop is saved.
 
   String? _draggingTextResizeId;
   double? _resizeOriginCursorX;
   double? _resizeOriginCursorY;
   double? _resizeBaseSize;
-  double? _resizeBaseAnchorX;
-  double? _resizeBaseAnchorY;
-  double? _resizeBaseCenterX;
-  double? _resizeBaseCenterY;
-  double? _resizeBaseCornerX;
-  double? _resizeBaseCornerY;
+  SketchTextOutline? _resizeBaseOutline;
 
-  /// Multiplier applied to [SketchTextView.size]/the cached preview
-  /// contours while a resize drag is live - always 1.0 when nothing's
-  /// being resized. Exposed (not just an internal field) so
-  /// [textResizeHandle]/[textLiveContours] can be pure functions of
-  /// controller state, called equally from 2D canvas paint code and the
-  /// 3D-embedded geometry builder.
+  /// Multiplier applied to the size and the outline while a resize drag is live - 1.0 when nothing is being resized.
   double get textResizeLiveScale => _resizeLiveScale;
   double _resizeLiveScale = 1.0;
 
-  /// Below this, a resize drag is refused/clamped rather than allowed to
-  /// shrink `size` to (near-)zero or invert through the pivot - OCCT
-  /// would reject a non-positive size outright (see
-  /// `text_geometry.text_to_shape`'s own validation), and a tiny-but-
-  /// positive one is already useless in practice.
+  /// A drag cannot shrink a Text to nothing, or past the server's limits on `size`.
   static const double _minTextResizeScale = 0.05;
+  static const double _minTextSize = 0.001;
+  static const double _maxTextSize = 100000;
 
-  /// [text]'s own bounding box in sketch-local space (rotation already
-  /// baked into [textAbsoluteContours] - see that method's own doc
-  /// comment), across every glyph contour's outer loop (holes are always
-  /// inside their own outer loop, so they never extend it). Null until
-  /// the first preview fetch completes, same as [textAbsoluteContours]
-  /// itself. Powers the resize/position handles and the construction-line
-  /// bounding-box overlay - one shared source so what's drawn, hit-tested,
-  /// and dimensioned never disagree.
-  ({double minX, double minY, double maxX, double maxY})? textBounds(SketchTextView text) {
-    final contours = textAbsoluteContours(text);
-    if (contours == null || contours.isEmpty) return null;
-    double? minX, minY, maxX, maxY;
-    for (final contour in contours) {
-      for (final p in contour.outer) {
-        minX = minX == null ? p.$1 : math.min(minX, p.$1);
-        maxX = maxX == null ? p.$1 : math.max(maxX, p.$1);
-        minY = minY == null ? p.$2 : math.min(minY, p.$2);
-        maxY = maxY == null ? p.$2 : math.max(maxY, p.$2);
-      }
-    }
-    if (minX == null) return null;
-    return (minX: minX, minY: minY!, maxX: maxX!, maxY: maxY!);
-  }
-
-  /// Where the position handle sits - the bounding box's own center,
-  /// always (never affected by an in-progress resize drag: the whole
-  /// point of the two handles being independent controls is that
-  /// resizing pivots around this and leaves it fixed - see the section
-  /// doc comment above). Actually dragging it is the ordinary
-  /// [beginPointDrag] gesture on [SketchTextView.anchorPointId] - this is
-  /// purely "where to draw/hit-test the handle glyph," not a distinct
-  /// drag mechanism.
-  ({double x, double y})? textCenterHandle(SketchTextView text) {
-    final bounds = textBounds(text);
-    if (bounds == null) return null;
-    return (x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2);
-  }
-
-  /// Where the resize handle sits - the bounding box's own top-right
-  /// corner, live-scaled toward/away from [textCenterHandle] while a
-  /// resize drag on this exact Text is in progress (see
-  /// [beginTextResizeDrag]'s own doc comment), so the handle glyph
-  /// visibly tracks the drag instead of jumping only once it's dropped.
-  ({double x, double y})? textResizeHandle(SketchTextView text) {
-    final bounds = textBounds(text);
-    if (bounds == null) return null;
+  /// What [text] looks like now: scaled while being resized, else as the bar's preview has it, else as saved.
+  SketchTextOutline? _shownTextOutline(SketchTextView text) {
     if (_draggingTextResizeId == text.id) {
-      final cx = _resizeBaseCenterX!;
-      final cy = _resizeBaseCenterY!;
-      return (
-        x: cx + (_resizeBaseCornerX! - cx) * _resizeLiveScale,
-        y: cy + (_resizeBaseCornerY! - cy) * _resizeLiveScale,
-      );
+      final scale = _resizeLiveScale;
+      return _resizeBaseOutline!.map((p) => (p.$1 * scale, p.$2 * scale));
     }
-    return (x: bounds.maxX, y: bounds.maxY);
+    return _showsTextDraft(text) ? _textDraftOutline : text.outline;
   }
 
-  /// [text]'s own absolute preview contours (see [textAbsoluteContours]),
-  /// live-scaled around the bounding box's center while a resize drag on
-  /// this exact Text is in progress - the actual fill/outline this
-  /// Text's own renderer (2D canvas or 3D-embedded) should draw every
-  /// frame, so what's dragged and what's shown never disagree. Identical
-  /// to [textAbsoluteContours] whenever no resize drag is active on this
-  /// Text (the overwhelmingly common case).
-  List<SketchTextContourOffsets>? textLiveContours(SketchTextView text) {
-    final absolute = textAbsoluteContours(text);
-    if (absolute == null || _draggingTextResizeId != text.id) return absolute;
-    final cx = _resizeBaseCenterX!;
-    final cy = _resizeBaseCenterY!;
-    final scale = _resizeLiveScale;
-    (double, double) scaled((double, double) p) => (cx + (p.$1 - cx) * scale, cy + (p.$2 - cy) * scale);
-    return [
-      for (final contour in absolute)
-        SketchTextContourOffsets(
-          outer: [for (final p in contour.outer) scaled(p)],
-          holes: [for (final hole in contour.holes) [for (final p in hole) scaled(p)]],
-        ),
-    ];
+  bool _showsTextDraft(SketchTextView text) =>
+      _textDraftOutline != null && _textDraftId == text.id && text.fields == _textDraftOutlineSaved;
+
+  /// The corners of [text]'s box in sketch space (bottom left, bottom right, top right, top left as it reads), or null before the
+  /// server has answered. The handles, the box drawn around a selected Text and its snap targets all come from here.
+  List<(double, double)>? textBox(SketchTextView text) {
+    final outline = _shownTextOutline(text);
+    final anchor = points[text.anchorPointId];
+    if (outline == null || outline.box.length != 4 || anchor == null) return null;
+    return [for (final p in outline.box) (p.$1 + anchor.x, p.$2 + anchor.y)];
+  }
+
+  /// Where the position handle sits: the middle of the box.
+  ({double x, double y})? textCenterHandle(SketchTextView text) {
+    final box = textBox(text);
+    if (box == null) return null;
+    return (x: (box[0].$1 + box[2].$1) / 2, y: (box[0].$2 + box[2].$2) / 2);
+  }
+
+  /// Where the resize handle sits: the box's top right corner as the text reads.
+  ({double x, double y})? textResizeHandle(SketchTextView text) {
+    final box = textBox(text);
+    if (box == null) return null;
+    return (x: box[2].$1, y: box[2].$2);
   }
 
   /// Finds a Text resize handle at ([x], [y]) - checked by both canvases
@@ -9111,158 +9120,66 @@ class SketchController extends ChangeNotifier {
   bool beginTextResizeDrag(String textId, double cursorX, double cursorY) {
     if (_mode != SketchMode.select || isEntityGrabbed) return false;
     final text = texts[textId];
-    final anchor = text == null ? null : points[text.anchorPointId];
-    final bounds = text == null ? null : textBounds(text);
-    if (text == null || anchor == null || bounds == null) return false;
-    _draggingTextResizeId = textId;
+    final outline = text == null ? null : _shownTextOutline(text);
+    if (text == null || points[text.anchorPointId] == null || outline == null || outline.box.length != 4) return false;
+    _resizeBaseSize = _showsTextDraft(text) ? _textDraftOutlineFields!.size : text.size;
+    _resizeBaseOutline = outline;
     _resizeOriginCursorX = cursorX;
     _resizeOriginCursorY = cursorY;
-    _resizeBaseSize = text.size;
-    _resizeBaseAnchorX = anchor.x;
-    _resizeBaseAnchorY = anchor.y;
-    _resizeBaseCenterX = (bounds.minX + bounds.maxX) / 2;
-    _resizeBaseCenterY = (bounds.minY + bounds.maxY) / 2;
-    _resizeBaseCornerX = bounds.maxX;
-    _resizeBaseCornerY = bounds.maxY;
     _resizeLiveScale = 1.0;
+    _draggingTextResizeId = textId;
     notifyListeners();
     return true;
   }
 
-  /// Live-updates [_resizeLiveScale] from the cursor's own distance to
-  /// the fixed pivot center, relative to how far the cursor started from
-  /// it - a plain radial-distance ratio, not a raw cursor-position
-  /// mapping, so the corner handle always moves directly toward/away from
-  /// the (fixed) center along the same diagonal, matching a single-scalar
-  /// `size` (see `docs/text-tool-3d-viewport-scope.md` §2.3: no
-  /// independent width/height, so nothing here should let a drag imply
-  /// one). Purely local state - no PATCH, no notifyListeners-triggered
-  /// network call, safe to call on every pointer-move frame.
+  /// Sets [_resizeLiveScale] from how far the cursor is from the anchor, relative to where it started. Where the handle is at or
+  /// near the anchor itself (right aligned, anchored at the top) that says nothing, so the cursor's movement along the box's
+  /// diagonal is taken instead: outwards is bigger. No request is made, so this can run on every pointer move.
   void updateTextResizeDrag(double x, double y) {
-    final cx = _resizeBaseCenterX;
-    final cy = _resizeBaseCenterY;
-    final originX = _resizeOriginCursorX;
-    final originY = _resizeOriginCursorY;
-    if (_draggingTextResizeId == null || cx == null || cy == null || originX == null || originY == null) return;
-    final originDist = math.sqrt(math.pow(originX - cx, 2) + math.pow(originY - cy, 2));
-    if (originDist < 1e-9) return;
-    final currentDist = math.sqrt(math.pow(x - cx, 2) + math.pow(y - cy, 2));
-    _resizeLiveScale = (currentDist / originDist).clamp(_minTextResizeScale, 1000.0);
+    final outline = _resizeBaseOutline;
+    final anchor = points[texts[_draggingTextResizeId]?.anchorPointId];
+    if (outline == null || anchor == null) return;
+    final corner = Offset(outline.box[2].$1, outline.box[2].$2);
+    final diagonal = corner - Offset(outline.box[0].$1, outline.box[0].$2);
+    if (diagonal.distance < 1e-9) return;
+    final from = Offset(_resizeOriginCursorX! - anchor.x, _resizeOriginCursorY! - anchor.y);
+    final to = Offset(x - anchor.x, y - anchor.y);
+    final double scale;
+    if (corner.distance >= diagonal.distance / 4 && from.distance > 1e-9) {
+      scale = to.distance / from.distance;
+    } else {
+      final moved = to - from;
+      scale = 1 + (moved.dx * diagonal.dx + moved.dy * diagonal.dy) / diagonal.distanceSquared;
+    }
+    final base = _resizeBaseSize!;
+    _resizeLiveScale = scale.clamp(
+      math.max(_minTextResizeScale, _minTextSize / base),
+      math.max(_minTextResizeScale, math.min(1000.0, _maxTextSize / base)),
+    );
     notifyListeners();
   }
 
-  /// Commits a resize drag: PATCHes the real `size` (triggering a real
-  /// OCCT font-outline recompute via [setTextProperties]'s own
-  /// [_refreshTextPreview] call) and, normally, also moves the anchor
-  /// Point so the bounding box's center - the position handle, the thing
-  /// the *other* handle controls - ends up exactly where it started, even
-  /// though OCCT's own `size` scaling is anchored at the glyph's baseline
-  /// origin, not its visual center (see the section doc comment above).
-  /// Solving `newAnchor + (boundsCenterRelativeToAnchor * scale) ==
-  /// oldCenter` for `newAnchor` gives `oldAnchor + (oldCenter - oldAnchor)
-  /// * (1 - scale)` - both terms already captured at grab time, so no
-  /// extra geometry query is needed here.
-  ///
-  /// Bug fix (on-device feedback: "I receive 'can't move origin of
-  /// sketch' error"): that recenter is skipped entirely when the anchor
-  /// *is* the Sketch's own origin Point (`text.anchorPointId ==
-  /// _originPointId`) - the one Point the backend unconditionally refuses
-  /// to PATCH (`router.py`'s own "Cannot move the sketch's origin point",
-  /// surfaced here as [errorMessage] via [_runGuarded]'s `ApiException`
-  /// catch), the same case [dragGrabTargetAt]'s own Text branch already
-  /// refuses a *plain* position drag for. A Text anchored exactly at the
-  /// origin (a common thing to do - it's often the natural first tap in
-  /// an empty Sketch) still resizes correctly, just pivoting from the
-  /// fixed anchor itself rather than the bounding box's center - the same
-  /// "grows from the pinned point" behavior OCCT's own `size` scaling
-  /// already has natively (see the doc comment above), not a degraded
-  /// fallback so much as reverting to the more fundamental default when
-  /// the "preserve the center" convenience genuinely can't be honored.
-  ///
-  /// One combined undo entry reverts both the size and the anchor move
-  /// together (mirrors every other multi-field commit in this file - e.g.
-  /// [endLineDrag]'s own two-Point revert) rather than as two independent
-  /// undo steps a user could partially unwind - collapses to just the
-  /// `size` revert when the anchor never moved in the first place.
+  /// Saves the size a resize drag ended at, as one undo step.
   Future<void> endTextResizeDrag() async {
     final textId = _draggingTextResizeId;
     final baseSize = _resizeBaseSize;
-    final baseAnchorX = _resizeBaseAnchorX;
-    final baseAnchorY = _resizeBaseAnchorY;
-    final centerX = _resizeBaseCenterX;
-    final centerY = _resizeBaseCenterY;
     final scale = _resizeLiveScale;
     _draggingTextResizeId = null;
     _resizeOriginCursorX = null;
     _resizeOriginCursorY = null;
     _resizeBaseSize = null;
-    _resizeBaseAnchorX = null;
-    _resizeBaseAnchorY = null;
-    _resizeBaseCenterX = null;
-    _resizeBaseCenterY = null;
-    _resizeBaseCornerX = null;
-    _resizeBaseCornerY = null;
+    _resizeBaseOutline = null;
     _resizeLiveScale = 1.0;
-    if (textId == null ||
-        baseSize == null ||
-        baseAnchorX == null ||
-        baseAnchorY == null ||
-        centerX == null ||
-        centerY == null ||
-        _sketchId == null) {
-      notifyListeners();
-      return;
-    }
     final text = texts[textId];
-    if (text == null) {
+    // A drag that ended where it started is no edit.
+    if (text == null || baseSize == null || _sketchId == null || (scale - 1.0).abs() < 1e-6) {
       notifyListeners();
       return;
     }
-    // Negligible/no-op drag - avoid a pointless network round trip and
-    // undo entry, mirrors every other drag's own "didn't actually move"
-    // shortcut (e.g. [endPointDrag]'s own no-real-movement guard).
-    if ((scale - 1.0).abs() < 1e-6) {
-      notifyListeners();
-      return;
-    }
-    final newSize = baseSize * scale;
-    final anchorIsFixed = text.anchorPointId == _originPointId;
-    final newAnchorX = anchorIsFixed ? baseAnchorX : baseAnchorX + (centerX - baseAnchorX) * (1 - scale);
-    final newAnchorY = anchorIsFixed ? baseAnchorY : baseAnchorY + (centerY - baseAnchorY) * (1 - scale);
     await _runGuarded(() async {
-      if (!anchorIsFixed) {
-        final movedAnchor = await _api.updatePoint(_sketchId!, text.anchorPointId, newAnchorX, newAnchorY);
-        points[text.anchorPointId] = SketchPointView(id: movedAnchor.id, x: movedAnchor.x, y: movedAnchor.y);
-      }
-      final updated = await _api.updateText(_sketchId!, textId, size: newSize);
-      texts[textId] = SketchTextView(
-        id: updated.id,
-        content: updated.content,
-        font: updated.font,
-        size: updated.size,
-        anchorPointId: updated.anchorPointId,
-        rotationDegrees: updated.rotationDegrees,
-        construction: updated.construction,
-      );
-      _pushUndo(() async {
-        if (!anchorIsFixed) {
-          final revertedAnchor = await _api.updatePoint(_sketchId!, text.anchorPointId, baseAnchorX, baseAnchorY);
-          points[text.anchorPointId] = SketchPointView(id: revertedAnchor.id, x: revertedAnchor.x, y: revertedAnchor.y);
-        }
-        final revertedText = await _api.updateText(_sketchId!, textId, size: baseSize);
-        texts[textId] = SketchTextView(
-          id: revertedText.id,
-          content: revertedText.content,
-          font: revertedText.font,
-          size: revertedText.size,
-          anchorPointId: revertedText.anchorPointId,
-          rotationDegrees: revertedText.rotationDegrees,
-          construction: revertedText.construction,
-        );
-        await _refreshTextPreview(textId);
-      });
-      await _refreshTextPreview(textId);
-      if (!anchorIsFixed) await _solveAndTrackDof(anchorPointIds: [text.anchorPointId]);
+      final updated = await _api.updateText(_sketchId!, text.id, changes: {'size': baseSize * scale});
+      _pushUndo(() async => _putText(await _api.updateText(_sketchId!, text.id, changes: {'size': text.size})));
+      await _putText(updated);
     });
   }
 
@@ -9965,26 +9882,14 @@ class SketchController extends ChangeNotifier {
     return result;
   }
 
-  /// [text]'s own cached preview contours (see [SketchTextView]'s own doc
-  /// comment), repositioned to its anchor Point's *current* position - null
-  /// before the first preview fetch completes, or if the anchor Point has
-  /// since been deleted (a stale/in-flight response racing a local edit).
-  /// Shared by rendering ([SketchCanvas]), hit-testing, and the bounding
-  /// box above so what's drawn/tappable/measured never disagree.
+  /// [text]'s outline as it is shown now (see [_shownTextOutline]), at its anchor Point's *current* position - null before the first
+  /// answer, or if the anchor Point has since been deleted. Shared by rendering, hit-testing and bounds so what's drawn and what's
+  /// tappable never disagree.
   List<SketchTextContourOffsets>? textAbsoluteContours(SketchTextView text) {
-    final relative = text.previewContoursRelative;
+    final outline = _shownTextOutline(text);
     final anchor = points[text.anchorPointId];
-    if (relative == null || anchor == null) return null;
-    return [
-      for (final contour in relative)
-        SketchTextContourOffsets(
-          outer: [for (final p in contour.outer) (p.$1 + anchor.x, p.$2 + anchor.y)],
-          holes: [
-            for (final hole in contour.holes)
-              [for (final p in hole) (p.$1 + anchor.x, p.$2 + anchor.y)],
-          ],
-        ),
-    ];
+    if (outline == null || anchor == null) return null;
+    return outline.map((p) => (p.$1 + anchor.x, p.$2 + anchor.y)).contours;
   }
 
   /// The standard even-odd ray-cast point-in-polygon test, mirroring the
@@ -11768,24 +11673,13 @@ class SketchController extends ChangeNotifier {
     for (final text in capturedTexts) {
       final created = await _api.createText(
         _sketchId!,
-        text.content,
         idMap[text.anchorPointId] ?? text.anchorPointId,
-        font: text.font,
-        size: text.size,
-        rotationDegrees: text.rotationDegrees,
-        construction: text.construction, number: _api.numberOf(text.id),
+        text.fields,
+        construction: text.construction,
+        number: _api.numberOf(text.id),
       );
       idMap[text.id] = created.id;
-      texts[created.id] = SketchTextView(
-        id: created.id,
-        content: created.content,
-        font: created.font,
-        size: created.size,
-        anchorPointId: created.anchorPointId,
-        rotationDegrees: created.rotationDegrees,
-        construction: created.construction,
-      );
-      await _refreshTextPreview(created.id);
+      await _putText(created);
     }
     for (final constraint in capturedConstraints) {
       await _recreateConstraint(constraint, idMap);
@@ -12118,16 +12012,7 @@ class SketchController extends ChangeNotifier {
         );
       case SelectionKind.text:
         final updated = await _api.updateText(_sketchId!, target.id, construction: construction);
-        texts[target.id] = SketchTextView(
-          id: updated.id,
-          content: updated.content,
-          font: updated.font,
-          size: updated.size,
-          anchorPointId: updated.anchorPointId,
-          rotationDegrees: updated.rotationDegrees,
-          construction: updated.construction,
-          previewContoursRelative: texts[target.id]?.previewContoursRelative,
-        );
+        texts[target.id] = SketchTextView.fromDto(updated, outline: texts[target.id]?.outline);
       case SelectionKind.point:
       case SelectionKind.constraint:
       case SelectionKind.patternInstance:
@@ -16384,7 +16269,7 @@ class SketchController extends ChangeNotifier {
           // values.
         case SelectionKind.text:
           // Likewise, a Text entity's content/size/rotation are plain
-          // direct edits (see setTextProperties, wired to the ribbon's own
+          // direct edits (see setTextFields, wired to the ribbon's own
           // "Edit Text" action), not a DistanceConstraint-backed dimension -
           // nothing to build a ghost for here.
         case SelectionKind.point:
@@ -17747,15 +17632,7 @@ class SketchController extends ChangeNotifier {
       );
     }
     for (final text in await _api.listTexts(sketchId)) {
-      texts[text.id] = SketchTextView(
-        id: text.id,
-        content: text.content,
-        font: text.font,
-        size: text.size,
-        anchorPointId: text.anchorPointId,
-        rotationDegrees: text.rotationDegrees,
-        construction: text.construction,
-      );
+      texts[text.id] = SketchTextView.fromDto(text);
     }
     final fetchedConstraints = await _api.listConstraints(sketchId);
     for (final constraint in fetchedConstraints) {
@@ -17786,38 +17663,30 @@ class SketchController extends ChangeNotifier {
     await Future.wait([for (final id in texts.keys) _refreshTextPreview(id)]);
   }
 
-  /// Fetches [textId]'s current server-side outline and re-caches it as
-  /// anchor-relative offsets (see [SketchTextContourOffsets]'s own doc
-  /// comment) - called right after creating a Text, after every
-  /// content/size/rotation edit ([setTextProperties]), and once per Text
-  /// while loading an existing sketch ([_loadExistingContent]). A no-op if
-  /// [textId] or its own anchor Point isn't (yet) known locally - a stale/
-  /// in-flight call racing a local delete.
+  /// [preview] as offsets from [anchor], where the server placed it.
+  SketchTextOutline _textOutlineFrom(TextPreviewDto preview, SketchPointView anchor) => SketchTextOutline(
+        contours: [for (final contour in preview.contours) SketchTextContourOffsets(outer: contour.outer, holes: contour.holes)],
+        box: preview.box,
+      ).map((p) => (p.$1 - anchor.x, p.$2 - anchor.y));
+
+  /// Caches [dto], a Text just written, with its outline as the server now lays it out.
+  Future<void> _putText(TextDto dto) async {
+    // Until that arrives the bar's preview of these very fields, or else the old letters, stay drawn.
+    final shown = _textDraftId == dto.id && dto.fields == _textDraftOutlineFields ? _textDraftOutline : texts[dto.id]?.outline;
+    texts[dto.id] = SketchTextView.fromDto(dto, outline: shown);
+    await _refreshTextPreview(dto.id);
+  }
+
+  /// Fetches [textId]'s outline and box from the server. A no-op if the Text or its anchor Point isn't (yet) known locally - a
+  /// stale/in-flight call racing a local delete.
   Future<void> _refreshTextPreview(String textId) async {
     if (_sketchId == null) return;
+    final anchor = points[texts[textId]?.anchorPointId];
+    if (anchor == null) return;
+    final preview = await _api.getTextPreview(_sketchId!, textId);
     final text = texts[textId];
-    final anchor = text == null ? null : points[text.anchorPointId];
-    if (text == null || anchor == null) return;
-    final contours = await _api.getTextPreview(_sketchId!, textId);
-    texts[textId] = SketchTextView(
-      id: text.id,
-      content: text.content,
-      font: text.font,
-      size: text.size,
-      anchorPointId: text.anchorPointId,
-      rotationDegrees: text.rotationDegrees,
-      construction: text.construction,
-      previewContoursRelative: [
-        for (final contour in contours)
-          SketchTextContourOffsets(
-            outer: [for (final p in contour.outer) (p.$1 - anchor.x, p.$2 - anchor.y)],
-            holes: [
-              for (final hole in contour.holes)
-                [for (final p in hole) (p.$1 - anchor.x, p.$2 - anchor.y)],
-            ],
-          ),
-      ],
-    );
+    if (text == null) return;
+    texts[textId] = text.copyWith(outline: _textOutlineFrom(preview, anchor));
     notifyListeners();
   }
 
@@ -19212,7 +19081,7 @@ class SketchController extends ChangeNotifier {
   /// (see [_clickTextTool]) that commits immediately with this
   /// placeholder, exactly like [SketchTool.point]'s own single-tap
   /// commit - refined afterward via the ribbon's "Edit Text" action
-  /// ([setTextProperties]).
+  /// ([setTextFields]).
   static const String _defaultTextContent = 'Text';
 
   /// [SketchTool.text]: a single, self-terminating tap that places the
@@ -19226,7 +19095,7 @@ class SketchController extends ChangeNotifier {
   /// locating point, user should be sent straight to the text edit tool
   /// to change text and settings"): once placement succeeds, this now
   /// also exits to Select mode with the new Text as the current
-  /// [selection] (so its bounding box/handles - [textBounds]/
+  /// [selection] (so its box and handles - [textBox]/
   /// [textCenterHandle]/[textResizeHandle], gated on being the current
   /// selection - render immediately, in both the 2D canvas and the
   /// 3D-embedded viewport, no separate re-select step needed) and opens
@@ -19242,16 +19111,8 @@ class SketchController extends ChangeNotifier {
     String? createdTextId;
     await _runGuarded(() async {
       final anchorPointId = await _pointIdAtCursor();
-      final text = await _api.createText(_sketchId!, _defaultTextContent, anchorPointId);
-      texts[text.id] = SketchTextView(
-        id: text.id,
-        content: text.content,
-        font: text.font,
-        size: text.size,
-        anchorPointId: text.anchorPointId,
-        rotationDegrees: text.rotationDegrees,
-        construction: text.construction,
-      );
+      final text = await _api.createText(_sketchId!, anchorPointId, const TextFields(content: _defaultTextContent));
+      texts[text.id] = SketchTextView.fromDto(text);
       _pushUndo(() async {
         await _api.deleteText(_sketchId!, text.id);
         texts.remove(text.id);
@@ -19269,80 +19130,38 @@ class SketchController extends ChangeNotifier {
     }
   }
 
-  /// The ribbon's "Edit Text" action: PATCHes whichever of
-  /// [content]/[font]/[size]/[rotationDegrees] are non-null, then
-  /// re-fetches the preview outline (see [_refreshTextPreview]) since any
-  /// of those can change the actual glyph geometry. Reversible, the same
-  /// PATCH-to-the-old-values undo shape used throughout this file.
+  /// Saves [changes] (fields named as in [TextFields.toJson]) to a Text, as one edit with one undo step. False if nothing could be
+  /// saved: a refusal for characters no font has is put in [textDraftError], any other in [errorMessage].
   ///
   /// Unlike most edits here, one asked for while another is running waits
-  /// its turn instead of being dropped: the text panel's fields follow each
-  /// other quickly, and what the user typed must not vanish.
-  Future<void> setTextProperties(
-    String textId, {
-    String? content,
-    String? font,
-    double? size,
-    double? rotationDegrees,
-  }) async {
+  /// its turn instead of being dropped: what the user typed must not vanish.
+  Future<bool> setTextFields(String textId, Map<String, Object> changes) async {
     while (_busy) {
       await _untilFree();
     }
-    if (_sketchId == null) return;
     final text = texts[textId];
-    if (text == null) return;
+    if (_sketchId == null || text == null) return false;
     // The edit waited for may already have set some of these.
-    if (content == text.content) content = null;
-    if (font == text.font) font = null;
-    if (size == text.size) size = null;
-    if (rotationDegrees == text.rotationDegrees) rotationDegrees = null;
-    if (content == null && font == null && size == null && rotationDegrees == null) return;
-    final oldContent = text.content;
-    final oldFont = text.font;
-    final oldSize = text.size;
-    final oldRotation = text.rotationDegrees;
+    final changed = text.fields.withChanges(changes).changesFrom(text.fields);
+    if (changed.isEmpty) return true;
+    final before = text.fields.toJson();
+    final reverse = {for (final name in changed.keys) name: before[name]!};
 
+    var saved = false;
     await _runGuarded(() async {
-      final updated = await _api.updateText(
-        _sketchId!,
-        textId,
-        content: content,
-        font: font,
-        size: size,
-        rotationDegrees: rotationDegrees,
-      );
-      texts[textId] = SketchTextView(
-        id: updated.id,
-        content: updated.content,
-        font: updated.font,
-        size: updated.size,
-        anchorPointId: updated.anchorPointId,
-        rotationDegrees: updated.rotationDegrees,
-        construction: updated.construction,
-        previewContoursRelative: text.previewContoursRelative, // the old letters stay drawn until the new ones arrive
-      );
-      _pushUndo(() async {
-        final reverted = await _api.updateText(
-          _sketchId!,
-          textId,
-          content: oldContent,
-          font: oldFont,
-          size: oldSize,
-          rotationDegrees: oldRotation,
-        );
-        texts[textId] = SketchTextView(
-          id: reverted.id,
-          content: reverted.content,
-          font: reverted.font,
-          size: reverted.size,
-          anchorPointId: reverted.anchorPointId,
-          rotationDegrees: reverted.rotationDegrees,
-          construction: reverted.construction,
-        );
-        await _refreshTextPreview(textId);
-      });
-      await _refreshTextPreview(textId);
+      final TextDto updated;
+      try {
+        updated = await _api.updateText(_sketchId!, textId, changes: changed);
+      } on ApiException catch (e) {
+        if (e.detailType != 'text_unsupported_characters') rethrow;
+        _textDraftError = _textProblem(e);
+        return;
+      }
+      saved = true;
+      _pushUndo(() async => _putText(await _api.updateText(_sketchId!, textId, changes: reverse)));
+      await _putText(updated);
     });
+    return saved;
   }
 
   /// [CircleConstructionMethod.threePoint]: the first two taps are
@@ -20867,6 +20686,8 @@ class SketchController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _dropTextDraft();
     _centerRevealHideTimer?.cancel();
     _api.close();
     super.dispose();

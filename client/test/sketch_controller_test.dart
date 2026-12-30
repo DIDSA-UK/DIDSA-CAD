@@ -467,30 +467,45 @@ class _FakeBackend {
   }
 
 
-  /// A deterministic fake outline for [text]'s preview endpoint - a single
-  /// rectangle (no holes), sized from its content length/size and placed
-  /// relative to its anchor Point via the same rotate-then-translate
-  /// formula the real backend's `place_local_point` uses, so tests
-  /// exercising rotation/anchor-drag see a real (if not font-accurate)
-  /// shape rather than a hardcoded stand-in.
-  List<Map<String, dynamic>> textPreviewContours(Map<String, dynamic> text) {
+  /// A deterministic fake answer for [text]'s preview endpoints - its box, one rectangle sized from its content length/size and
+  /// placed relative to its anchor Point by its alignment and rotation, as the real backend does, also given as the one outline.
+  Map<String, dynamic> textPreview(Map<String, dynamic> text) {
     final anchor = points[text['anchor_point_id'] as String]!;
     final ax = (anchor['x'] as num).toDouble();
     final ay = (anchor['y'] as num).toDouble();
     final size = (text['size'] as num).toDouble();
-    final content = text['content'] as String;
-    final width = content.length * size * 0.6;
+    final width = (text['content'] as String).length * size * 0.6;
     final rotation = (text['rotation_degrees'] as num).toDouble() * math.pi / 180;
     final cosR = math.cos(rotation);
     final sinR = math.sin(rotation);
-    final localCorners = [(0.0, 0.0), (width, 0.0), (width, size), (0.0, size)];
+    final x0 = text['align'] == 'right' ? -width : 0.0;
+    final y0 = text['vertical_align'] == 'top' ? -size : 0.0;
     final placed = [
-      for (final (x, y) in localCorners) [ax + x * cosR - y * sinR, ay + x * sinR + y * cosR],
+      for (final (x, y) in [(x0, y0), (x0 + width, y0), (x0 + width, y0 + size), (x0, y0 + size)])
+        [ax + x * cosR - y * sinR, ay + x * sinR + y * cosR],
     ];
-    return [
-      {'outer': placed, 'holes': <List<List<double>>>[]},
-    ];
+    return {
+      'contours': [
+        {'outer': placed, 'holes': <List<List<double>>>[]},
+      ],
+      'box': placed,
+    };
   }
+
+  /// A Text's fields with the server's defaults, over which a create body is laid.
+  static const Map<String, dynamic> textDefaults = {
+    'font': 'Open Sans',
+    'bold': false,
+    'italic': false,
+    'size': 10.0,
+    'align': 'left',
+    'vertical_align': 'baseline',
+    'letter_spacing': 0.0,
+    'line_spacing': 1.0,
+    'mirrored': false,
+    'rotation_degrees': 0.0,
+    'construction': false,
+  };
 
   /// Seeds a Sketch (and its origin Point) as if it had already been
   /// created server-side - e.g. via a SketchFeature - so [adoptSketch] has
@@ -851,7 +866,16 @@ class _FakeBackend {
     if (textPreviewMatch != null && request.method == 'GET') {
       final text = texts[textPreviewMatch.group(1)];
       if (text == null) return http.Response('not found', 404);
-      return _json({'contours': textPreviewContours(text)}, 200);
+      return _json(textPreview(text), 200);
+    }
+    if (RegExp(r'^/sketch/sketches/[^/]+/texts/preview$').hasMatch(path) && request.method == 'POST') {
+      return _json(textPreview({...textDefaults, ...body}), 200);
+    }
+    if (path == '/sketch/text-fonts') {
+      return _jsonList([
+        {'name': 'Open Sans', 'group': 'simple', 'bold': true, 'italic': true},
+        {'name': 'Aldrich', 'group': 'technical', 'bold': false, 'italic': false},
+      ], 200);
     }
 
     final textDeleteMatch = RegExp(r'^/sketch/sketches/[^/]+/texts/(.+)$').firstMatch(path);
@@ -864,13 +888,7 @@ class _FakeBackend {
     if (textPatchMatch != null && request.method == 'PATCH') {
       final text = texts[textPatchMatch.group(1)];
       if (text == null) return http.Response('not found', 404);
-      if (body.containsKey('content')) text['content'] = body['content'] as String;
-      if (body.containsKey('font')) text['font'] = body['font'] as String;
-      if (body.containsKey('size')) text['size'] = (body['size'] as num).toDouble();
-      if (body.containsKey('rotation_degrees')) {
-        text['rotation_degrees'] = (body['rotation_degrees'] as num).toDouble();
-      }
-      if (body.containsKey('construction')) text['construction'] = body['construction'] as bool;
+      text.addAll(body);
       return _json(text, 200);
     }
 
@@ -2566,15 +2584,7 @@ class _FakeBackend {
     final textsCollectionMatch = RegExp(r'^/sketch/sketches/[^/]+/texts$').hasMatch(path);
     if (textsCollectionMatch && request.method == 'POST') {
       final id = _newId('text');
-      final text = {
-        'id': id,
-        'content': body['content'] as String,
-        'font': body['font'] as String? ?? 'Open Sans',
-        'size': (body['size'] as num?)?.toDouble() ?? 10.0,
-        'anchor_point_id': body['anchor_point_id'] as String,
-        'rotation_degrees': (body['rotation_degrees'] as num?)?.toDouble() ?? 0.0,
-        'construction': body['construction'] as bool? ?? false,
-      };
+      final text = <String, dynamic>{...textDefaults, ...body, 'id': id}..remove('number');
       texts[id] = text;
       return _json(text, 201);
     }
@@ -9156,10 +9166,10 @@ void main() {
     // showing both would be redundant.
     expect(controller.ribbonVisible, isFalse);
     // The bounding box/handles this unlocks are gated on being the
-    // current selection (SketchController.textBounds's own doc comment) -
+    // current selection (SketchController.textBox's own doc comment) -
     // confirming they're actually reachable now, not just the selection
     // bookkeeping.
-    expect(controller.textBounds(controller.texts[textId]!), isNotNull);
+    expect(controller.textBox(controller.texts[textId]!), isNotNull);
   });
 
   test('creating a Text entity fetches and caches its preview outline', () async {
@@ -9173,7 +9183,7 @@ void main() {
     expect(contours!.length, 1);
     expect(contours.first.outer.length, 4);
     // Default content 'Text' (4 chars) * size 10 * 0.6 = 24 width (see the
-    // fake backend's own textPreviewContours).
+    // fake backend's own textPreview).
     expect(contours.first.outer[1].$1 - contours.first.outer[0].$1, closeTo(24, 1e-6));
   });
 
@@ -9200,7 +9210,7 @@ void main() {
     controller.exitToSelectMode();
 
     // Default 'Text' content -> a 24x10 rectangle from (0, 0) to (24, 10)
-    // (see the fake backend's own textPreviewContours) - well inside it,
+    // (see the fake backend's own textPreview) - well inside it,
     // but deliberately off both the center (12, 5) and corner (24, 10)
     // handles (§2.3's own dimension-usable construction-snap targets -
     // see SketchController._nearestTextHandleAt's own doc comment), which
@@ -9327,13 +9337,13 @@ void main() {
     });
   });
 
-  test('setTextProperties PATCHes content/size/rotation and refreshes the cached preview',
+  test('setTextFields PATCHes content/size/rotation and refreshes the cached preview',
       () async {
     controller.selectDrawTool(SketchTool.text);
     await controller.handleCanvasTap(5, 5);
     final textId = controller.texts.keys.single;
 
-    await controller.setTextProperties(textId, content: 'Hi', size: 20.0, rotationDegrees: 90.0);
+    await controller.setTextFields(textId, {'content': 'Hi', 'size': 20.0, 'rotation_degrees': 90.0});
 
     final updated = controller.texts[textId]!;
     expect(updated.content, 'Hi');
@@ -9355,14 +9365,14 @@ void main() {
     expect(edgeLength, closeTo(24, 1e-6));
   });
 
-  test('setTextProperties PATCHes font and undoing restores the previous font (feedback round: font '
+  test('setTextFields PATCHes font and undoing restores the previous font (feedback round: font '
       'is now user-editable, not fixed at the backend default)', () async {
     controller.selectDrawTool(SketchTool.text);
     await controller.handleCanvasTap(5, 5);
     final textId = controller.texts.keys.single;
     expect(controller.texts[textId]!.font, 'Open Sans');
 
-    await controller.setTextProperties(textId, font: 'IBM Plex Mono');
+    await controller.setTextFields(textId, {'font': 'IBM Plex Mono'});
 
     expect(controller.texts[textId]!.font, 'IBM Plex Mono');
 
@@ -9374,7 +9384,7 @@ void main() {
   test('undoing the deletion of a Text brings it back in its own font', () async {
     controller.selectDrawTool(SketchTool.text);
     await controller.handleCanvasTap(5, 5);
-    await controller.setTextProperties(controller.texts.keys.single, font: 'IBM Plex Mono');
+    await controller.setTextFields(controller.texts.keys.single, {'font': 'IBM Plex Mono'});
 
     await controller.deleteSelected();
     expect(controller.texts, isEmpty);
@@ -9383,15 +9393,74 @@ void main() {
     expect(controller.texts.values.single.font, 'IBM Plex Mono');
   });
 
-  test('textFontOptions offers a small, fixed set of fonts, defaulting to Open Sans', () {
-    expect(textFontOptions, contains('Open Sans'));
-    expect(textFontOptions.length, greaterThan(1));
-    expect(textFontOptions.toSet().length, textFontOptions.length);
+  // Every field away from its default.
+  const everyField = <String, Object>{
+    'content': 'Ab\nc',
+    'font': 'Aldrich',
+    'bold': true,
+    'italic': true,
+    'size': 7.5,
+    'align': 'center',
+    'vertical_align': 'middle',
+    'letter_spacing': 12.0,
+    'line_spacing': 1.4,
+    'mirrored': true,
+    'rotation_degrees': 30.0,
+  };
+
+  Future<String> placeText() async {
+    controller.selectDrawTool(SketchTool.text);
+    await controller.handleCanvasTap(5, 5);
+    return controller.texts.keys.single;
+  }
+
+  test('one save of every field is one PATCH and one undo step', () async {
+    final textId = await placeText();
+    final before = controller.texts[textId]!.fields;
+    final depth = controller.undoDepth;
+    backend.requestLog.clear();
+
+    expect(await controller.setTextFields(textId, everyField), isTrue);
+
+    expect(backend.requestLog.where((r) => r.startsWith('PATCH')), hasLength(1));
+    expect(controller.texts[textId]!.fields.toJson(), everyField);
+    expect(controller.undoDepth, depth + 1);
+
+    await controller.undo();
+
+    expect(controller.texts[textId]!.fields, before);
+  });
+
+  test('undoing the deletion of a Text brings back every field', () async {
+    final textId = await placeText();
+    await controller.setTextFields(textId, everyField);
+    await controller.setSelectedConstruction(true);
+    expect(controller.texts[textId]!.construction, isTrue);
+
+    await controller.deleteSelected();
+    expect(controller.texts, isEmpty);
+    await controller.undo();
+
+    final restored = controller.texts.values.single;
+    expect(restored.fields.toJson(), everyField);
+    expect(restored.construction, isTrue);
+    expect(controller.textBox(restored), isNotNull);
+  });
+
+  test('the fonts are asked of the server once', () async {
+    await controller.ensureSketch();
+    backend.requestLog.clear();
+
+    await Future.wait([controller.loadTextFonts(), controller.loadTextFonts()]);
+    await controller.loadTextFonts();
+
+    expect(controller.textFonts.map((font) => font.name), ['Open Sans', 'Aldrich']);
+    expect(backend.requestLog, ['GET /sketch/text-fonts']);
   });
 
   group('Text resize/position handles (docs/text-tool-3d-viewport-scope.md §2.3)', () {
     // Default 'Text' content (4 chars) * size 10 * 0.6 = 24 width, 10
-    // height (see the fake backend's own textPreviewContours) - anchored
+    // height (see the fake backend's own textPreview) - anchored
     // at the origin gives a bounding box of exactly (0, 0) to (24, 10),
     // center (12, 5), corner handle (24, 10) - the fixture every test
     // below builds on.
@@ -9402,15 +9471,12 @@ void main() {
       return controller.texts.keys.single;
     }
 
-    test('textBounds/textCenterHandle/textResizeHandle report the expected box', () async {
+    test('textBox/textCenterHandle/textResizeHandle report the server\'s box', () async {
       final textId = await placeDefaultTextAtOrigin();
       final text = controller.texts[textId]!;
 
-      final bounds = controller.textBounds(text)!;
-      expect(bounds.minX, closeTo(0, 1e-9));
-      expect(bounds.minY, closeTo(0, 1e-9));
-      expect(bounds.maxX, closeTo(24, 1e-9));
-      expect(bounds.maxY, closeTo(10, 1e-9));
+      final box = controller.textBox(text)!;
+      expect(box, [(0.0, 0.0), (24.0, 0.0), (24.0, 10.0), (0.0, 10.0)]);
 
       final center = controller.textCenterHandle(text)!;
       expect(center.x, closeTo(12, 1e-9));
@@ -9419,6 +9485,16 @@ void main() {
       final corner = controller.textResizeHandle(text)!;
       expect(corner.x, closeTo(24, 1e-9));
       expect(corner.y, closeTo(10, 1e-9));
+    });
+
+    test('the box and the handles turn with the text', () async {
+      final textId = await placeDefaultTextAtOrigin();
+
+      await controller.setTextFields(textId, {'rotation_degrees': 90.0});
+
+      final corner = controller.textResizeHandle(controller.texts[textId]!)!;
+      expect(corner.x, closeTo(-10, 1e-9));
+      expect(corner.y, closeTo(24, 1e-9));
     });
 
     test('textResizeHandleGrabTargetAt only resolves for the currently selected Text, and only '
@@ -9443,8 +9519,7 @@ void main() {
       expect(controller.textResizeHandleGrabTargetAt(24, 10, 1), textId);
     });
 
-    test('a resize drag live-previews with no PATCH, then commits size and re-centers the anchor '
-        'Point on drop', () async {
+    test('a resize drag live-previews with no PATCH, then commits the size with the anchor where it was', () async {
       final textId = await placeDefaultTextAtOrigin();
       await controller.handleCanvasTap(6, 3); // select it (off-center - see sibling test's own doc comment)
       final text = controller.texts[textId]!;
@@ -9454,36 +9529,41 @@ void main() {
       expect(controller.isEntityGrabbed, isTrue);
 
       final requestCountAfterGrab = backend.requestLog.length;
-      controller.updateTextResizeDrag(36, 15); // doubles the distance from the (12, 5) pivot
+      controller.updateTextResizeDrag(48, 20); // doubles the distance from the anchor at (0, 0)
       expect(controller.textResizeLiveScale, closeTo(2.0, 1e-9));
-      expect(controller.textResizeHandle(text)!.x, closeTo(36, 1e-9));
-      expect(controller.textResizeHandle(text)!.y, closeTo(15, 1e-9));
-      // The center handle is the pivot - it must stay fixed mid-drag,
-      // that's the whole point of the two handles being independent.
-      expect(controller.textCenterHandle(text)!.x, closeTo(12, 1e-9));
-      expect(controller.textCenterHandle(text)!.y, closeTo(5, 1e-9));
-      // No network round trip yet - too expensive to run per frame (see
-      // beginTextResizeDrag's own doc comment).
+      expect(controller.textResizeHandle(text)!.x, closeTo(48, 1e-9));
+      expect(controller.textResizeHandle(text)!.y, closeTo(20, 1e-9));
+      expect(controller.textAbsoluteContours(text)!.single.outer[2], (48.0, 20.0));
       expect(backend.requestLog.length, requestCountAfterGrab);
 
       await controller.dropGrabbedEntity();
 
       expect(controller.isEntityGrabbed, isFalse);
       expect(controller.texts[textId]!.size, closeTo(20.0, 1e-9));
-      final anchor = controller.points[anchorId]!;
-      expect(anchor.x, closeTo(-12, 1e-9));
-      expect(anchor.y, closeTo(-5, 1e-9));
-      // Center really did stay put after the real (post-commit) preview
-      // re-fetch, not just during the live client-side preview above.
-      final settledCenter = controller.textCenterHandle(controller.texts[textId]!)!;
-      expect(settledCenter.x, closeTo(12, 1e-9));
-      expect(settledCenter.y, closeTo(5, 1e-9));
+      expect(backend.requestLog.where((r) => r.startsWith('PATCH') && r.contains('/points/')), isEmpty);
+      expect(controller.points[anchorId]!.x, closeTo(0, 1e-9));
+      expect(controller.points[anchorId]!.y, closeTo(0, 1e-9));
+      expect(controller.textResizeHandle(controller.texts[textId]!)!.x, closeTo(48, 1e-9));
 
       await controller.undo();
 
       expect(controller.texts[textId]!.size, closeTo(10.0, 1e-9));
-      expect(controller.points[anchorId]!.x, closeTo(0, 1e-9));
-      expect(controller.points[anchorId]!.y, closeTo(0, 1e-9));
+    });
+
+    test('a handle that is on the anchor still resizes, by how far it is dragged outwards', () async {
+      final textId = await placeDefaultTextAtOrigin();
+      await controller.setTextFields(textId, {'align': 'right', 'vertical_align': 'top'});
+      final corner = controller.textResizeHandle(controller.texts[textId]!)!;
+      expect((corner.x, corner.y), (0.0, 0.0));
+
+      expect(controller.beginTextResizeDrag(textId, 0, 0), isTrue);
+      controller.updateTextResizeDrag(24, 10); // one more diagonal outwards
+      expect(controller.textResizeLiveScale, closeTo(2.0, 1e-9));
+      controller.updateTextResizeDrag(-12, -5); // half a diagonal inwards
+      expect(controller.textResizeLiveScale, closeTo(0.5, 1e-9));
+      await controller.dropGrabbedEntity();
+
+      expect(controller.texts[textId]!.size, closeTo(5.0, 1e-9));
     });
 
     test('a negligible resize drag (dropped back where it started) is a no-op - no PATCH, no undo '
@@ -9493,47 +9573,11 @@ void main() {
       final requestCountBefore = backend.requestLog.length;
 
       controller.beginTextResizeDrag(textId, 24, 10);
-      controller.updateTextResizeDrag(24, 10); // same distance from the pivot - scale stays 1.0
+      controller.updateTextResizeDrag(24, 10); // same distance from the anchor - scale stays 1.0
       await controller.dropGrabbedEntity();
 
       expect(controller.texts[textId]!.size, closeTo(10.0, 1e-9));
       expect(backend.requestLog.length, requestCountBefore);
-    });
-
-    test('on-device feedback ("I receive \'can\'t move origin of sketch\' error when moving the '
-        'text by moving the reference point"): resizing a Text anchored exactly at the Sketch\'s '
-        'own origin pivots from the anchor instead of attempting to move it', () async {
-      final textId = await placeDefaultTextAtOrigin();
-      final originId = controller.originPointId!;
-      final text = controller.texts[textId]!;
-      // Force the anchor to literally be the origin Point - the one Point
-      // the backend unconditionally refuses to PATCH (see
-      // endTextResizeDrag's own doc comment) - regardless of exactly how
-      // a real Text's anchor ends up there (placement already avoids
-      // this via _pointIdAt's own coincident-point fix, so this
-      // simulates the state directly rather than depending on a
-      // specific reproduction path).
-      controller.texts[textId] = SketchTextView(
-        id: text.id,
-        content: text.content,
-        font: text.font,
-        size: text.size,
-        anchorPointId: originId,
-        rotationDegrees: text.rotationDegrees,
-        construction: text.construction,
-        previewContoursRelative: text.previewContoursRelative,
-      );
-
-      controller.beginTextResizeDrag(textId, 24, 10);
-      controller.updateTextResizeDrag(36, 15); // same scale-2.0 drag as the sibling resize test above
-      await controller.dropGrabbedEntity();
-
-      expect(controller.errorMessage, isNull);
-      expect(controller.texts[textId]!.size, closeTo(20.0, 1e-9));
-      // The origin itself never moved - resized from the fixed anchor,
-      // not around a recomputed center.
-      expect(controller.points[originId]!.x, closeTo(0, 1e-9));
-      expect(controller.points[originId]!.y, closeTo(0, 1e-9));
     });
 
     test('openTextBar/closeTextBar toggle textBarTextId', () async {
