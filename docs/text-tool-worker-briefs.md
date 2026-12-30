@@ -10,7 +10,7 @@ Method: `docs/how-we-build.md`. Line numbers are for DIDSA-CAD `eeaad17` and DID
 | **A** | The server lays out the text itself: real letter height, lines, alignment, spacing, bold and italic, symbols | Strongest, medium | A shared API; the geometry is proven (below) | DIDSA-CAD | 0 merged | Not started |
 | **B** | The app's Text panel for all of that, and a live preview | Mid-tier, high | Settled; three files, and two very large ones touched in a few places | DIDSA-CAD | A merged | Not started |
 | **C** | The same in VR, and changing a text after it is placed | Mid-tier, high | Follows B's rules | DIDSA-VR | A merged (may run beside B) | Not started |
-| **D** | Text along a curve | Strongest, high | Written after A and B, if the owner wants it | DIDSA-CAD | B merged | No brief yet |
+| **D** | Text that follows a curve, server and app | Strongest, medium | Asked for by the owner; settled below, but not tried | DIDSA-CAD | B merged | Not started |
 
 Reviews: each session does `/code-review high` on its PR and `/code-review medium` on the fix commit.
 
@@ -55,7 +55,7 @@ From the help pages of SOLIDWORKS, Fusion, Onshape and FreeCAD (Dec 2026); "not 
 | A letter no font has | (not looked up) | Nothing at all, and no message | A |
 | Preview while typing | (not looked up) | Only after Enter | B |
 | Box and handles follow the text's turn | (not looked up) | The box stays upright round turned text | A, B |
-| Along a curve | SOLIDWORKS, Fusion | None | D |
+| Along a curve | SOLIDWORKS, Fusion | None | D (owner, 30 Dec 2026: wanted) |
 | Change a text in VR | | Only its Construction setting; and only 10 of the 20 fonts are offered, one tap at a time | C |
 
 **The fonts** are a sound choice (20, all under the Open Font License, sans, serif, mono, slab and display). What is missing is weight, not more families.
@@ -129,7 +129,7 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 4. **`text_geometry.py`** builds the Faces from that: one Edge for each line or curve, never one for a whole outline. An outline's direction says whether it is a hole; which letter part it belongs to is found by containment. Reversing (`mirrored`) turns every direction round: test it. `text_to_shape`, `text_to_polygons` and `text_contour_wire` take a `TextStyle` in place of `content, font, size`. Keep the cache, the fixed order, and the rule that a shared shape is never changed in place. Remove `text_to_brep` and `register_font`.
 5. The fields in `TextEntity`, `add_text`, the three schemas, the router, `native_format.py` (both ways). `size *= scale` in the router's rescale (2144) is still right.
 6. The two routes and the `box`. A saved text with a character no font has still opens: it draws what it can.
-7. **Letters that overlap are joined**, while flat (fuse the Faces, then `ShapeUpgrade_UnifySameDomain`), in the solid and in the preview alike. Marcellus "&g" overlaps today and gives an invalid solid; kerning and tight `letter_spacing` will make it common. Test: Marcellus "&g", and "boo" at -40, raised and engraved, valid and with the right volume.
+7. **Letters that overlap are joined** (also with `letter_spacing` there: the user should not have to space a text by hand to get a sound solid), while flat (fuse the Faces, then `ShapeUpgrade_UnifySameDomain`), in the solid and in the preview alike. Marcellus "&g" overlaps today and gives an invalid solid; kerning and tight `letter_spacing` will make it common. Test: Marcellus "&g", and "boo" at -40, raised and engraved, valid and with the right volume.
 8. Extend `test_text_shapes.py`: every cut of every family in `TRUE_AREA` (the script prints the numbers; they are per em squared, so allow for the new meaning of `size`).
 
 **Tests, new `test_text_layout.py`:** a capital H is `size` high in every font; "AV" is narrower than "A" and "V" apart in Lato; two lines; each `align` and `vertical_align` puts the box where the table says; letter spacing adds exactly n-1 gaps; mirrored text has the same volume, and an "F" has its stem on the other side; "M8 ⌀10 ±0.1°" draws in every font; "日" is refused with its name; a bold cut a font does not have is refused; everything survives save and open; the unsaved preview equals the saved one.
@@ -173,9 +173,39 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 
 **Done when:** `tests/run_all.sh` passes and the e2e list has one text made, changed and read back.
 
-## Brief D. Text along a curve
+## Brief D. Text that follows a curve
 
-Not written. Wait for the owner's answer and for A and B. For text round a cylinder or a cone use Wrap (`docs/wrap-worker-briefs.md`); this is for a curve in a flat sketch. Known already: `lay_out` gives each letter its own place, which is what a curve needs. To decide: which curves (line, arc, circle, spline), above or below, start, middle or spread along it, and what happens when the curve is deleted.
+**Goal.** A text's baseline follows lines and curves of its own sketch, and keeps following when they change. **Not yours:** text round a solid (that is Wrap, `docs/wrap-worker-briefs.md`; a text on a curve must work in it, with no extra code), VR, several lines of text on one curve.
+
+**How it behaves**
+- The curve is one or more joined lines, arcs, circles, ellipses, ellipse arcs or splines of the same sketch, construction lines included.
+- **The anchor says where along it:** the text sits at the place on the curve nearest to its anchor Point, and `align` says which end of the text (or its middle) is there. So dragging the anchor slides the text, and it can be dimensioned or pinned to the curve like any Point.
+- Each letter keeps its shape and stands square to the curve at the middle of its own width. `vertical_align` moves the text across the curve: `baseline` stands on it, `middle` is centred on it, `top` hangs under it. `letter_spacing` works as on a straight line.
+- **Reversed** runs the other way along the curve, which also puts the text on its other side (the foot of a round badge).
+- **Spread** spaces the letters evenly over the whole curve; round a closed one, all the way round.
+- A text longer than an open curve goes on straight past its end. A curve that has been deleted leaves the text straight, at its anchor.
+
+**Added to the fields of a Text**
+
+| Field | Values, default | |
+|---|---|---|
+| `path_entity_ids` | `[]` | in order, each joined to the next; 422 `text_path_not_joined` if not, or if one is of another kind |
+| `path_reversed` | false | |
+| `path_spread` | false | |
+
+With a path: `rotation_degrees` is not used, `mirrored` and a line break in `content` are refused (422), and the preview's `box` is null.
+
+**Read, in `backend/app/sketch/`:** `text_layout.py` and `text_geometry.py` whole (made by A); `models.py`: `TextEntity`, `add_text`, and how Arc, Ellipse, EllipseArc and Spline give their shape (`grep -n "def "` inside each class); `profile.py` 447-480, 690-775; the Text parts of `router.py`, `schemas.py`, `native_format.py` (`grep -n Text`). In `client/lib/sketch/`: `sketch_text_bar.dart` whole, and what B changed in `sketch_controller.dart` (`git log -p` of B's PR for that file only).
+
+**Build**
+1. `text_path.py`, no OCCT: from the entities and the solved Points to `length`, `at(distance) -> (x, y, direction)` and `nearest(x, y) -> distance`. Exact for lines, arcs and circles; for ellipses and splines by a table fine enough for 0.001 mm.
+2. `lay_out` takes an optional place for each letter. The cache key must hold the path as it is now, not its ids, or a changed curve shows old text.
+3. Letters that touch on the inside of a tight curve are joined, as A does for all text.
+4. **App:** "Follow a curve" in the panel: then tap curves in the sketch, tap again to remove, Done. With one: Reversed and Spread are shown, Rotation and Mirrored are hidden. Choosing a curve moves the anchor onto it and pins it there with the point-on-curve constraint where there is one (line, circle, arc, ellipse). The preview is asked for again after every solve that moves a curve or the anchor.
+
+**Tests:** on a circle of radius 50 each letter's middle is on the circle and stands along the radius; reversed, it reads from below; the total area is that of the straight text (0.01%); spread over a closed circle leaves equal gaps, first and last included; a line, an arc and a spline joined; the arc's radius changed; the curve deleted; the text too long; extruded, engraved, saved and opened. In the app: choosing, sliding, removing, undo.
+
+**Done when:** those pass, both core suites pass, and the PR shows a picture of text over and under a circle.
 
 ## The owner's checks
 

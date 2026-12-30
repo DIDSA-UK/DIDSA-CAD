@@ -46,7 +46,7 @@ One feature, **Wrap**: a sketch, a curved face, and what to make of it.
 - **Follows** the sketch and the face when they change, as any feature.
 - **Trimmed** at the edge of the face. May go round more than once if it does not run into itself (a screw groove).
 
-### Decisions (the planner's; the owner may change them before A starts)
+### Decisions (2 and one face at a time: agreed by the owner, 30 Dec 2026; the others are the planner's)
 
 1. **One tool**, not a "wrap" that then needs an extrude. The Surface output keeps the two-step way open.
 2. **On cones, spheres and rings a level line stays level.** Unrolling a cone truly would bend a line of text into a curve. The price: shapes are slightly wider or narrower away from the sketch's own height (on a 10° cone of 20 mm radius, 0.9% for each mm along it).
@@ -167,14 +167,23 @@ A side that is flat (a sketch line along the axis; on a cylinder also one square
 
 **Goal.** Wrap from the feature list or from a selected sketch, with a preview, and editing later. **Not yours:** the server, the unrolled guide in the sketcher (C), VR.
 
-**Read, in `client/lib/`:** `viewport3d/revolve_panel.dart` whole; `viewport3d/part_screen.dart` 8525-8552, 11999-12200 (Offset Surface: a tool that asks for a face), 19460-19500, 19795-19830, 21847-22060, 36180-36215; `viewport3d/feature_picker_sheet.dart` 20-55 and 195-262; `viewport3d/feature_tree_helpers.dart` 75-90, 165-180; `api/document_api_client.dart` 5334-5412. `docs/flutter-widget-test-lessons.md`.
+**Read, in `client/lib/`:** `viewport3d/revolve_panel.dart` whole; `viewport3d/part_screen.dart` 8525-8552, 11999-12200 (Offset Surface: a tool that asks for a face), 19460-19500, 19795-19830, 21847-22060, 36180-36215; `viewport3d/feature_picker_sheet.dart` 20-55 and 195-262; `viewport3d/feature_context_menu.dart` 45-60, 140-200; `viewport3d/selection_actions.dart` (`grep -n "face"`); `viewport3d/feature_tree_helpers.dart` 75-90, 165-180; `api/document_api_client.dart` 5334-5412. `docs/flutter-widget-test-lessons.md`.
+
+**The way through**
+1. Draw a flat sketch, on any plane that runs roughly along the axis.
+2. Start Wrap: the sketch's own menu, beside Extrude, Revolve and Sweep; or Add, then Wrap, then pick the sketch. A sketch with several shapes asks which, as Extrude does.
+3. "Tap a curved face". Faces that cannot be used say why when tapped.
+4. The result shows at once, raised 1 mm, with the panel open. Raise / Engrave / New body / Surface is a switch there, not another feature; the rest below it.
+5. Done. One "Wrap" in the build tree. Opening it brings the same panel back, and Raise can become Engrave then.
+
+Also: with a curved face selected, "Wrap" among its actions, which then asks for the sketch.
 
 **Build**
 1. `WrapPanel` in its own file: Raise / Engrave / New body / Surface; Height (not for Surface); Face ("Tap a curved face" until there is one); Other side; Turn; Mirrored. The face is picked in the viewport, faces only.
 2. Its state in one small class in its own file, not twenty more fields of `part_screen.dart`; there, only the entry, the edit and the panel's place.
-3. The flow is Revolve's: sketch, then face, then a preview that follows changes; Cancel leaves nothing behind.
+3. The way through above; the preview follows changes; Cancel leaves nothing behind.
 4. The server's `message` is shown in the panel, and what was typed stays.
-5. The feature list ("Wrap", beside Extrude, Revolve and Sweep), the build tree's name and icon (a new SVG in the style of `feature_revolve.svg`), and the sketch's own menu where Revolve is offered.
+5. The feature list ("Wrap", beside Extrude, Revolve and Sweep), the build tree's name and icon (a new SVG in the style of `feature_revolve.svg`), the sketch's menu, and a curved face's actions.
 
 **Tests:** `wrap_panel_test.dart` (each control; Height hidden for Surface; an error shown; 360 px wide without overflow), and in `part_screen_test.dart` make, edit and cancel with the requests that are sent.
 
