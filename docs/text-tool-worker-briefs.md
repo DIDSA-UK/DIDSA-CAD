@@ -34,6 +34,8 @@ Measured against each font's own outlines, before the fix:
 
 Nobody saw these because the tests only asked for "a mesh that is not empty". `backend/tests/test_text_shapes.py` now measures.
 
+Found later (30 Dec 2026), for brief A: letters that overlap each other (Marcellus "&g") give an invalid solid.
+
 Left as they are: Arvo "§" and "Å", Audiowide "³", "¼", "¾" (their licences do not allow an edited copy under the same name).
 
 ### What others have, and what we have
@@ -66,7 +68,7 @@ From the help pages of SOLIDWORKS, Fusion, Onshape and FreeCAD (Dec 2026); "not 
 
 ### Later, not in this plan
 
-Single-line fonts for engraving (we make no toolpaths); turning letters into sketch lines; the user's own font files (licences, and a file opened on another server); pattern and mirror of text inside a sketch (Onshape does not have it either: pattern the feature); picking single letters of a text; text wrapped on a curved face; right-to-left scripts; a warning when strokes are too thin to print.
+Single-line fonts for engraving (we make no toolpaths); turning letters into sketch lines; the user's own font files (licences, and a file opened on another server); pattern and mirror of text inside a sketch (Onshape does not have it either: pattern the feature); picking single letters of a text; right-to-left scripts; a warning when strokes are too thin to print.
 
 ### What was tried
 
@@ -127,7 +129,8 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 4. **`text_geometry.py`** builds the Faces from that: one Edge for each line or curve, never one for a whole outline. An outline's direction says whether it is a hole; which letter part it belongs to is found by containment. Reversing (`mirrored`) turns every direction round: test it. `text_to_shape`, `text_to_polygons` and `text_contour_wire` take a `TextStyle` in place of `content, font, size`. Keep the cache, the fixed order, and the rule that a shared shape is never changed in place. Remove `text_to_brep` and `register_font`.
 5. The fields in `TextEntity`, `add_text`, the three schemas, the router, `native_format.py` (both ways). `size *= scale` in the router's rescale (2144) is still right.
 6. The two routes and the `box`. A saved text with a character no font has still opens: it draws what it can.
-7. Extend `test_text_shapes.py`: every cut of every family in `TRUE_AREA` (the script prints the numbers; they are per em squared, so allow for the new meaning of `size`).
+7. **Letters that overlap are joined**, while flat (fuse the Faces, then `ShapeUpgrade_UnifySameDomain`), in the solid and in the preview alike. Marcellus "&g" overlaps today and gives an invalid solid; kerning and tight `letter_spacing` will make it common. Test: Marcellus "&g", and "boo" at -40, raised and engraved, valid and with the right volume.
+8. Extend `test_text_shapes.py`: every cut of every family in `TRUE_AREA` (the script prints the numbers; they are per em squared, so allow for the new meaning of `size`).
 
 **Tests, new `test_text_layout.py`:** a capital H is `size` high in every font; "AV" is narrower than "A" and "V" apart in Lato; two lines; each `align` and `vertical_align` puts the box where the table says; letter spacing adds exactly n-1 gaps; mirrored text has the same volume, and an "F" has its stem on the other side; "M8 ⌀10 ±0.1°" draws in every font; "日" is refused with its name; a bold cut a font does not have is refused; everything survives save and open; the unsaved preview equals the saved one.
 
@@ -172,7 +175,7 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 
 ## Brief D. Text along a curve
 
-Not written. Wait for the owner's answer and for A and B. Known already: `lay_out` gives each letter its own place, which is what a curve needs. To decide: which curves (line, arc, circle, spline), above or below, start, middle or spread along it, and what happens when the curve is deleted.
+Not written. Wait for the owner's answer and for A and B. For text round a cylinder or a cone use Wrap (`docs/wrap-worker-briefs.md`); this is for a curve in a flat sketch. Known already: `lay_out` gives each letter its own place, which is what a curve needs. To decide: which curves (line, arc, circle, spline), above or below, start, middle or spread along it, and what happens when the curve is deleted.
 
 ## The owner's checks
 

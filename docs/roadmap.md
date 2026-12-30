@@ -349,6 +349,10 @@ entries) - with one real gap confirmed by a direct code audit:
 
 Misshapen letters fixed 30 Dec 2026. Next, in three sessions: the server lays out text itself (real letter height, lines, alignment, spacing, bold and italic, symbols), then the app's panel, then VR. Along a curve after that, if wanted. `docs/text-tool-worker-briefs.md`.
 
+## Wrap: a sketch laid on a curved face
+
+Planned 30 Dec 2026, tried outside the app: raise, engrave, a new body or a surface on a cylinder, cone, sphere or ring, text included. Two sessions (server, app), then drawing on the unrolled face, wrapped curves and VR. `docs/wrap-worker-briefs.md`.
+
 ## Standalone "2D Drawing" tool follow-ups
 
 Thin v1 shipped 2026-07-21 (see `docs/status.md`): a bare, Part-free
