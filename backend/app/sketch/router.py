@@ -211,7 +211,7 @@ from app.sketch.store import get_sketch_or_404 as _get_sketch_or_404
 from app.sketch.text_fonts import FONT_ALLOWLIST
 from app.sketch.text_geometry import place_local_point, text_to_polygons
 from app.sketch.text_layout import MAX_SIZE, MIN_SIZE, TextStyle, lay_out
-from app.sketch.text_path import path_of, place_on_path, placed_text
+from app.sketch.text_path import follow_trimmed, path_of, place_on_path, placed_text
 
 # `bind_session_id` (not "default" for every caller) is what keeps this
 # router's Sketch state from being shared across every connection to the
@@ -1118,7 +1118,9 @@ def split_trim_line(sketch_id: str, line_id: str, payload: LineSplitTrimRequest)
     endpoint's own `moved_point_id` contract); every other `ValueError`
     (Polygon-owned edge, zero-length Line) stays the usual 400."""
     sketch = _get_sketch_or_404(sketch_id)
-    _get_line_or_404(sketch, line_id)
+    line = _get_line_or_404(sketch, line_id)
+    start, end = sketch.points[line.start_point_id], sketch.points[line.end_point_id]
+    ends = ((start.x, start.y), (end.x, end.y))
     _refuse_origin_geometry(sketch, [line_id], "split or trimmed")
     dissolved = _dissolve_offsets_touching(sketch, line_id)
     try:
@@ -1129,6 +1131,7 @@ def split_trim_line(sketch_id: str, line_id: str, payload: LineSplitTrimRequest)
     except (KeyError, ValueError) as exc:
         _undissolve(sketch, dissolved)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    follow_trimmed(sketch, line_id, [line1.id, line2.id], (payload.click_x, payload.click_y), ends)
     return LineSplitTrimResponse(line1=_line_response(sketch, line1), line2=_line_response(sketch, line2))
 
 
@@ -1263,6 +1266,7 @@ def trim_circle(sketch_id: str, circle_id: str, payload: CircleTrimRequest) -> C
     except (KeyError, ValueError) as exc:
         _undissolve(sketch, dissolved)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    follow_trimmed(sketch, circle_id, [arc.id], (payload.click_x, payload.click_y))
     return CircleTrimResponse(arc=_arc_response(sketch, arc), pruned_point_ids=pruned_point_ids)
 
 
@@ -1448,6 +1452,7 @@ def trim_ellipse(sketch_id: str, ellipse_id: str, payload: EllipseTrimRequest) -
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    follow_trimmed(sketch, ellipse_id, [ellipse_arc.id], (payload.click_x, payload.click_y))
     return EllipseTrimResponse(
         ellipse_arc=_ellipse_arc_response(sketch, ellipse_arc), pruned_point_ids=pruned_point_ids
     )

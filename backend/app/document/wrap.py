@@ -94,6 +94,7 @@ WRAP_MESSAGES = {
     "wrap_past_the_end": "It reaches the tip of the cone or a pole of the sphere.",
     "wrap_misses_face": "The sketch does not land on this face.",
     "wrap_failed": "The shape could not be made.",
+    "wrap_solid_in_use": "Another feature cuts, joins or splits this body, so it cannot become a surface.",
 }
 
 

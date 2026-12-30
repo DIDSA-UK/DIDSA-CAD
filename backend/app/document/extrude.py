@@ -1334,6 +1334,7 @@ def select_profiles(candidates: list[Profile], profile_refs: list[SketchEntityRe
         return candidates
 
     selected_indices: set[int] = set()
+    texts_inside: list[tuple[SketchEntityRef, set[int]]] = []
     for ref in profile_refs:
         if ref.entity_type not in (
             SketchEntityType.LINE,
@@ -1359,8 +1360,22 @@ def select_profiles(candidates: list[Profile], profile_refs: list[SketchEntityRe
         # a no-op generalization for them (a set of one match either way).
         matched_indices = [i for i, candidate in enumerate(candidates) if entity.id in candidate.line_ids]
         if not matched_indices:
+            around = {
+                i
+                for i, candidate in enumerate(candidates)
+                if any(entity.id in loop.line_ids for loop in (*candidate.inner_loops, *candidate.islands))
+            }
+            if isinstance(entity, TextEntity) and around:
+                texts_inside.append((ref, around))
+                continue
             raise invalid_profile_ref(ref)
         selected_indices.update(matched_indices)
+
+    # A Text moved into a shape since it was picked is part of that shape now, and built with it if the shape is picked too. The shape is not
+    # taken because of the Text alone: nobody picked it. Over two shapes both have to be, or some of its letters would be missing unsaid.
+    for ref, around in texts_inside:
+        if not around <= selected_indices:
+            raise invalid_profile_ref(ref)
 
     return [candidates[i] for i in sorted(selected_indices)]
 

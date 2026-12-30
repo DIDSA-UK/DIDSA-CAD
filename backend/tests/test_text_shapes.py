@@ -23,6 +23,7 @@ from app.sketch.text_fonts import FONT_ALLOWLIST, SYMBOL_FONT_FILE
 from app.sketch.text_geometry import text_to_polygons, text_to_shape
 from app.sketch.text_layout import TextStyle, lay_out
 from tests.conftest import TEST_API_KEY
+from tests.wrap_helpers import SketchMaker, bodies, new_part, post, volume
 
 client = TestClient(app, headers={"X-API-Key": TEST_API_KEY})
 
@@ -455,3 +456,51 @@ def test_a_surface_along_the_outline_has_no_walls_round_the_middles_of_letters()
 
     xs = {round(x, 3) for x, *_ in mesh["mesh"]["vertices"]}
     assert xs == {-5.0, 80.0}
+
+
+# --- A text moved into a shape that is picked with it ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("word", ["HI", "boo"])
+def test_a_text_moved_onto_a_plate_picked_with_it_is_built_as_part_of_the_plate(word):
+    """The Extrude failed: the text was no longer an outline of its own."""
+    part = new_part()
+    sketch = SketchMaker(part, "XY")
+    plate = sketch.rectangle(0, 0, 60, 30)[0]
+    anchor = sketch.point(100, 10)
+    text = post(f"{sketch.url}/texts", {"content": word, "size": 10, "anchor_point_id": anchor})["id"]
+    sketch_id = sketch.url.rsplit("/", 1)[1]
+    refs = [{"sketch_id": sketch_id, "entity_type": kind, "entity_id": entity} for kind, entity in (("line", plate), ("text", text))]
+    body = {"sketch_feature_id": sketch.id, "extrude_type": "boss", "start_distance": 0, "end_distance": 2, "target_body_ids": []}
+    url = f"/document/parts/{part}/extrude-features"
+    feature = post(url, {**body, "profile_refs": refs})["id"]
+    beside = sum(map(volume, bodies(part).values()))
+
+    assert client.patch(f"{sketch.url}/points/{anchor}", json={"x": 10, "y": 10}).status_code == 200
+    letters = beside - 60 * 30 * 2
+    assert sum(map(volume, bodies(part).values())) == pytest.approx(60 * 30 * 2 - letters, rel=1e-6)
+    assert client.patch(f"{url}/{feature}", json={"end_distance": 3}).status_code == 200
+
+    alone = client.post(url, json={**body, "profile_refs": refs[1:]})
+    assert alone.status_code == 422 and alone.json()["detail"]["type"] == "invalid_profile_ref"  # the plate was not picked
+
+
+def test_a_text_moved_over_two_plates_needs_both_picked():
+    """With one of them the letters on the other would be missing, and nothing would say so."""
+    part = new_part()
+    sketch = SketchMaker(part, "XY")
+    left, right = (sketch.rectangle(x, 0, x + 20, 20)[0] for x in (0, 21))
+    text = post(f"{sketch.url}/texts", {"content": "I    I", "size": 10, "anchor_point_id": sketch.point(14, 5)})["id"]
+    sketch_id = sketch.url.rsplit("/", 1)[1]
+
+    def tried(*lines: str):
+        refs = [{"sketch_id": sketch_id, "entity_type": "line", "entity_id": line} for line in lines]
+        refs.append({"sketch_id": sketch_id, "entity_type": "text", "entity_id": text})
+        body = {"sketch_feature_id": sketch.id, "extrude_type": "boss", "start_distance": 0, "end_distance": 2, "target_body_ids": []}
+        return client.post(f"/document/parts/{part}/extrude-features", json={**body, "profile_refs": refs})
+
+    refused = tried(left)
+    assert refused.status_code == 422 and refused.json()["detail"]["type"] == "invalid_profile_ref", refused.text
+    assert tried(left, right).status_code == 201
+    made = sorted(map(volume, bodies(part).values()))
+    assert len(made) == 2 and made[0] == pytest.approx(made[1], rel=1e-6) and made[0] < 800

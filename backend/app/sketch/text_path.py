@@ -381,6 +381,27 @@ def place_on_path(sketch: Sketch, text: TextEntity) -> tuple[str, float, float] 
     return min(text.path_entity_ids, key=apart), anchor.x + x, anchor.y + y
 
 
+def follow_trimmed(sketch: Sketch, old_id: str, new_ids: list[str], click: tuple[float, float], ends: tuple[Point2, Point2] | None = None) -> None:
+    """A trim has put the curves `new_ids` in the place of `old_id`: the Texts on that one go over to the new one, or they would be straight. Of
+    the two halves of a line, whose start and end `ends` were, to the one that is joined to the Text's other curves, or else to the one on its
+    anchor's side of `click`. The app has the same rule (`_staysOnFirstHalf` in sketch_controller.dart)."""
+    for text in sketch.texts():
+        if old_id not in text.path_entity_ids:
+            continue
+        paths = [[new_id if entity_id == old_id else entity_id for entity_id in text.path_entity_ids] for new_id in new_ids]
+        chosen = paths[0]
+        if len(paths) == 2 and ends is not None:
+            joined = [path_of(sketch, replace(text, path_entity_ids=path)) is not None for path in paths]
+            if joined[0] != joined[1]:
+                chosen = paths[joined.index(True)]
+            else:
+                (x0, y0), (x1, y1) = ends
+                anchor = sketch.points[text.anchor_point_id]
+                on_first = (anchor.x - click[0]) * (x1 - x0) + (anchor.y - click[1]) * (y1 - y0) < 0
+                chosen = paths[0 if on_first else 1]
+        text.path_entity_ids = chosen
+
+
 @dataclass(frozen=True)
 class PlacedText:
     """`style`: what `app.sketch.text_layout.lay_out` needs, any path included. `(x, y)`: where the anchor is in the sketch. `rotation_degrees`:

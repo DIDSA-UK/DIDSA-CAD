@@ -428,3 +428,64 @@ def test_a_text_on_an_axis_is_not_spread_over_it():
     sketch.world_axis_lines["x"] = axis.id
     spread = _text(sketch, (5, 0), [axis.id], path_spread=True)
     assert placed_text(sketch, spread) == placed_text(sketch, _text(sketch, (5, 0), [axis.id]))
+
+
+# --- A trim of the curve ---------------------------------------------------------
+
+
+def _line(url: str, a: str, b: str) -> str:
+    return _post(f"{url}/lines", {"start_point_id": a, "end_point_id": b})["id"]
+
+
+def _follows(url: str, text: dict) -> list[str]:
+    return client.get(f"{url}/texts/{text['id']}").json()["path_entity_ids"]
+
+
+def _outline(url: str, text: dict) -> list:
+    return client.get(f"{url}/texts/{text['id']}/preview").json()["contours"]
+
+
+def test_a_text_stays_on_a_circle_that_is_trimmed():
+    """The server moves it to the arc: only the app did, and a text whose circle was trimmed in VR went straight."""
+    _, _, url = _part()
+    circle, text = _badge(url)
+    before = _outline(url, text)
+    _line(url, _point(url, -60, -20), _point(url, 60, -20))
+    arc = _post(f"{url}/circles/{circle['id']}/trim", {"click_x": 0, "click_y": -50}, status=200)["arc"]["id"]
+    assert _follows(url, text) == [arc]
+    for was, now in zip(before, _outline(url, text), strict=True):
+        assert all(math.dist(p, q) < 1e-6 for p, q in zip(was["outer"], now["outer"], strict=True))
+
+
+def test_a_text_stays_on_an_ellipse_that_is_trimmed():
+    _, _, url = _part()
+    body = {"center_point_id": _point(url, 0, 0), "major_point_id": _point(url, 60, 0), "minor_radius": 40}
+    ellipse = _post(f"{url}/ellipses", body)["id"]
+    text = _post(f"{url}/texts", {"content": WORD, "size": 6, "anchor_point_id": _point(url, 0, 40), "path_entity_ids": [ellipse]})
+    _line(url, _point(url, -80, -20), _point(url, 80, -20))
+    arc = _post(f"{url}/ellipses/{ellipse}/trim", {"click_x": 0, "click_y": -40}, status=200)["ellipse_arc"]["id"]
+    assert _follows(url, text) == [arc]
+
+
+@pytest.mark.parametrize(("anchor_x", "half"), [(10, 0), (90, 1)])
+def test_a_text_stays_on_its_half_of_a_line_that_is_cut_in_two(anchor_x, half):
+    _, _, url = _part()
+    line = _line(url, _point(url, 0, 0), _point(url, 100, 0))
+    for x in (40, 60):
+        _line(url, _point(url, x, -10), _point(url, x, 10))
+    text = _post(f"{url}/texts", {"content": "I", "size": 6, "anchor_point_id": _point(url, anchor_x, 0), "path_entity_ids": [line]})
+    made = _post(f"{url}/lines/{line}/split-trim", {"click_x": 50, "click_y": 0}, status=200)
+    assert _follows(url, text) == [(made["line1"], made["line2"])[half]["id"]]
+
+
+def test_a_text_on_two_curves_stays_on_the_half_that_is_joined_to_the_other():
+    """Although its anchor is on the other half."""
+    _, _, url = _part()
+    corner = _point(url, 100, 0)
+    line = _line(url, _point(url, 0, 0), corner)
+    up = _line(url, corner, _point(url, 100, 80))
+    for x in (40, 60):
+        _line(url, _point(url, x, -10), _point(url, x, 10))
+    text = _post(f"{url}/texts", {"content": "I", "size": 6, "anchor_point_id": _point(url, 10, 0), "path_entity_ids": [line, up]})
+    made = _post(f"{url}/lines/{line}/split-trim", {"click_x": 50, "click_y": 0}, status=200)
+    assert _follows(url, text) == [made["line2"]["id"], up]
