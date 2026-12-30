@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
+from app.fabrication import section_shape
 from app.sections import catalogue
 from app.sections.check import SHAPE_DIMS, check_dims
 from tests.wall_helpers import client
@@ -204,6 +205,8 @@ def area_mm2(shape: str, d: dict) -> float:
         flat = d["h"] * d["tw"] + 2 * (d["b"] - d["tw"]) * (d["tf"] - d["slope"] * d["tw"] / 2)
         turn = math.pi / 2 - lean  # both arcs, at the web and at the tip
         return flat + 2 * (d["r1"] ** 2 - d["r2"] ** 2) * (math.tan(turn / 2) - turn / 2)
+    if shape == "tee":
+        return d["b"] * d["tf"] + (d["h"] - d["tf"]) * d["tw"] + 2 * corner * d["r"] ** 2
     if shape == "bar_round":
         return math.pi / 4 * d["d"] ** 2
     assert shape == "bar_rect"
@@ -271,3 +274,57 @@ def test_a_deep_upn_flange_is_thick_half_way_along():
     size = next(s for s in upn.sizes if s.name == "UPN 320")
     assert size.dims["slope"] == 0.05
     assert size.dims["tf"] == pytest.approx(17.5 + 0.05 * 7)
+
+
+# --- the outline call -----------------------------------------------------------------------------------------------------------------------
+
+
+def outline_of(shape: str, dims: dict):
+    return client.post("/document/sections/outline", json={"shape": shape, "dims": dims})
+
+
+@pytest.mark.parametrize("shape", sorted(SHAPE_DIMS))
+def test_every_shape_has_an_outline(shape):
+    answer = outline_of(shape, FITS[shape])
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert set(body) == {"loops", "area_mm2", "centroid", "kg_m_steel", "anchors"}
+    assert len(body["loops"]) == (2 if shape.startswith("tube") else 1)
+    assert set(body["anchors"]) == {*"123456789", "centroid"}
+    assert body["area_mm2"] == pytest.approx(area_mm2(shape, FITS[shape]), rel=1e-6)
+    assert body["kg_m_steel"] == pytest.approx(body["area_mm2"] * 7.85 / 1000)
+    for loop in body["loops"]:
+        for side, after in zip(loop, loop[1:] + loop[:1]):
+            assert side["end"] == pytest.approx(after["start"], abs=1e-9)
+
+
+def test_every_catalogue_size_has_an_outline_of_the_area_its_dimensions_give():
+    """The app is drawn what the masses were checked with."""
+    for family in SECTIONS.families:
+        for size in family.sizes:
+            made = section_shape.outline(family.shape, size.dims)
+            assert made.area == pytest.approx(area_mm2(family.shape, size.dims), rel=1e-6), (family.id, size.name)
+
+
+@pytest.mark.parametrize(
+    "shape, dims",
+    [
+        ("tube_round", {"d": 50, "t": 30}),
+        ("tube_round", {"d": 50}),
+        ("tube_round", {"d": "50", "t": 3}),
+        ("tube_round", {"d": 50, "t": None}),
+        ("bar_rect", {"h": 1e-7, "b": 1e-7}),  # too small to draw
+        ("own", {}),
+        ("nonsense", {}),
+    ],
+)
+def test_the_outline_of_a_size_that_cannot_exist_is_refused(shape, dims):
+    answer = outline_of(shape, dims)
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["detail"]["type"] == "invalid_section"
+    assert answer.json()["detail"]["reason"]
+
+
+def test_asking_for_an_outline_leaves_the_document_revision_alone():
+    before = client.get("/document/sections").headers["x-document-revision"]
+    assert outline_of("bar_round", {"d": 20}).headers["x-document-revision"] == before

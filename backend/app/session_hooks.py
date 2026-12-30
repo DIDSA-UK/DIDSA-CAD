@@ -24,8 +24,9 @@ REVISION_HEADER = b"x-document-revision"
 
 # Non-GET routes that never change the document: a spare bump only costs observers a 304, a missed one shows stale geometry, so
 # only routes whose name says "preview" / "measure" / "probe" / "validate" / "cancel" are left out, and minting / revoking a view
-# token (it changes who may read, not the document); so is sending bodies to the slicer, which only reads them.
-_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$)")
+# token (it changes who may read, not the document); so is sending bodies to the slicer, which only reads them, and asking for a
+# section's outline, which reads nothing.
+_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$|/sections/outline$)")
 # Takes the lock itself (`document_lock`), only while it reads the document: an edit must not wait for the meshing after it.
 _LOCKS_FOR_ITSELF = re.compile(r"/slicer-models$")
 _TRACKED_PREFIXES = ("/document", "/sketch")

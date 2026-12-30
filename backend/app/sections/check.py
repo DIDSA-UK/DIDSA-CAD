@@ -24,6 +24,7 @@ SHAPE_DIMS: dict[str, tuple[str, ...]] = {
 }
 
 _LARGEST = 1e9
+_SMALLEST = 0.01  # mm, for a length that may not be nothing: far below any section, and an outline of less cannot be worked out
 # Room for rounding where two lengths may be exactly equal (a toe radius as large as its leg is thick).
 _TOL = 1e-9
 
@@ -47,8 +48,8 @@ def check_dims(shape: str, dims: Mapping[str, object]) -> dict[str, float]:
         # Comparing, not `math.isfinite`: that raises on a JSON integer too big for a float. A NaN fails the comparison.
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) <= _LARGEST:
             raise section_error(f"{name} is not a usable number.")
-        if value < 0 or (value == 0 and name not in _MAY_BE_ZERO):
-            raise section_error(f"{name} must be {'zero or more' if name in _MAY_BE_ZERO else 'more than zero'}.")
+        if value < 0 or (value < _SMALLEST and name not in _MAY_BE_ZERO):
+            raise section_error(f"{name} must be {'zero or more' if name in _MAY_BE_ZERO else f'{_SMALLEST} or more'}.")
         values[name] = float(value)
     check = _CHECKS.get(shape)
     if check is not None:
