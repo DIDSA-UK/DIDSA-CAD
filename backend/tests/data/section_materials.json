@@ -1,0 +1,6 @@
+[
+  {"id": "seed-astm-a36-steel", "name": "ASTM A36 Steel", "density_g_cm3": 7.85},
+  {"id": "seed-stainless-steel-304", "name": "Stainless Steel 304", "density_g_cm3": 8.0},
+  {"id": "seed-stainless-steel-316", "name": "Stainless Steel 316", "density_g_cm3": 8.0},
+  {"id": "seed-aluminum-6061-t6", "name": "Aluminum 6061-T6", "density_g_cm3": 2.7}
+]

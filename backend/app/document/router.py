@@ -11566,12 +11566,14 @@ from app.document.sketch_3d_routes import sketch_3d_feature_response, sketch_3d_
 from app.document.slicer_models import slicer_models_router  # noqa: E402
 from app.document.spring_routes import spring_router  # noqa: E402
 from app.document.wrap_routes import wrap_router  # noqa: E402
+from app.sections.routes import sections_router  # noqa: E402
 
 router.include_router(gear_router)
 router.include_router(sketch_3d_router)
 router.include_router(slicer_models_router)
 router.include_router(spring_router)
 router.include_router(wrap_router)
+router.include_router(sections_router)
 router.include_router(appearance_router)
 router.include_router(scenes_router)
 router.include_router(tree_folders_router)

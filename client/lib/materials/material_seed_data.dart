@@ -1,5 +1,33 @@
 import 'material.dart';
 
+/// The built-ins every install was given before [MaterialStore] kept a note of
+/// what it had offered. Never add to this: a new built-in is then added, once,
+/// to the libraries that predate it.
+const Set<String> firstSeedMaterialIds = {
+  'seed-abs',
+  'seed-pla',
+  'seed-nylon-6-6',
+  'seed-polycarbonate',
+  'seed-hdpe',
+  'seed-pom-delrin-',
+  'seed-petg',
+  'seed-aisi-1018-steel',
+  'seed-aisi-1045-steel',
+  'seed-astm-a36-steel',
+  'seed-stainless-steel-304',
+  'seed-stainless-steel-316',
+  'seed-stainless-steel-17-4ph',
+  'seed-aluminum-6061-t6',
+  'seed-aluminum-7075-t6',
+  'seed-aluminum-2024-t3',
+  'seed-aluminum-a356-t6-cast-',
+  'seed-titanium-ti-6al-4v',
+  'seed-brass-c360',
+  'seed-bronze-c932',
+  'seed-copper-c110',
+  'seed-grey-cast-iron-astm-a48-',
+};
+
 /// Starter material library, seeded into [MaterialStore] the first time it
 /// ever loads on a fresh install so the Materials Manager/picker isn't
 /// empty. Values are drawn from general engineering reference knowledge

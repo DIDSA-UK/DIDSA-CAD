@@ -1,0 +1,121 @@
+"""Is this a size that can exist: every dimension of its shape is there, the wall fits and the radii fit. Millimetres. `dims` are those of
+"A section" in docs/fabrications-worker-briefs.md. Section axes: `b` across, `h` up.
+
+`slope` is rise over run on the inside face of a flange, as in docs/fabrications-trials/frame_trial.py; `tf` is then measured half way along the
+flange (a quarter of `b` from the edge of a beam, half of `b` from the edge of a channel)."""
+
+import math
+from typing import Mapping
+
+from fastapi import HTTPException
+
+_RADII = {"ro", "ri", "r", "r1", "r2"}
+_MAY_BE_ZERO = _RADII | {"slope"}
+
+SHAPE_DIMS: dict[str, tuple[str, ...]] = {
+    "tube_rect": ("h", "b", "t", "ro", "ri"),
+    "tube_round": ("d", "t"),
+    "angle": ("h", "b", "t", "r1", "r2"),
+    "channel": ("h", "b", "tw", "tf", "r1", "r2", "slope"),
+    "beam": ("h", "b", "tw", "tf", "r", "slope"),
+    "tee": ("h", "b", "tw", "tf", "r"),
+    "bar_round": ("d",),
+    "bar_rect": ("h", "b"),
+}
+
+_LARGEST = 1e9
+# Room for rounding where two lengths may be exactly equal (a toe radius as large as its leg is thick).
+_TOL = 1e-9
+
+
+def section_error(reason: str) -> HTTPException:
+    return HTTPException(status_code=422, detail={"type": "invalid_section", "reason": reason})
+
+
+def check_dims(shape: str, dims: Mapping[str, object]) -> dict[str, float]:
+    """The dimensions as numbers, or 422 `invalid_section` saying what does not fit."""
+    names = SHAPE_DIMS.get(shape)
+    if names is None:
+        raise section_error(f"There is no typed size for the shape '{shape}'.")
+    missing = [name for name in names if name not in dims]
+    extra = [name for name in dims if name not in names]
+    if missing or extra:
+        raise section_error(f"A '{shape}' takes {', '.join(names)}.")
+    values: dict[str, float] = {}
+    for name in names:
+        value = dims[name]
+        # Comparing, not `math.isfinite`: that raises on a JSON integer too big for a float. A NaN fails the comparison.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) <= _LARGEST:
+            raise section_error(f"{name} is not a usable number.")
+        if value < 0 or (value == 0 and name not in _MAY_BE_ZERO):
+            raise section_error(f"{name} must be {'zero or more' if name in _MAY_BE_ZERO else 'more than zero'}.")
+        values[name] = float(value)
+    check = _CHECKS.get(shape)
+    if check is not None:
+        check(**values)
+    return values
+
+
+def _need(condition: bool, reason: str) -> None:
+    if not condition:
+        raise section_error(reason)
+
+
+def _tube_rect(h: float, b: float, t: float, ro: float, ri: float) -> None:
+    _need(2 * t < min(h, b), "The wall is too thick to leave a hole.")
+    _need(ro <= min(h, b) / 2 + _TOL, "The outside corner radius is more than half the smaller side.")
+    _need(ri <= (min(h, b) - 2 * t) / 2 + _TOL, "The inside corner radius is more than half the smaller side of the hole.")
+    # On the corner's diagonal the outer arc is (sqrt 2 - 1) ro from the corner and the inner one sqrt 2 t + (sqrt 2 - 1) ri.
+    _need((math.sqrt(2) - 1) * (ro - ri) < math.sqrt(2) * t, "The outside corner radius cuts through the wall at the corners.")
+
+
+def _tube_round(d: float, t: float) -> None:
+    _need(2 * t < d, "The wall is too thick to leave a hole.")
+
+
+def _angle(h: float, b: float, t: float, r1: float, r2: float) -> None:
+    _need(t < min(h, b), "The legs are thicker than they are long.")
+    _need(r2 <= t + _TOL, "The toe radius is more than the leg is thick.")
+    _need(r1 + r2 <= min(h, b) - t + _TOL, "The radii do not fit along the shorter leg.")
+
+
+def _flanges(h: float, web_clear: float, at_tip: float, outstand: float, root: float, toe: float, slope: float) -> None:
+    """What channels and beams share. `web_clear` is the height of web between the flanges, `at_tip` the thickness of a flange at its tip,
+    `outstand` how far it reaches from the web; `root` and `toe` are the radii at the web and at the tip."""
+    _need(at_tip > 0, "The flanges slope away to nothing before their tips.")
+    _need(web_clear > 0, "The flanges are too thick to leave a web.")
+    lean = math.atan(slope)
+    # How far along its two faces a radius reaches: the corner at the web opens with the slope, the one at the tip closes.
+    root_reach = root * math.tan((math.pi / 2 - lean) / 2)
+    toe_reach = toe * math.tan((math.pi / 2 + lean) / 2)
+    _need(2 * root_reach <= web_clear + _TOL, "The root radius does not fit up the web.")
+    _need(toe_reach <= at_tip + _TOL, "The toe radius is more than the flange is thick at its tip.")
+    _need(root_reach + toe_reach <= outstand * math.hypot(1, slope) + _TOL, "The radii do not fit along the flange.")
+
+
+def _channel(h: float, b: float, tw: float, tf: float, r1: float, r2: float, slope: float) -> None:
+    _need(tw < b, "The web is as thick as the channel is wide.")
+    at_web = tf + slope * (b / 2 - tw)
+    _flanges(h, h - 2 * at_web, tf - slope * b / 2, b - tw, r1, r2, slope)
+
+
+def _beam(h: float, b: float, tw: float, tf: float, r: float, slope: float) -> None:
+    _need(tw < b, "The web is as thick as the beam is wide.")
+    at_web = tf + slope * (b / 4 - tw / 2)
+    _flanges(h, h - 2 * at_web, tf - slope * b / 4, (b - tw) / 2, r, 0.0, slope)
+
+
+def _tee(h: float, b: float, tw: float, tf: float, r: float) -> None:
+    _need(tf < h, "The flange is as thick as the tee is deep.")
+    _need(tw < b, "The web is as thick as the tee is wide.")
+    _need(r <= (b - tw) / 2 + _TOL and r <= h - tf + _TOL, "The root radius does not fit.")
+
+
+_CHECKS = {
+    "tube_rect": _tube_rect,
+    "tube_round": _tube_round,
+    "angle": _angle,
+    "channel": _channel,
+    "beam": _beam,
+    "tee": _tee,
+}

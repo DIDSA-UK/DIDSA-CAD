@@ -125,6 +125,7 @@ API_FEATURES = [
     # docs/wrap-worker-briefs.md: `/wrap-features` (a sketch laid on a cylinder, cone, sphere or ring), and the face unrolled for a sketch.
     "sketch.wrap",
     "visibility.bodies",  # PATCH visibility takes `body_ids`: one Body of a Feature that made several; `hidden_body_ids` in the answers
+    "sections",  # docs/fabrications-worker-briefs.md: GET /document/sections, the section catalogue and the materials it is sold in
 ]
 
 
