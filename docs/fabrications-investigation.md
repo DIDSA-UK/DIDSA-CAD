@@ -100,9 +100,23 @@ no line has lost its length, and no corner has turned over; what is implied and 
 | One tube bent through a 3D corner, round and square | One valid piece, exact volume; 50 and 640 ms |
 | Speed of plain cuts | A square tube with two cut ends takes 33 to 47 ms, round 13 to 15 ms. **200 members took 9.9 s** |
 
-**Speed is the one real risk.** Two answers, to be tried first in the fabrications plan: build each different piece once (a frame has few), and rebuild only the pieces that changed.
+**Speed is the one real risk.** Two answers (tried on 30 Dec, below): build each different piece once (a frame has few), and rebuild only the pieces that changed.
 
-Not tried: a joint with four or more skew members; copes on open sections (angle, channel, I); a weld gap at a cope; tapered flanges; anything through the API; the Pi.
+**Tried on 30 Dec 2026** (`fabrications-trials/frame_trial.py`, `server_trial.py`), on this session's machine:
+
+| Tried | Result |
+|---|---|
+| Every section as corners with a radius each: IPE 200, HEA 200, UPN 200 and a beam with sloping flanges, PFC 200x75x23, L 50x5 | Sound solids; areas within 0.1% of the catalogue figures I remember (a worker checks against real tables) |
+| Square and round tube, IPE, channel and angle, each cut to an SHS, CHS, IPE 200, UPN 200 and angle post, at 90 and 45 degrees, with a gap of 0 and of 2 mm: 100 joints | All valid, one piece, no overlap, touching or exactly 2 mm apart; 8 to 94 ms |
+| 3, 4, 6 and 8 members at one point in random directions, square, round, IPE and angle: in an order, and all mitred | All valid, no overlap. Mitred, **cutting one plane at a time takes 0.05 to 0.6 s for the whole corner; all planes in one cut took up to 14 times as long.** In an order, 8 members took 1.5 to 6.4 s: to be made faster. In the mitre of 8 angles one member touched no other |
+| 200 members of 10 different pieces, each piece built once | 0.1 to 0.5 s. All different: 2 to 8 s |
+| **The same 200 through the real server** | **`GET /mesh` takes about 4 s and 22 MB each time, although nothing changed:** every body is meshed again (16 ms each). The 10 pieces alone take 0.09 s |
+
+**So the slow part is not the joints but the picture.** It is the same for any part with many bodies, and it is session M of the plan.
+
+Several endless half spaces in one cut leave nothing at all: blocks of a sensible size do not.
+
+Not tried: bent members of open section; the feature itself; the Pi.
 
 ## 4. How it would work
 
@@ -208,7 +222,7 @@ concentric (a bend is a radius on a corner). Two rules for the builder: an equat
 | Two ends (corner) | Mitre, first runs through, second runs through, one bent piece, open | Mitre if the sections are equal; else the bigger runs through |
 | An end on a line (T) | Cut flat to the face, cope to the shape, set gap | Cope onto round, flat onto flat |
 | Three or more | A short list in order: drag to say who runs through; or mitre all | Upright first, then bigger, then longer |
-| Lines crossing | One runs through, the other becomes two pieces | Asked once |
+| Lines crossing | One runs through, the other becomes two pieces | The bigger runs through (changed 30 Dec, was: asked once) |
 | Any | Weld gap, 0 unless set for the frame or the joint | |
 
 - **Each member is its own body,** never fused, named by its line. The cut list, materials, colours, mates and STEP all need that. "Join into one body" stays a separate step.
