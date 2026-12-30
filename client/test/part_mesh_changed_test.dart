@@ -14,11 +14,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// A server with one part's bodies. [sizes] is what each body's mesh depends on, and so its key.
 class _Server {
-  _Server({this.features = const ['mesh.changed'], this.keys = true, this.takesPost = true});
+  _Server({this.features = const ['mesh.changed'], this.keys = true});
 
   List<String> features;
   bool keys;
-  bool takesPost;
+  bool takesPost = true;
   bool healthFails = false;
   Map<String, double> sizes = {'a': 1, 'b': 2};
   Set<String> hidden = {};
@@ -241,21 +241,37 @@ void main() {
     expect(server.lastBody['known'], ['key-105.0', 'key-106.0', 'key-107.0', 'key-108.0']);
   });
 
-  test('of big meshes only the newest answer is kept', () {
-    BodyMeshDto body(String id, String key, int triangles) => BodyMeshDto(
+  group('of very big meshes', () {
+    BodyMeshDto body(String id, String key, {int triangles = 500000, String source = 'computed'}) => BodyMeshDto(
           bodyId: id,
-          source: 'computed',
+          source: source,
           meshKey: key,
           mesh: MeshDto(vertices: const [], normals: const [], triangleIndices: List.filled(triangles, const [0, 1, 2])),
         );
-    final store = PartMeshStore()..at('p');
-    // A big body that stays the same costs nothing more, so the answers with it are kept.
-    for (var i = 0; i < 3; i++) {
-      store.keep('p', [body('big', 'big', 500000), body('small', 'small-$i', 10)]);
-    }
-    expect(store.at('p').keys, unorderedEquals(['big', 'small-0', 'small-1', 'small-2']));
-    store.keep('p', [body('big', 'big-changed', 500000), body('small', 'small-2', 10)]);
-    expect(store.at('p').keys, unorderedEquals(['big-changed', 'small-2']));
+    late PartMeshStore store;
+    setUp(() => store = PartMeshStore()..at('p'));
+
+    test('the newest two of a body are kept, and of small ones more', () {
+      for (var i = 0; i < 4; i++) {
+        store.keep('p', [body('same', 'same'), body('big', 'big-$i'), body('small', 'small-$i', triangles: 10)]);
+      }
+      expect(store.at('p').keys, unorderedEquals(['same', 'big-2', 'big-3', 'small-0', 'small-1', 'small-2', 'small-3']));
+    });
+
+    test('an answer without a body, or with its coarse stand-in, does not push it out', () {
+      store
+        ..keep('p', [body('a', 'a'), body('b', 'b')])
+        ..keep('p', [body('b', 'b-coarse', triangles: 10, source: 'coarse')])
+        ..keep('p', [body('a', 'a-rolled-back')]);
+      expect(store.at('p').keys, containsAll(['a', 'b', 'a-rolled-back']));
+    });
+
+    test('a slow answer that comes late does not push out the newer one', () {
+      store
+        ..keep('p', [body('a', 'new')])
+        ..keep('p', [body('a', 'old')]);
+      expect(store.at('p').keys, unorderedEquals(['new', 'old']));
+    });
   });
 
   test('an answer finds the meshes it was asked without, whatever came in between', () async {
