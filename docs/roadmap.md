@@ -345,53 +345,9 @@ entries) - with one real gap confirmed by a direct code audit:
   a future pass to unify the two into one shared implementation rather than
   two hand-kept-in-sync copies, if a third such divergence shows up.
 
-## Text tool: 3D viewport, font selection, resizing, letter/line spacing
+## Text tool
 
-Full design pass in `docs/text-tool-3d-viewport-scope.md`. **Phase 1
-shipped**: Text renders in the 3D-embedded ("Orbit View") sketcher and the
-main Part viewport's reference-Sketch display (`sketchGeometry3DFrom`
-gained real glyph-outline rendering - the actual gap
-`SketchSpeedDial.restrictToEmbeddedTools` used to paper over by excluding
-Text entirely, now removed); the font allowlist grew from 8 to 20
-(Simple/Technical/Decorative registers, all still SIL OFL 1.1, all still
-static single-weight files - deliberately excludes fonts that are now
-variable-only upstream and connected-script/handwriting faces, both for
-closed-profile risk reasons the scope doc's §2.2 explains); and Text
-gained real corner (size, uniform-scale-about-center) and center
-(position - its own existing anchor Point, just handled/rendered at the
-bounding box's center) drag handles, in both the 2D canvas and the
-3D-embedded viewport, via the app's existing tap-to-grab/tap-to-drop
-drag-mode gesture, plus a transient construction-line bounding-box/
-center-line/dimension overlay and a new pattern-bar-style `TextValueBar`
-(replacing the old modal "Edit Text" dialog) with an expand-to-preview-
-in-its-own-face font picker and a height-in-mm field that PATCHes the
-same `size` the resize handle does. **Follow-up round**: all of the above
-was already generic across the 2D canvas and 3D-embedded viewport, but
-placing a Text left nothing selected, so none of it was ever reachable
-without a manual select-then-ribbon-chip step - much easier to stumble
-into on the 2D canvas than via a 3D ray-cast tap. Fixed at the root
-(`_clickTextTool` now exits to Select mode, selects the new Text, and
-opens `TextValueBar` immediately after placement - see scope doc §2.3's
-own follow-up note), which also satisfies the separately-requested "send
-the user straight to text edit after placing" behavior in one fix.
-
-**Phase 2, not started**: letter spacing / line spacing. Genuinely new
-backend work, and the one item with a real unconfirmed unknown - whether
-`OCC.Core.Addons` exposes a font-metrics source (advance widths, line
-height) for per-character/per-line layout, alongside `text_to_brep`/
-`register_font`. Recommend checking this on-device before locking in
-field names/schema shape, the same way the original Text-tool OCCT-
-availability check was run before that work started. Multi-line content
-entry (a prerequisite for line spacing to have anything to control) isn't
-built yet either.
-
-**Known follow-up, not yet done**: the 12 newly-added fonts have not been
-run through a real on-device OCCT `text_to_brep` check (this project's
-dev sandbox has never had `pythonocc-core` installed) - chosen
-conservatively to manage that risk, and `test_stage19_text.py`'s existing
-per-font parametrized test will exercise all 20 for real the next time
-the full backend test suite runs somewhere `pythonocc-core` is actually
-installed (this repo's own CI does, via the real Docker image).
+Misshapen letters fixed 30 Dec 2026. Next, in three sessions: the server lays out text itself (real letter height, lines, alignment, spacing, bold and italic, symbols), then the app's panel, then VR. Along a curve after that, if wanted. `docs/text-tool-worker-briefs.md`.
 
 ## Standalone "2D Drawing" tool follow-ups
 
