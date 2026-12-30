@@ -166,6 +166,25 @@ def test_spaces_and_marks_that_draw_nothing_are_not_missing():
     assert lay_out(_style("1\u202f000\u00a0mm\u200d\ufe0f\u2009x", "Michroma")).missing == ()
 
 
+def test_a_number_beside_hebrew_letters_reads_the_right_way():
+    def outlines(content: str, count: int) -> list:
+        """The last `count` letters, moved to start where the first of them does."""
+        letters = lay_out(_style(content)).letters[-count:]
+        start = min(point[0] for outline in letters[0] for segment in outline for point in segment)
+        return [round(x - start, 6) for letter in letters for outline in letter for segment in outline for x, _ in segment]
+
+    assert outlines("אב 10", 2) == outlines("10", 2)
+    assert outlines("אב M8", 2) == outlines("M8", 2)
+    words, alone = lay_out(_style("אב")).letters, [lay_out(_style(letter)).letters[0] for letter in "בא"]
+    assert [len(letter) for letter in words] == [len(letter) for letter in alone]
+    assert words[0] == alone[0]  # the letters themselves still read right to left
+
+
+@pytest.mark.parametrize("size", [0.01, 10_000])
+def test_the_smallest_and_largest_text_have_the_right_shape(size):
+    assert _area(_style("B&g8", "Lato", size)) / size**2 == pytest.approx(_area(_style("B&g8", "Lato")) / SIZE**2, rel=0.001)
+
+
 # --- Routes -------------------------------------------------------------------
 
 
@@ -233,6 +252,8 @@ def test_every_field_is_kept_and_can_be_changed():
         ("content", "a" * 501),
         ("font", "Comic Sans"),
         ("size", 0),
+        ("size", 0.009),
+        ("size", 10001),
         ("align", "justify"),
         ("vertical_align", "up"),
         ("letter_spacing", -51),
@@ -349,3 +370,10 @@ def test_a_saved_text_with_a_character_no_font_has_opens_and_draws_the_rest():
     assert _volume(part_id) == pytest.approx(volume)
     assert client.patch(f"{texts}/{text['id']}", json={"size": 20}).status_code == 200  # still editable
     assert client.patch(f"{texts}/{text['id']}", json={"font": "Lato"}).status_code == 422
+
+    # Deleted, and brought back by an undo, which sends its number.
+    kept = client.get(f"{texts}/{text['id']}").json()
+    anchor = _post(texts.replace("/texts", "/points"), {"x": 3, "y": 4})["id"]
+    assert client.delete(f"{texts}/{text['id']}").status_code == 200
+    again = _post(texts, {"content": kept["content"], "anchor_point_id": anchor, "number": kept["number"]})
+    assert (again["content"], again["number"]) == ("A日B", kept["number"])

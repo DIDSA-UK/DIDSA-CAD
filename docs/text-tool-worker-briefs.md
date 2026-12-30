@@ -7,7 +7,7 @@ Method: `docs/how-we-build.md`. Base commits, which the line ranges are for: DID
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
 | **0** | Misshapen letters, lost holes, the panel losing what was typed | (the planner) | | DIDSA-CAD | | Built, in the PR that brings this document |
-| **A** | The server lays out the text itself: real letter height, lines, alignment, spacing, bold and italic, symbols | Strongest, medium | A shared API; the geometry is proven (below) | DIDSA-CAD | 0 merged | Built, PR #NNN |
+| **A** | The server lays out the text itself: real letter height, lines, alignment, spacing, bold and italic, symbols | Strongest, medium | A shared API; the geometry is proven (below) | DIDSA-CAD | 0 merged | Built, PR #597 |
 | **B** | The app's Text panel for all of that, and a live preview | Mid-tier, high | Settled; three files, and two very large ones touched in a few places | DIDSA-CAD | A merged | Not started |
 | **C** | The same in VR, and changing a text after it is placed | Mid-tier, high | Follows B's rules | Both: the code is in DIDSA-VR; DIDSA-CAD has the brief and the test backend | A merged | Not started |
 | **D** | Text that follows a curve, server and app | Strongest, medium | Asked for by the owner; settled below, but not tried | DIDSA-CAD | B merged, and Wrap's A | Not started |
@@ -110,7 +110,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 | `content` | 1 to 500 characters, at least one not a space or line break | `\n` starts a new line; other control characters are refused |
 | `font` | a name from `GET /sketch/text-fonts`, "Open Sans" | |
 | `bold`, `italic` | false | 422 if the font has no such cut |
-| `size` | > 0, 10 | mm, **height of a capital letter** |
+| `size` | 0.01 to 10,000, 10 | mm, **height of a capital letter** |
 | `align` | `left`, `center`, `right`; `left` | which end of the box the anchor is at, and how lines line up with each other |
 | `vertical_align` | `baseline`, `top`, `middle`, `bottom`; `baseline` | where the anchor is up the box: the first line's baseline, the top of its capitals, half way, or the last line's baseline |
 | `letter_spacing` | -50 to 500, 0 | extra room after each letter, in % of `size`; none after the last |
@@ -124,7 +124,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 
 **`POST /sketch/sketches/{id}/texts/preview`** takes the fields of a create and answers as the preview does, saving nothing (`anchor_point_id` must exist).
 
-**A character no bundled font has:** 422, `detail` = `{"type": "text_unsupported_characters", "characters": ["日"], "message": "This font has no 日."}`.
+**A character no bundled font has** (and the create carries no `number`, which an undo sends): 422, `detail` = `{"type": "text_unsupported_characters", "characters": ["日"], "message": "This font has no 日."}`.
 
 ## Brief A. The server lays out the text
 

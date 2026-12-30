@@ -209,7 +209,7 @@ from app.sketch.store import create_sketch as _create_sketch
 from app.sketch.store import get_sketch_or_404 as _get_sketch_or_404
 from app.sketch.text_fonts import FONT_ALLOWLIST
 from app.sketch.text_geometry import place_local_point, text_to_polygons
-from app.sketch.text_layout import TextStyle, lay_out
+from app.sketch.text_layout import MAX_SIZE, MIN_SIZE, TextStyle, lay_out
 
 # `bind_session_id` (not "default" for every caller) is what keeps this
 # router's Sketch state from being shared across every connection to the
@@ -1724,13 +1724,13 @@ def list_text_fonts() -> list[TextFontResponse]:
     ]
 
 
-def _refuse_undrawable_text(style: TextStyle) -> None:
-    """422 for a bold or italic the font does not have, and for characters no font has."""
+def _refuse_undrawable_text(style: TextStyle, *, allow_missing: bool = False) -> None:
+    """422 for a bold or italic the font does not have, and (unless `allow_missing`) for characters no font has."""
     try:
         missing = lay_out(style).missing
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if missing:
+    if missing and not allow_missing:
         detail = {"type": "text_unsupported_characters", "characters": list(missing), "message": f"This font has no {', '.join(missing)}."}
         raise HTTPException(status_code=422, detail=detail)
 
@@ -1740,7 +1740,7 @@ def _text_from(sketch: Sketch, payload: TextCreate) -> TextEntity:
     if payload.anchor_point_id not in sketch.points:
         raise HTTPException(status_code=404, detail="A point it uses is no longer in the sketch")
     text = TextEntity(id="", **payload.model_dump(exclude={"number"}))
-    _refuse_undrawable_text(text.style())
+    _refuse_undrawable_text(text.style(), allow_missing=payload.number is not None)
     return text
 
 
@@ -2177,7 +2177,7 @@ def _scale_sketch_for_first_dimension(
 
     for entity in sketch.entities.values():
         if isinstance(entity, TextEntity):
-            entity.size *= scale
+            entity.size = min(max(entity.size * scale, MIN_SIZE), MAX_SIZE)
 
 
 def _reseed_distance_constraint_free_point(

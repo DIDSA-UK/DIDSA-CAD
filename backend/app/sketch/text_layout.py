@@ -27,6 +27,9 @@ _FEATURES = {"kern": True, "liga": False, "clig": False}
 # The same drawing under two codes. Fonts often have only one of the two, and keyboards type the other.
 _LOOKALIKES = {"\u03a9": "\u2126", "\u2126": "\u03a9", "\u03bc": "\u00b5", "\u00b5": "\u03bc", "\u0394": "\u2206", "\u2206": "\u0394"}
 
+# Capitals this high, in millimetres. Far smaller, and the shortest lines of a letter are points to OCCT.
+MIN_SIZE, MAX_SIZE = 0.01, 10_000.0
+
 _ALIGN = {"left": 0.0, "center": 0.5, "right": 1.0}
 
 
@@ -168,6 +171,31 @@ def _runs(line: str, font: _Font, symbols: _Font, missing: dict[str, None]) -> l
     return runs
 
 
+def _one_way(text: str) -> list[tuple[str, bool]]:
+    """`text` cut where the direction of reading changes, and whether each stretch reads right to left. The stretches themselves are set left
+    to right, so this is not how a wholly right-to-left line should look, but it keeps numbers and Latin words beside Hebrew the right way
+    round. A space or mark goes with the letter before it, but between the two directions it reads left to right."""
+    stretches: list[tuple[str, bool]] = []
+    undecided = ""
+    for character in text:
+        kind = unicodedata.bidirectional(character)
+        if kind not in ("L", "R", "AL", "EN", "AN") and not (kind == "NSM" and not undecided and stretches):
+            undecided += character
+            continue
+        right_to_left = stretches[-1][1] if kind == "NSM" else kind in ("R", "AL")
+        for piece, way in ((undecided, right_to_left and bool(stretches) and stretches[-1][1]), (character, right_to_left)):
+            if piece and stretches and stretches[-1][1] == way:
+                stretches[-1] = (stretches[-1][0] + piece, way)
+            elif piece:
+                stretches.append((piece, way))
+        undecided = ""
+    if undecided and stretches and not stretches[-1][1]:
+        stretches[-1] = (stretches[-1][0] + undecided, False)
+    elif undecided:
+        stretches.append((undecided, False))
+    return stretches
+
+
 @dataclass(frozen=True)
 class _PlacedGlyph:
     file: str
@@ -192,11 +220,12 @@ def _lay_out_line(runs: list[tuple[_Font, str]], style: TextStyle) -> _Line:
     glyphs: list[_PlacedGlyph] = []
     x = left = right = 0.0
     first = True
-    for font, text in runs:
+    for font, text, right_to_left in ((font, text, way) for font, run in runs for text, way in _one_way(run)):
         scale = style.size / font.capital_height
         buffer = hb.Buffer()
         buffer.add_str(text)
         buffer.guess_segment_properties()
+        buffer.direction = "rtl" if right_to_left else "ltr"
         hb.shape(font.font, buffer, _FEATURES)
         cluster = None
         for info, position in zip(buffer.glyph_infos, buffer.glyph_positions):

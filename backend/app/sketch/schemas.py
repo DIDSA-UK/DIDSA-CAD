@@ -6,6 +6,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from app.sketch.models import Plane
 from app.sketch.profile import ProfileStatus
 from app.sketch.text_fonts import DEFAULT_FONT, FONT_ALLOWLIST
+from app.sketch.text_layout import MAX_SIZE, MIN_SIZE
 
 
 class _NumberedCreate(BaseModel):
@@ -864,7 +865,7 @@ def _check_text_font(font: str) -> str:
 TextContent = Annotated[str, Field(min_length=1, max_length=500), AfterValidator(_check_text_content)]
 TextFont = Annotated[str, AfterValidator(_check_text_font)]
 # Millimetres: the height of a capital letter, the same in every font.
-TextSize = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+TextSize = Annotated[float, Field(ge=MIN_SIZE, le=MAX_SIZE)]
 TextRotation = Annotated[float, Field(allow_inf_nan=False)]
 # Which end of the text's box the anchor is at, and how its lines line up with each other.
 TextAlign = Literal["left", "center", "right"]
@@ -886,7 +887,8 @@ class TextCreate(_NumberedCreate):
     (see `app.sketch.models.TextEntity`'s own docstring for why).
 
     `mirrored` reverses the finished block left to right about the anchor, before `rotation_degrees` turns it; `align` means what it does
-    without it. The router also refuses `bold` / `italic` where the font has no such cut, and characters no font has."""
+    without it. The router also refuses `bold` / `italic` where the font has no such cut, and characters no font has. The latter
+    not with a `number`, which an undo sends: it brings back a text from a file, characters and all."""
 
     content: TextContent
     anchor_point_id: str
