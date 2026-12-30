@@ -6,13 +6,13 @@ Written 25 Dec 2026, finished 30 Dec 2026. **Method:** `docs/how-we-build.md`. *
 
 ## Progress
 
-Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. For the whole-plan review: the manager records them when the first session starts.
+Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the whole-plan review:** DIDSA-CAD `b81ab19` (recorded 30 Dec 2026, when P, A and B started; only documents had changed since `5d2d668`). DIDSA-VR: the commit its `main` is at when H starts, recorded then.
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
-| **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | |
-| **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | |
-| **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | |
+| **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | Started 30 Dec |
+| **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Started 30 Dec |
+| **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Started 30 Dec |
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | |
 | **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
@@ -29,7 +29,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. For the whole
 
 **A second full review by the manager:** C, because it is a saved format and an API that every later session builds on (`docs/how-we-build.md`, section 5).
 
-**What the manager may do** (start workers, merge) is what the owner says when they start the manager, with the date, written here. The leave given for the 3D sketch was for that plan only.
+**What the manager may do.** On 30 Dec 2026 the planner asked: "Shall I start the Fabrications manager session, allowed to start workers, merge their PRs once tests and both reviews pass, and run the stage and final reviews, stopping for you to try it on your devices?" The owner answered: "Yes, start the manager session". The manager may also merge its own changes to this plan's documents. It stops after the stage review's fixes until the owner has tried D; E does not start before they answer. Session I is not planned or started. A new manager is passed these words as they stand.
 
 ## Reading as little as possible
 
