@@ -105,6 +105,8 @@ from app.document.models import (
     Sketch3DFeature,
     Sketch3DPartRef,
     SpringFeature,
+    WrapFeature,
+    WrapOutput,
     RackType,
     RevolveFeature,
     RevolveMode,
@@ -1859,6 +1861,19 @@ def _feature_to_dict(feature: Feature) -> dict:
             "finish_end": feature.finish_end.value,
             "right_handed": feature.right_handed,
         }
+    if isinstance(feature, WrapFeature):
+        return {
+            "type": "wrap",
+            "id": feature.id,
+            "sketch_feature_id": feature.sketch_feature_id,
+            "profile_refs": [_sketch_entity_ref_to_dict(r) for r in feature.profile_refs],
+            "face_ref": _subshape_ref_to_dict(feature.face_ref),
+            "output": feature.output.value,
+            "height": feature.height,
+            "other_side": feature.other_side,
+            "turn_degrees": feature.turn_degrees,
+            "mirrored": feature.mirrored,
+        }
     if isinstance(feature, BevelGearFeature):
         return {
             "type": "bevel_gear",
@@ -2286,6 +2301,18 @@ def _feature_from_dict(data: dict) -> Feature:
             start_end=SpringEnd(data.get("start_end", SpringEnd.CLOSED_GROUND.value)),
             finish_end=SpringEnd(data.get("finish_end", SpringEnd.CLOSED_GROUND.value)),
             right_handed=data.get("right_handed", True),
+        )
+    if feature_type == "wrap":
+        return WrapFeature(
+            id=feature_id,
+            sketch_feature_id=_require(data, "sketch_feature_id"),
+            profile_refs=[_sketch_entity_ref_from_dict(r) for r in _require(data, "profile_refs")],
+            face_ref=_subshape_ref_from_dict(_require(data, "face_ref")),
+            output=WrapOutput(_require(data, "output")),
+            height=_require(data, "height"),
+            other_side=_require(data, "other_side"),
+            turn_degrees=_require(data, "turn_degrees"),
+            mirrored=_require(data, "mirrored"),
         )
     if feature_type == "bevel_gear":
         return BevelGearFeature(

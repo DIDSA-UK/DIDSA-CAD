@@ -5062,3 +5062,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `TextFields` (`sketch_api_client.dart`) is the one value carrying a Text's fields: DTO, cached view, panel and undo. The font list comes from the server.
 - The box and handles come from the preview's `box` and turn with the text. A resize keeps the anchor.
 - Tests: `sketch_text_bar_test.dart`, the text tests in `sketch_controller_test.dart`. Open: a phone (the panel with the keyboard up, the handles).
+
+## 2026-12-30 — Wrap on the server (`docs/wrap-worker-briefs.md`, session A)
+
+- `WrapFeature` (`wrap.py`, `wrap_layout.py`, `wrap_routes.py`): a sketch laid on a cylinder, cone, sphere or ring; raise, engrave, body or surface. Exact: everything is done flat, and each result is checked against its worked-out volume.
+- `GET .../faces/{index}/unrolled` gives a round face laid flat. `sketch.wrap` in `API_FEATURES`.
+- `_prepare_for_boolean` (`extrude.py`) repairs the edges its conversion makes: fuses with swept bodies used to give broken solids.
+- Tests: `test_wrap_feature.py`, `test_wrap_layout.py`. Open: the app (brief B).

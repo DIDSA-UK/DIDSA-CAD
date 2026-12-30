@@ -1057,6 +1057,44 @@ class RevolveFeature(Feature):
         return Produces.BODY
 
 
+class WrapOutput(str, Enum):
+    RAISE = "raise"  # fused onto the face's own body
+    ENGRAVE = "engrave"  # cut into it
+    BODY = "body"  # a new solid standing on the face
+    SURFACE = "surface"
+
+
+@dataclass
+class WrapFeature(Feature):
+    """A sketch laid on a round face (cylinder, cone, sphere, ring) with its sizes kept (docs/wrap-worker-briefs.md, "Agreed between
+    sessions"). `raise` and `engrave` act on the body `face_ref` is on. `height` is up for `raise` and `body`, down for `engrave`, and not
+    used for `surface`; up is away from the material. `turn_degrees` is round the axis, right-handed about the sketch's upward direction;
+    `mirrored` swaps left and right in the sketch before it is laid down. The geometry is `app.document.wrap`'s, where it lands
+    `app.document.wrap_layout`'s."""
+
+    id: str
+    sketch_feature_id: str
+    face_ref: SubShapeRef
+    output: WrapOutput
+    height: float
+    profile_refs: list[SketchEntityRef] = field(default_factory=list)
+    other_side: bool = False
+    turn_degrees: float = 0.0
+    mirrored: bool = False
+
+    @property
+    def type(self) -> str:
+        return "wrap"
+
+    @property
+    def produces_solid_geometry(self) -> bool:
+        return self.output != WrapOutput.SURFACE
+
+    @property
+    def produces(self) -> Produces:
+        return Produces.SURFACE if self.output == WrapOutput.SURFACE else Produces.BODY
+
+
 class SweepMode(str, Enum):
     """Boss/Cut parity with `ExtrudeType`/`RevolveMode` (the Sweep module) -
     a `SweepFeature` combines its swept solid with `target_body_ids` exactly

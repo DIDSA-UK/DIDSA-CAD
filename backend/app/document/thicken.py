@@ -15,10 +15,11 @@ this project, this module needs a real on-device/CI pass before being
 trusted - this repo's dev sandbox has never had `pythonocc-core` installed."""
 
 from fastapi import HTTPException
+from OCC.Core.BRep import BRep_Builder
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Check
-from OCC.Core.TopAbs import TopAbs_FACE
+from OCC.Core.TopAbs import TopAbs_COMPOUND, TopAbs_FACE
 from OCC.Core.TopExp import TopExp_Explorer
-from OCC.Core.TopoDS import TopoDS_Shape
+from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Iterator, TopoDS_Shape
 
 from app.document.extrude import compute_part_bodies
 from app.document.graph import resolve_feature_produces
@@ -116,6 +117,24 @@ def resolve_surface_feature_shape(
     return shape
 
 
+def _thickened(surface: TopoDS_Shape, thickness: float) -> TopoDS_Shape:
+    """`thicken_shell_to_solid`, for each piece of a surface in several (a Wrap or a Surface of more than one shape): the kernel takes one
+    connected surface at a time."""
+    pieces = []
+    if surface.ShapeType() == TopAbs_COMPOUND:
+        children = TopoDS_Iterator(surface)
+        while children.More():
+            pieces.append(children.Value())
+            children.Next()
+    if len(pieces) < 2:
+        return thicken_shell_to_solid(surface, thickness)
+    builder, result = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(result)
+    for piece in pieces:
+        builder.Add(result, _thickened(piece, thickness))
+    return result
+
+
 def resolve_thicken_from_bodies(
     feature: ThickenFeature,
     part: Part,
@@ -134,7 +153,7 @@ def resolve_thicken_from_bodies(
     or raises."""
     shell = resolve_surface_feature_shape(part, feature.surface_feature_id, bodies_so_far)
     try:
-        solid = thicken_shell_to_solid(shell, feature.thickness)
+        solid = _thickened(shell, feature.thickness)
     except ValueError as exc:
         raise _thicken_failed(str(exc)) from None
     return solid, (self_intersection_warnings(solid) if check_self_intersection else [])
