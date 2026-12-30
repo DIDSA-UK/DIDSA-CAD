@@ -82,17 +82,17 @@ Section axes: `x` right along `b`, `y` up along `h`, 0,0 in the middle of the bo
 | Kind | What it does | Possible at | Extra |
 |---|---|---|---|
 | `mitre` | Cut on the plane between each two of the ends it names | Ends only, two or more | |
-| `through` | The first runs on to the far side of the widest of the others and is cut square there; the next is cut back against it, and so on | Ends, two or more; a crossing | `order`: member ids |
-| `flat` | Cut to the face it lands on | An end on a member | |
+| `through` | The first runs on to the far side of the widest of the others and is cut square there; the next is cut back against it (as `flat` or `cope`, whichever would be the default there), and so on | Ends, two or more; a crossing | `order`: member ids |
+| `flat` | Cut by the plane of the face it lands on, straight across however wide the end is | An end on a member | |
 | `cope` | Cut to the shape it lands on | An end on a member | |
 | `bend` | One bent piece | Two ends, same section, alike at the corner | `radius` of the middle line; null = the sketch's |
 | `open` | Left as they are, square at the point | Everywhere | |
 
 Each has `gap` (mm, null = the frame's).
 
-**Words used below.** *Upright*: within 1 degree of Y. *Bigger*: the larger bounding box of the section, by area, then the heavier per metre. *The usual order*: upright, bigger, longer, then the source that comes first. *Alike at the corner*: the outlines of the two members, carried along their lines to the plane that halves the corner, fall on each other within 0.1 mm. It is worked out from the outlines, never by comparing `up` or `turn`: two round tubes always are, two square ones at a right angle are.
+**Words used below.** *Upright*: within 1 degree of Y. *Bigger*: the larger bounding box of the section, by area, then the heavier per metre. *The usual order*: upright, bigger, longer, then the place in the list of sources, then in its sketch, then the member id; so two members never tie. *Alike at the corner*: the outlines of the two members, carried along their lines to the plane that halves the corner, fall on each other within 0.1 mm. It is worked out from the outlines, never by comparing `up` or `turn`: two round tubes always are, two square ones at a right angle are.
 
-**Which way up** (`up`: where the section's height points), when nothing is stored: up (Y) for every member that is not upright. For an upright one, along the first line of its own sketch, not upright, that meets one of its ends, taken level; so a portal frame's post and beam stand alike whichever was tapped first. With no such line (or a body edge), Z.
+**Which way up** (`up`: where the section's height points), when nothing is stored: up (Y) for every member that is not upright. For an upright one, along the first line of its own sketch that is not upright and meets its top end, taken level, **pointing away from that line;** if none does, one that meets its bottom end, pointing towards it. A post then stands to its beam as if the two were one bent piece (the top of a tee stays outside), whichever was tapped first. With no such line (or a body edge), Z.
 - What is stored stays. **If a line later comes to run within 1 degree of its stored `up`,** the default is used for that rebuild, with the warning `turned_over`; the stored one is kept.
 - A bent piece has one `up`, that of its first line, carried round each bend.
 
@@ -105,10 +105,11 @@ Each has `gap` (mm, null = the frame's).
 **A choice stays with its ends.** It is for the ends it names and no others.
 - At each rebuild a meeting takes the choice that has the most of its ends there (two at least); if two have as many, the one with the larger share of its own ends, then the one earlier in the list.
 - A choice whose ends have come apart counts at each place that still has two of them.
-- **Ends there that it does not name** are cut back against those it names, in the usual order. So a third member at a mitred corner leaves the mitre as it is; choosing `mitre` again then names all three.
+- **A member that only passes through** (`:on`) and is not named stays whole, and the named ends are cut to it too.
+- **Ends there that it does not name** (`:a`, `:b`) are cut back against those it names, in the usual order. So a third member at a mitred corner leaves the mitre as it is; choosing `mitre` again then names all three.
 - If the kind is no longer possible for its own ends, the default is used, with `joint_fell_back`. The choice is kept.
 
-**Member ids.** A sketch line: `m` and the first 12 hex digits of SHA-1 over `"<sketch feature id>/<line id>"`. A body edge: the same over the `id` of its source. (So it is known before the server has answered, and is the same after Undo.) A copy made by a pattern or mirror inside a 2D sketch is a line like any other, under the id it has once the sketch is expanded. The second piece of a member cut in two at a crossing is `<id>_2`, and so on from the line's start; choices are stored under the id without `_2`. **A bent piece** is one body with the id of its first line; the answer lists all its lines in `line_ids`, and choices made for the others still count at their ends. One line is one member of a fabrication; taken twice, the later source wins.
+**Member ids.** A sketch line: `m` and the first 12 hex digits of SHA-1 over `"<sketch feature id>/<line id>"`. A body edge: the same over the `id` of its source. (So it is known before the server has answered, and is the same after Undo.) A copy made by a pattern or mirror inside a 2D sketch is a line like any other, under the id it has once the sketch is expanded; for the member id a pattern copy's number is written as its row and column (`<pattern>#<i>,<j>#<line>`), because the plain number moves when the second count changes (`backend/app/sketch/models.py` 4336). The second piece of a member cut in two at a crossing is `<id>_2`, and so on from the line's start; choices are stored under the id without `_2`. **A bent piece** is one body with the id of its first line; the answer lists all its lines in `line_ids`, and choices made for the others still count at their ends. One line is one member of a fabrication; taken twice, the later source wins.
 
 **A fabrication's state** (stored in the feature, and what the API takes and gives):
 
@@ -121,7 +122,7 @@ Each has `gap` (mm, null = the frame's).
  gap: 0}
 ```
 
-In every answer `members` has an entry with `up` for each member. **What a sent state leaves out is filled in, never reset:** a member with no `up` gets the stored one, else the default. `unsaved_up: true` in the answer says that some `up` is a default not stored yet (a line added to a sketch that is taken whole); the app then sends the state back once, so that leaning such a line over later does not turn it. Construction lines and reference lines are never members. `turn` in degrees, `shift` in mm along the section's own axes.
+In every answer `members` has an entry with `up` for each member. **Only `up` is filled in when a sent state leaves it out:** from the stored one, else the default. Everything else is as sent: a joint, a turn or a section that is not there any more goes back to its default, which is how Undo takes a choice away. `unsaved_up: true` in the answer says that some `up` is a default not stored yet (a line added to a sketch that is taken whole); the app then sends the state back once, so that leaning such a line over later does not turn it. Construction lines and reference lines are never members. `turn` in degrees, `shift` in mm along the section's own axes.
 
 **The API** (`/document/parts/{part_id}/...`)
 
@@ -136,7 +137,7 @@ In every answer `members` has an entry with `up` for each member. **What a sent 
 
 **An answer:** `{id, state, unsaved_up, members: [{id, line_ids, body_id, source_id, section, start, end, up, length_mm, mass_kg, item, ends: [{angle_deg, plane_deg, cut: "square" | "mitre" | "cope" | "compound"}, ...]}], joints: [{ends, at, kind, order, radius, gap, chosen, possible: [kinds]}], warnings: [{code, message, member_ids, ends}]}`. `length_mm` is tip to tip, for a bent member along its middle line. `angle_deg` is how far the cut is from square, `plane_deg` which way it leans round the member; an end with several cuts is `compound`, with the angle of the steepest. `item` is its number in the cut list.
 
-**A cut list item:** `{item, quantity, section, standard, material, length_mm, ends, mass_each_kg, mass_total_kg, body_ids, handed}`. **Pieces are the same when A's key for them is** (section, material, and the piece's whole shape to 0.1 mm, whichever way round), never by comparing `ends`, which is only what is shown: copes onto two different posts can have the same angles. **A bar:** `{section, material, stock_mm, quantity, pieces: [{item, length_mm}], offcut_mm}`.
+**A cut list item:** `{item, quantity, section, standard, material, length_mm, ends, mass_each_kg, mass_total_kg, body_ids, handed}`. **Pieces are the same when section, material and A's `shape_key` are** (the finished piece's shape to 0.1 mm, whichever way round), never by comparing `ends`, which is only what is shown: copes onto two different posts can have the same angles. Nor by A's build key, which tells apart two rails cut flat on different posts. **A bar:** `{section, material, stock_mm, quantity, pieces: [{item, length_mm}], offcut_mm}`.
 
 **Refusals (422 `type`):** in `POST` and `PUT`: `invalid_section` and `invalid_joint` (with `reason`; only what makes no sense at all, such as an unknown kind), `not_a_straight_line`, `depends_on_this_feature`. In `POST` only: `no_lines` and `line_missing`. **A `PUT` never fails for something that has gone:** a lost line, or a joint that is no longer possible, gives its warning, so a frame with a lost line can always be edited and Undo always works. It may also leave no lines; the feature then has no bodies. **Warnings:** `line_lost` (its member is left out, the frame stays), `shorter_than_section`, `joint_fell_back`, `turned_over`, `walls_do_not_meet` (a mitre of unequal tubes), `sharp_corner` (under 20 degrees, a very long point), `member_touches_nothing`, `bend_too_tight`.
 
@@ -196,15 +197,17 @@ In every answer `members` has an entry with `up` for each member. **What a sent 
 3. `meetings.py`: which ends meet, which end lands on the middle of a member, which members cross. Pure geometry with one tolerance (0.01 mm), no kernel.
 4. `joints.py`: from a meeting and a choice to cuts, with the defaults and rules under "Joints" in Agreed.
    - A mitre is one plane between each two members, cut **one at a time, nearest neighbour first**.
-   - `through`, `flat` and `cope`: cut by the other member's outline (a tube's filled, an open section's as it is) grown by the gap. Keep the piece nearest the far end, so that nothing stays inside the other tube.
+   - `flat`: a block bounded by the plane of the face it lands on, moved by the gap. Never the outline: its rounded corners would leave lips, and a wide end a fork.
+   - Cutting one end back against another is `flat` or `cope` by the same rule as at a T. `cope`: by the other member's outline (a tube's filled, an open section's as it is) grown by the gap. Keep the piece nearest the far end, so that nothing stays inside the other tube.
    - A half space is a block of a sensible size, never an endless one.
-5. `build.py`: identical pieces are found **before** building, from section, length and cuts in the member's own frame, with the outline and place of what each cut is made by. Mirror images are kept apart, and the key of a piece's mirror image can be asked for (L needs both). Build once, place many times with `Moved`, so that the copies share one shape (M relies on it). A cache by that key, with a limit.
+5. `build.py`: identical pieces are found **before** building, from section, length and cuts in the member's own frame, with the outline and place of what each cut is made by. This **build key** is for building only. Build once, place many times with `Moved`, so that the copies share one shape (M relies on it). A cache by that key, with a limit.
 6. Bent members: a run of lines with a radius becomes one piece, with its true length along the centre line.
-7. For each piece: length, the angle at each end, volume and mass, and whether both ends are plain cuts.
-8. Checks: valid, one solid, touches a neighbour at each joint. A joint that fails falls back to a flat cut with a warning. (Overlap is for the tests: it costs seconds.)
-9. `options.py`: for one meeting, every kind that is possible there, each with the shapes of that corner only (members cut off beyond the furthest cut by twice the largest side of any section there), for C's `joint-options`.
+7. **`shape_key`** of a finished piece, for the cut list: its corner points, the middles of its edges and its volume in the member's own frame, to 0.1 mm, the least of all the ways the section can lie on itself and of the two ways round. Mirror images differ; the key of a piece's mirror image can be asked for (L needs it).
+8. For each piece: length, the angle at each end, volume and mass, and whether both ends are plain cuts.
+9. Checks: valid, one solid, touches a neighbour at each joint. A joint that fails falls back to a flat cut with a warning. (Overlap is for the tests: it costs seconds.)
+10. `options.py`: for one meeting, every kind that is possible there, each with the shapes of that corner only (members cut off beyond the furthest cut by twice the largest side of any section there), for C's `joint-options`.
 
-**Tests:** `backend/tests/test_fabrication_shapes.py`, `test_fabrication_joints.py`: volumes by hand for every shape and joint; no two members overlap, joined ones touch, and **each has the length worked out by hand** (a cut on the wrong diagonal passes the overlap test: it happened in the trials); unequal tubes mitred warn when their walls do not meet; each frame of the investigation's 4.1 built in square and in round tube; **equal square tubes at a T are cut flat, and a 100x50 onto a 50 post;** a post and beam of IPE mitre whichever comes first; a line turned to run along its stored `up`; a third member at a chosen mitre; two choices moved onto one point; flats, whose height is less than their width, at a corner; a member turned, mirrored and on each anchor; the pieces of a table are found to be alike.
+**Tests:** `backend/tests/test_fabrication_shapes.py`, `test_fabrication_joints.py`: volumes by hand for every shape and joint; no two members overlap, joined ones touch, and **each has the length worked out by hand** (a cut on the wrong diagonal passes the overlap test: it happened in the trials); unequal tubes mitred warn when their walls do not meet; each frame of the investigation's 4.1 built in square and in round tube; **equal square tubes at a T are cut flat, and a 100x50 onto a 50 post;** a post and beam of IPE mitre whichever comes first; a line turned to run along its stored `up`; a third member at a chosen mitre; two choices moved onto one point; flats, whose height is less than their width, at a corner; a member turned, mirrored and on each anchor; the pieces of a table are found to be alike; two rails cut flat on posts of different size have one `shape_key`, coped onto two sizes of round post two; a portal frame of tees mitres with its flange outside, and so does a frame with a bottom rail.
 
 **Done when:** the three speeds are met and written into the investigation, 3.3, and the tests and CI pass.
 
@@ -320,11 +323,11 @@ In every answer `members` has an entry with `up` for each member. **What a sent 
 1. `backend/app/fabrication/cut_list.py`: items as in "Agreed", numbered by section, then the longest first, and the same every time for the same frame. Alike whichever way round they lie; a left and a right hand are two items, marked `handed`.
 2. `item` in C's answer, and in front of a body's name: "1 SHS 50x50x3".
 3. Bars by best fit, longest first, over all the stock lengths given for that section, with saw width and end trim. A piece longer than any bar is listed as such, not dropped. `least_bars` is how few it could be at the very least.
-4. **Copies made by Mirror and Pattern:** `PartBodies` (`part_bodies.py`) remembers which body each copy was made from, kept through its copy constructor as `sketches_3d` is; filled where they are made (`extrude.py`: Mirror 2830-2853, Pattern 3060-3100; a single copy has the feature's bare id). A copy of a member then has its material (mass, STEP) and is counted, a mirrored one under the key of its mirror image. `not_counted`: copies that were joined with something else, by feature, with how many.
+4. **Copies made by Mirror and Pattern:** `PartBodies` (`part_bodies.py`) remembers which body each copy was made from, kept through its copy constructor as `sketches_3d` is; filled where they are made (`extrude.py`: Mirror 2830-2853, Pattern 3060-3100, Move Body with `make_copy` 2922; a single copy has the feature's bare id). A copy of a member then has its material (mass, STEP) and is counted, a mirrored one under the key of its mirror image. **Count one for each member and copy, not for each body:** a member that a later cut has split has several bodies, and so has its copy. `not_counted`: copies that were joined with something else, by feature, with how many.
 5. The two calls. CSV: commas, quotes where needed, UTF-8 with a mark so that Excel reads it; angles and lengths to 0.1. A name that starts with `=`, `+`, `-` or `@` is written so that a spreadsheet does not run it.
 6. `api_features`: `cut_list`.
 
-**Tests:** `backend/tests/test_fabrication_cut_list.py`: a table by hand (items, lengths, masses); pieces turned end for end; angles of both hands; a bent piece; two fabrications in one part; bars worked out by hand, a piece too long, two stock lengths; no fabrication at all; a frame mirrored and patterned: masses, materials, and both hands of an angle; **two rails coped onto posts of different size are two items.**
+**Tests:** `backend/tests/test_fabrication_cut_list.py`: a table by hand (items, lengths, masses); pieces turned end for end; angles of both hands; a bent piece; two fabrications in one part; bars worked out by hand, a piece too long, two stock lengths; no fabrication at all; a rail copied by Move Body; a rail split by a cut, then mirrored; a frame mirrored and patterned: masses, materials, and both hands of an angle; **two rails coped onto posts of different size are two items.**
 
 **Done when:** the tests and CI pass.
 
@@ -387,8 +390,8 @@ In every answer `members` has an entry with `up` for each member. **What a sent 
 | `client/lib/ai/ai_existing_part_summary.dart` | 50-160 |
 
 **Build**
-1. The step: `{local_id, kind: "fabrication", sketch: "<sketch_3d id>" , members: [{lines: "all" | ["<name>-<name>", ...], section: "SHS 50x50x3", material: "S275", turn: 0}], joints: [{at: "<point name>", type: "mitre" | "through" | ..., order: [lines], radius}], gap: 0}`. Later members win, so "all" and then exceptions reads well.
-2. **A size that does not exist is not made up:** the step fails with `unknown_section` and the five nearest real names; the existing retry uses that. The same for a material (the catalogue's list) and a point name.
+1. The step: `{local_id, kind: "fabrication", sketch: "<sketch_3d id>" , members: [{lines: "all" | ["<name>-<name>", ...], section: "SHS 50x50x3", material: "S275J2H", turn: 0}], joints: [{at: "<point name>", type: "mitre" | "through" | ..., order: [lines], radius}], gap: 0}`. Later members win, so "all" and then exceptions reads well.
+2. **A size that does not exist is not made up:** the step fails with `unknown_section` and the five nearest real names; the existing retry uses that. The same for a material (the catalogue's list) and a point name. A grade without its ending ("S275") is taken as the one that family is sold in, and the answer says which.
 3. The dry run reports: members, total mass, loose ends, C's warnings, and the cut list in short (L).
 4. A member can be used later as a body: `<local_id>/<name>-<name>` where a body is asked for. The bare id where one body is wanted is refused with that hint.
 5. The route that makes the feature from the step, as for `sketch_3d`, and the app's side: read, summary, translate, `requiredApiFeatures`.
@@ -419,7 +422,7 @@ In every answer `members` has an entry with `up` for each member. **What a sent 
 6. **Cut list:** a page from the panel and from the part's menu, always up to date; tapping a row lights up its members and the other way round; totals; members not counted are said. CSV through the usual save dialog.
 7. **Bars to buy:** stock lengths for each section, saw width, end trim, all remembered in the app; each bar drawn to scale with its pieces and the offcut.
 8. Undo and Redo cover all of it.
-9. **A search in Add, Features** (decision D5): there is none today. One field on top of the picker (`client/lib/viewport3d/feature_picker_sheet.dart`, 3k tokens) that filters all groups; `FeatureEntrySpec` gets other words to be found by. "weldment", "frame", "tube" and "profile" find Fabrication; add the common words of other programs for the rest ("boss", "pad", "pipe", "round").
+9. **A search in Add, Features** (decision D5): there is none today. One field that filters all groups, the same in both places that show them: the picker (`client/lib/viewport3d/feature_picker_sheet.dart`, 3k tokens; desktop) and **the phone's Start menu, Features tab** (`part_screen.dart` 33030-33070, `client/test/start_menu_test.dart`); `FeatureEntrySpec` gets other words to be found by. "weldment", "frame", "tube" and "profile" find Fabrication; add the common words of other programs for the rest ("boss", "pad", "pipe", "round").
 
 **Tests:** `client/test/fabrication/`: each of the above with recorded answers; "like this" on a table (4 corners, then 8); a slow server; phone and desktop sizes. Then once against a real server.
 
