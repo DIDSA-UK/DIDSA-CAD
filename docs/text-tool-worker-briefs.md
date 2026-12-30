@@ -1,16 +1,24 @@
 # Text tool: what is wrong, what is missing, and the worker briefs
 
-Method: `docs/how-we-build.md`. Line numbers are for DIDSA-CAD `eeaad17` and DIDSA-VR `5b7708d`. Replaces `docs/text-tool-3d-viewport-scope.md` as the plan (that one records how the tool was first built).
+Method: `docs/how-we-build.md`. Base commits, which the line ranges are for: DIDSA-CAD `85d3cfb`, DIDSA-VR `5b7708d`. Replaces `docs/text-tool-3d-viewport-scope.md` as the plan (that one records how the tool was first built).
 
 ## Progress
 
-| Session | Work | Model, effort | Why | Repos | Starts when | State |
+| Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
 | **0** | Misshapen letters, lost holes, the panel losing what was typed | (the planner) | | DIDSA-CAD | | Built, in the PR that brings this document |
 | **A** | The server lays out the text itself: real letter height, lines, alignment, spacing, bold and italic, symbols | Strongest, medium | A shared API; the geometry is proven (below) | DIDSA-CAD | 0 merged | Not started |
 | **B** | The app's Text panel for all of that, and a live preview | Mid-tier, high | Settled; three files, and two very large ones touched in a few places | DIDSA-CAD | A merged | Not started |
-| **C** | The same in VR, and changing a text after it is placed | Mid-tier, high | Follows B's rules | DIDSA-VR | A merged (may run beside B) | Not started |
-| **D** | Text that follows a curve, server and app | Strongest, medium | Asked for by the owner; settled below, but not tried | DIDSA-CAD | B merged | Not started |
+| **C** | The same in VR, and changing a text after it is placed | Mid-tier, high | Follows B's rules | Both: the code is in DIDSA-VR; DIDSA-CAD has the brief and the test backend | A merged | Not started |
+| **D** | Text that follows a curve, server and app | Strongest, medium | Asked for by the owner; settled below, but not tried | DIDSA-CAD | B merged, and Wrap's A | Not started |
+
+**Order, with Wrap** (`docs/wrap-worker-briefs.md`), so that no two sessions running together change the same large file:
+
+1. Text A.
+2. Side by side: Text B, Text C, Wrap A.
+3. Side by side: Text D, Wrap B. Each needs both Text B and Wrap A merged.
+
+Text A and Wrap A both change `extrude.py` and `native_format.py`; Text B and Wrap B both change `part_screen.dart`; Text D and Wrap A both change `native_format.py`.
 
 Reviews: each session does `/code-review high` on its PR and `/code-review medium` on the fix commit.
 
@@ -78,10 +86,11 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 
 ## Reading as little as possible
 
-`docs/how-we-build.md` section 8. For this plan:
-- Your start line prints the part of this document you need. Do not read the rest, nor `docs/text-tool-3d-viewport-scope.md`.
-- Read only the line ranges your brief gives. If a line has moved, `grep -n` the symbol.
-- Too big to read whole, besides those in `CLAUDE.md`: `backend/app/sketch/models.py`, `backend/app/sketch/router.py`, `client/lib/sketch/sketch_screen.dart`; in DIDSA-VR `scripts/design_table/table_editor.gd`, `sketch_session.gd`.
+The rules are in `docs/how-we-build.md`, section 8. For this plan:
+- Do not read this document whole. Your start line prints the part you need. Do not read `docs/text-tool-3d-viewport-scope.md`.
+- Read only the line ranges your brief gives. They are for DIDSA-CAD `85d3cfb` and DIDSA-VR `5b7708d`. If a line has moved, `grep -n` the symbol and read as many lines from there. After an earlier session has merged, expect that.
+- Files too big to read whole, besides those in `CLAUDE.md` (tokens): `backend/app/sketch/` `models.py` (74k), `router.py` (32k), `schemas.py` (16k), `profile.py` (10k); `backend/app/document/` `extrude.py` (53k), `native_format.py` (36k); `client/lib/` `sketch/sketch_canvas.dart` (67k), `sketch/sketch_screen.dart` (50k), `api/sketch_api_client.dart` (45k), `viewport3d/sketch_geometry_3d.dart` (27k); in DIDSA-VR `scripts/design_table/` `sketch_session.gd` (56k), `table_editor.gd` (52k), `design_table.gd` (19k), `docs/backend-api-notes.md` (24k), `tests/helpers/fake_cad.gd` (12k).
+- Tests: only your own while working. Once at the end, because they touch shared code: A the backend core suite, B the client suite, C `tests/run_all.sh`, D both of the first two. Leave the gear tests, the Docker image and the render and e2e tests to CI.
 
 ## Facts every worker needs
 
@@ -120,7 +129,19 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 
 **Goal.** Replace OCCT's text layout with our own, so that everything in "Agreed between sessions" works in Extrude, Cut, Revolve and Sweep, with no change needed in either app for text to keep working. **Not yours:** the apps, text on a curve.
 
-**Read, in `backend/app/sketch/`:** `text_geometry.py` and `text_fonts.py` whole (short); `profile.py` 685-740; `models.py` 964-1015, 2399-2440; `schemas.py` 847-937; `router.py` 503-515, 1707-1795, 2140-2150. In `backend/app/document/`: `extrude.py` 226-261, 299-315; `sketch_lines.py` 92-108; `native_format.py` 408-420, 548-562. `backend/tests/test_text_shapes.py` whole.
+**Read, in `backend/app/sketch/`:** `text_geometry.py` and `text_fonts.py` whole (4k), and:
+
+| File | Symbol, lines |
+|---|---|
+| `profile.py` | `_text_profile` 685-740 |
+| `models.py` | `TextEntity` 964-1015; `add_text` 2399-2440 |
+| `schemas.py` | `TextCreate` to `TextPreviewResponse` 847-937 |
+| `router.py` | `_text_response` 503-515; `create_text` to `get_text_preview` 1707-1795; the rescale beside `_reseed_distance_constraint_free_point` 2140-2150 |
+| `../document/extrude.py` | `_text_world_transform` 226-261; text in `wire_for_profile` 299-315 |
+| `../document/sketch_lines.py` | `_text_edges` 92-108 |
+| `../document/native_format.py` | text in `_entity_to_dict` 408-420, in `_entity_from_dict` 548-562 |
+
+And `backend/tests/test_text_shapes.py` whole (2k).
 
 **Build**
 1. `uharfbuzz==0.57.*` in the pip part of `backend/environment.yml`. Nothing else in the image changes.
@@ -142,7 +163,16 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 
 **Goal.** The panel offers everything in "Agreed between sessions", shows the result as you type, and the box and handles follow the text. **Not yours:** the server, VR, text on a curve.
 
-**Read, in `client/`:** `lib/sketch/sketch_text_bar.dart` and `test/sketch_text_bar_test.dart` whole; `lib/sketch/sketch_controller.dart` 846-925, 3565-3590, 5755-5820, 8952-9275, 9965-9995, 11765-11792, 12110-12130, 17740-17825, 19205-19360; `lib/api/sketch_api_client.dart` 1010-1070, 2826-2846, 3095-3122, 3225-3252; `lib/sketch/sketch_canvas.dart` 5060-5190; `lib/viewport3d/sketch_geometry_3d.dart` 320-340, 940-1000; `lib/sketch/sketch_screen.dart` 284-330; `lib/viewport3d/part_screen.dart` 15996-16006. `docs/flutter-widget-test-lessons.md`.
+**Read, in `client/`:** `lib/sketch/sketch_text_bar.dart` and `test/sketch_text_bar_test.dart` whole (5k together), `docs/flutter-widget-test-lessons.md` (4k), and:
+
+| File, in `lib/` | Symbol, lines |
+|---|---|
+| `sketch/sketch_controller.dart` | `SketchTextContourOffsets`, `SketchTextView` 846-925; `openTextBar` 3565-3590; `_nearestTextHandleAt`, `_materializeTextHandlePoint` 5755-5820; `textResizeLiveScale` to `beginTextResizeDrag` and the drag's end 8952-9275; `textAbsoluteContours` 9965-9995; texts in `_restoreDeletedEntities` 11765-11792, in `_applyConstruction` 12110-12130, in `_loadExistingContent`, with `_refreshTextPreview` 17740-17825; `_clickTextTool`, `setTextProperties` 19205-19360 |
+| `api/sketch_api_client.dart` | `TextDto`, `TextContourDto` 1010-1070; `listTexts`, `getTextPreview` 2826-2846; `createText` 3095-3122; `updateText` 3225-3252 |
+| `sketch/sketch_canvas.dart` | text in `paint` 5060-5190 |
+| `viewport3d/sketch_geometry_3d.dart` | `textHandleLines`, `textHandleMarkers` 320-340, 940-1000 |
+| `sketch/sketch_screen.dart` | `_textDtosFrom` 284-330 |
+| `viewport3d/part_screen.dart` | texts in `_refreshSketchGeometries` 15996-16006 |
 
 **Build**
 1. DTO, view and API calls carry the new fields. `SketchTextView` is written out field by field in nine places in the controller (`grep -n "SketchTextView("`): replace them with one `fromDto` and one `copyWith`, or a new field will be lost in some of them, as the font was on undo.
@@ -160,7 +190,17 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 
 **Goal.** The design table's Text tool offers what the server can do, and a placed text can be changed. **Not yours:** the server, the app.
 
-**Read, in DIDSA-VR `scripts/design_table/`:** `table_editor.gd` 75-82, 3070-3082, 3190-3212, 3815-3826; `sketch_session.gd` 70-80, 474-486, 836-874, 1720-1735, 2470-2485; `design_table.gd` 551-560. `tests/design_table_curves.gd` 55-125. `docs/backend-api-notes.md` where it names texts (`grep -n texts`).
+**Read, in DIDSA-VR `scripts/design_table/`:**
+
+| File | Symbol, lines |
+|---|---|
+| `table_editor.gd` | `FONTS` 75-82; text in `_update_option_list` 3070-3082, in `on_option` 3190-3212; `_sync_text_settings` 3815-3826 |
+| `sketch_session.gd` | `texts` to `text_rotation` 70-80; text in `_ingest_entities` 474-486; `_make_text`, `_fetch_text_outlines` 836-874; text in `nearest_entity` 1720-1735, in `toggle_construction` 2470-2485 |
+| `design_table.gd` | `open_keyboard` 551-560 |
+| `tests/design_table_curves.gd` | text in `_initialize` 55-125 |
+| `tests/helpers/fake_cad.gd` | texts in `handle` 195-207 |
+
+And `docs/backend-api-notes.md` only where it names texts (`grep -n texts`).
 
 **Build**
 1. Fonts from `GET /sketch/text-fonts` in place of `FONTS` (it lists 10 of the 20), asked once for each server; a list to choose from, not one tap for each font.
@@ -169,7 +209,7 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 4. `_fetch_text_outlines` keeps outlines by content, font, size, turn and place: add the new fields to that key, or a change to bold is not drawn.
 5. Show the server's `text_unsupported_characters` message.
 
-**Tests:** in `design_table_curves.gd`: the fonts from the fake server, a post with every field, a patch and its undo, the outlines asked for again after a change to bold. Add the routes to `tests/helpers/fake_cad.gd` (199-205).
+**Tests:** in `design_table_curves.gd`: the fonts from the fake server, a post with every field, a patch and its undo, the outlines asked for again after a change to bold. Add the routes to `tests/helpers/fake_cad.gd`.
 
 **Done when:** `tests/run_all.sh` passes and the e2e list has one text made, changed and read back.
 
@@ -195,17 +235,29 @@ Single-line fonts for engraving (we make no toolpaths); turning letters into ske
 
 With a path: `rotation_degrees` is not used, `mirrored` and a line break in `content` are refused (422), and the preview's `box` is null.
 
-**Read, in `backend/app/sketch/`:** `text_layout.py` and `text_geometry.py` whole (made by A); `models.py`: `TextEntity`, `add_text`, and how Arc, Ellipse, EllipseArc and Spline give their shape (`grep -n "def "` inside each class); `profile.py` 447-480, 690-775; the Text parts of `router.py`, `schemas.py`, `native_format.py` (`grep -n Text`). In `client/lib/sketch/`: `sketch_text_bar.dart` whole, and what B changed in `sketch_controller.dart` (`git log -p` of B's PR for that file only).
+**Read, in `backend/app/sketch/`:** `text_layout.py` and `text_geometry.py` whole (made by A); `models.py`: `TextEntity`, `add_text`, and how Arc, Ellipse, EllipseArc and Spline give their shape (`grep -n "def "` inside each class); `profile.py`: `_arc_interior_points` 447-468, `_text_profile` 690-731, `_ellipse_boundary_points` 733-754; the Text parts of `router.py`, `schemas.py`, `native_format.py` (`grep -n Text`). In `client/lib/sketch/`: `sketch_text_bar.dart` whole, and what B changed in `sketch_controller.dart` (`git log -p` of B's PR for that file only).
 
 **Build**
 1. `text_path.py`, no OCCT: from the entities and the solved Points to `length`, `at(distance) -> (x, y, direction)` and `nearest(x, y) -> distance`. Exact for lines, arcs and circles; for ellipses and splines by a table fine enough for 0.001 mm.
 2. `lay_out` takes an optional place for each letter. The cache key must hold the path as it is now, not its ids, or a changed curve shows old text.
 3. Letters that touch on the inside of a tight curve are joined, as A does for all text.
-4. **App:** "Follow a curve" in the panel: then tap curves in the sketch, tap again to remove, Done. With one: Reversed and Spread are shown, Rotation and Mirrored are hidden. Choosing a curve moves the anchor onto it and pins it there with the point-on-curve constraint where there is one (line, circle, arc, ellipse). The preview is asked for again after every solve that moves a curve or the anchor.
+4. **App:** "Follow a curve" in the panel: then tap curves in the sketch, tap again to remove, Done. With one: Reversed and Spread are shown, Rotation and Mirrored are hidden. Choosing a curve moves the anchor onto it and pins it there with the point-on-curve constraint where there is one (line, circle, arc, ellipse). The preview is asked for again after every solve that moves a curve or the anchor. Keep out of `part_screen.dart` as far as you can: Wrap's B is changing it at the same time.
 
 **Tests:** on a circle of radius 50 each letter's middle is on the circle and stands along the radius; reversed, it reads from below; the total area is that of the straight text (0.01%); spread over a closed circle leaves equal gaps, first and last included; a line, an arc and a spline joined; the arc's radius changed; the curve deleted; the text too long; extruded, engraved, saved and opened. In the app: choosing, sliding, removing, undo.
 
 **Done when:** those pass, both core suites pass, and the PR shows a picture of text over and under a circle.
+
+## Not yet briefed
+
+Nothing. What was left out is under "Later, not in this plan".
+
+## Hand-over
+
+30 Dec 2026: the planner's work is done. Next: the owner merges the PR that brings this document, then starts Text A.
+
+## Whole-plan review
+
+Together with Wrap's, when both plans are merged: from DIDSA-CAD `85d3cfb` and DIDSA-VR `5b7708d` to `main`. Not done.
 
 ## The owner's checks
 

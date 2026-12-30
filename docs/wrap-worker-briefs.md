@@ -1,15 +1,17 @@
 # Wrap: a sketch laid on a curved face
 
-Method: `docs/how-we-build.md`. Line numbers are for DIDSA-CAD `85d3cfb`.
+Method: `docs/how-we-build.md`. Base commit, which the line ranges are for: DIDSA-CAD `85d3cfb` (D also DIDSA-VR `5b7708d`).
 
 ## Progress
 
-| Session | Work | Model, effort | Why | Repos | Starts when | State |
+| Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
-| **A** | The Wrap feature on the server | Strongest, high | New geometry with quiet ways to go wrong; the construction is proven (below) | DIDSA-CAD | The text tool's session 0 merged. May run beside the text tool's A | Not started |
-| **B** | The app's Wrap tool | Mid-tier, high | Follows Revolve's pattern in a very large file | DIDSA-CAD | A merged | Not started |
+| **A** | The Wrap feature on the server | Strongest, high | New geometry with quiet ways to go wrong; the construction is proven (below) | DIDSA-CAD | The text tool's A merged | Not started |
+| **B** | The app's Wrap tool | Mid-tier, high | Follows Revolve's pattern in a very large file | DIDSA-CAD | A merged, and the text tool's B | Not started |
 | **C** | Drawing on the unrolled face | Strongest, medium | A new way of working; needs the owner's view after B | DIDSA-CAD | B used by the owner | No brief yet |
 | **D** | Wrapped curves (cam grooves), and VR | Mid-tier, high | | both | B merged | No brief yet |
+
+The order of both plans together, and why, is under Progress in `docs/text-tool-worker-briefs.md`.
 
 Reviews: each session does `/code-review high` on its PR and `/code-review medium` on the fix commit.
 
@@ -46,7 +48,7 @@ One feature, **Wrap**: a sketch, a curved face, and what to make of it.
 - **Follows** the sketch and the face when they change, as any feature.
 - **Trimmed** at the edge of the face. May go round more than once if it does not run into itself (a screw groove).
 
-### Decisions (2 and one face at a time: agreed by the owner, 30 Dec 2026; the others are the planner's)
+### Decisions (2, one face at a time and the way through the app in brief B: agreed by the owner, 30 Dec 2026; the others are the planner's)
 
 1. **One tool**, not a "wrap" that then needs an extrude. The Surface output keeps the two-step way open.
 2. **On cones, spheres and rings a level line stays level.** Unrolling a cone truly would bend a line of text into a curve. The price: shapes are slightly wider or narrower away from the sketch's own height (on a 10° cone of 20 mm radius, 0.9% for each mm along it).
@@ -69,7 +71,12 @@ A trial outside the app, on the kernel we ship:
 
 ## Reading as little as possible
 
-`docs/how-we-build.md` section 8. Your start line prints your part of this document; do not read the rest. Read only the line ranges your brief gives; if one has moved, `grep -n` the symbol. Never read whole, besides the files in `CLAUDE.md`: `backend/app/document/extrude.py`, `models.py`, `schemas.py`, `native_format.py`, `graph.py`.
+The rules are in `docs/how-we-build.md`, section 8. For this plan:
+- Do not read this document whole. Your start line prints the part you need.
+- Read only the line ranges your brief gives. They are for DIDSA-CAD `85d3cfb`. If a line has moved, `grep -n` the symbol and read as many lines from there. The text tool's sessions merge before yours, so expect that.
+- Files too big to read whole, besides those in `CLAUDE.md` (tokens): `backend/app/document/` `schemas.py` (55k), `extrude.py` (53k), `models.py` (50k), `native_format.py` (36k), `graph.py` (17k).
+- Tests: only your own while working. Once at the end, because they touch shared code: A the backend core suite, B the client suite. Leave the gear tests, the Docker image and everything else to CI.
+- The trial under "What was tried" need not be repeated.
 
 ## Facts every worker needs
 
@@ -114,7 +121,17 @@ A trial outside the app, on the kernel we ship:
 
 **Goal.** `WrapFeature` as agreed above, exact, and safe to build on. **Not yours:** the app, open sketches, freeform faces.
 
-**Read, in `backend/app/document/`:** `spring_routes.py` whole (the pattern for routes in their own file); `revolve.py` 200-285; `extrude.py` 226-261, 458-483, 1282-1346, 1607-1628, 1723-1790, 1876-1942, 2087-2100, 2436-2465 (how a surface is kept), 3019-3037; `models.py` 998-1070; `schemas.py` 1370-1440; `graph.py` 677-680, 774-776, 790-810, 199-240; `native_format.py` 1635-1650, 2072-2085; `router.py` 600-612, 2121-2180, 2317-2330, 11535-11550.
+**Read, in `backend/app/document/`:** `spring_routes.py` whole (the pattern for routes in their own file); and:
+
+| File | Symbol, lines |
+|---|---|
+| `revolve.py` | `_thin_revolve_solid`, `resolve_revolve` 200-285 |
+| `extrude.py` | `_text_world_transform` 226-261; `face_for_profile` 458-483; `select_profiles` 1282-1346; `_boolean_op_failed` 1607-1628; `_run_fuse`, `_needs_bezier_preparation`, `_prepare_for_boolean` 1723-1790; `_apply_boss_or_cut` 1876-1942; Revolve in `resolve_feature_tool_shape` 2087-2100; in `_apply_feature_to_bodies_impl`: `SurfaceFeature` 2436-2465 (how a surface is kept), Revolve 3019-3037 |
+| `models.py` | `RevolveFeature` 998-1058 |
+| `schemas.py` | `RevolveFeatureCreate` to `RevolveFeatureResponse` 1370-1437 |
+| `graph.py` | `resolve_feature_produces` 199-240; in `build_feature_graph` 677-680 (Revolve), 774-776 (Spring); `_revolve_dependencies` 790-806 |
+| `native_format.py` | Revolve in `_feature_to_dict` 1635-1650, in `_feature_from_dict` 2072-2085 |
+| `router.py` | `_subshape_ref_to_domain`, `_subshape_ref_to_schema` 600-607; `_validate_target_body_ids` 2121-2174; `_validate_face_ref` 2317-2329; where the routers of other files join 11539-11550 |
 
 **Build**
 1. **The fuse helper.** Set the edge flags after `_prepare_for_boolean`'s conversion. `breplib.SameParameter(result, 1e-6, True)` makes sweeps and wraps valid, and 389 sweep, merge, mirror and boolean tests pass with it, but one shifts by 1.3 parts in a million, over its limit of 1 (`test_safe_fuse_correctly_reuses_an_already_fused_swept_operand`). Look first for a repair that sets flags without moving edges. Do not loosen that test without saying so in the PR.
@@ -167,7 +184,16 @@ A side that is flat (a sketch line along the axis; on a cylinder also one square
 
 **Goal.** Wrap from the feature list or from a selected sketch, with a preview, and editing later. **Not yours:** the server, the unrolled guide in the sketcher (C), VR.
 
-**Read, in `client/lib/`:** `viewport3d/revolve_panel.dart` whole; `viewport3d/part_screen.dart` 8525-8552, 11999-12200 (Offset Surface: a tool that asks for a face), 19460-19500, 19795-19830, 21847-22060, 36180-36215; `viewport3d/feature_picker_sheet.dart` 20-55 and 195-262; `viewport3d/feature_context_menu.dart` 45-60, 140-200; `viewport3d/selection_actions.dart` (`grep -n "face"`); `viewport3d/feature_tree_helpers.dart` 75-90, 165-180; `api/document_api_client.dart` 5334-5412. `docs/flutter-widget-test-lessons.md`.
+**Read, in `client/lib/`:** `viewport3d/revolve_panel.dart` whole (3k), `docs/flutter-widget-test-lessons.md` (4k), and:
+
+| File | Symbol, lines |
+|---|---|
+| `viewport3d/part_screen.dart` | `_revolveSelectionFilter` 8525-8552; `_offsetSurfaceActive` to `_cancelOffsetSurfaceSourcePicker` 11999-12100 (a tool that asks for a face); `_startRevolveSketchPicker`, `_onRevolveSketchPicked` 19460-19500; Revolve in `_openFeatureForEdit` 19795-19830; `_openRevolvePanel` to `_cancelRevolve` 21847-22060; `revolve-panel-slot` in `_buildScaffold` 36180-36215 |
+| `viewport3d/feature_picker_sheet.dart` | `FeaturePickerAction` 20-55; `kFeatureGroups` 195-262 |
+| `viewport3d/feature_context_menu.dart` | `FeatureContextMenuAction` 45-60; `showRevolve`, `canRevolve` 140-200 |
+| `viewport3d/feature_tree_helpers.dart` | the names 75-90, the icons 165-180 (`grep -n revolve`) |
+| `viewport3d/selection_actions.dart` | `grep -n face` |
+| `api/document_api_client.dart` | `createRevolveFeature`, `updateRevolveFeature` 5334-5400 |
 
 **The way through**
 1. Draw a flat sketch, on any plane that runs roughly along the axis.
@@ -193,6 +219,14 @@ Also: with a curved face selected, "Wrap" among its actions, which then asks for
 
 - **C. Drawing on the unrolled face.** Select a curved face, "Sketch to wrap": a sketch opens in front of it with the face's unrolled outline as a faint guide, its holes and ends in their places and a line for once round, so that you see where things will land. The route is in A. None of the packages above was found to do this.
 - **D. Wrapped curves.** An open sketch wrapped as a Curve, to sweep along: cam grooves, wire paths. And Wrap on the VR design table.
+
+## Hand-over
+
+30 Dec 2026: the planner's work is done. Next: Wrap A, once the text tool's A is merged. C and D are briefed after the owner has used B.
+
+## Whole-plan review
+
+Together with the text tool's (`docs/text-tool-worker-briefs.md`). Not done.
 
 ## The owner's checks
 
