@@ -18685,6 +18685,30 @@ void main() {
           ]);
         });
 
+        testWidgets('an offset typed just before Confirm is sent', (tester) async {
+          final backend = await openPart(tester, features: sized);
+          await edit(tester);
+          tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).onOffsetChanged!(50);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.tap(find.text('Confirm'));
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(backend.planePatches, [
+            {'offset': 50.0},
+          ]);
+        });
+
+        testWidgets('an offset typed just before Cancel is not sent', (tester) async {
+          final backend = await openPart(tester, features: sized);
+          await edit(tester);
+          tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).onOffsetChanged!(70);
+          await tester.pump(const Duration(milliseconds: 100));
+          tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).onCancel();
+          await settle(tester);
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(backend.planePatches.where((p) => p['offset'] == 70.0), isEmpty);
+        });
+
         testWidgets('Cancel puts the size back also when the screen is left before the server answers', (tester) async {
           Completer<void>? gate = Completer();
           final backend = await openPart(tester, features: sized, around: (request) async {

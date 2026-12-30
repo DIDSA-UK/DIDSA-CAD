@@ -5035,3 +5035,8 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **App:** Resize in the plane's menu, or the Plane panel, shows handles (`client/lib/viewport3d/plane_resize.dart`); one `PATCH` when one is let go of. The panel has Fit size. Inside a made plane what is behind it is picked; within 12 px of its border, and over nothing, the plane.
 - Tests: `test_plane_extent.py`, `plane_resize_test.dart` (gestures too: `PartViewportState.debugWorkWithoutGpu` lets the viewport's pointers be tested with no GPU), `create_plane_geometry_3d_test.dart`, `part_screen_test.dart` ("the size of a made plane").
 - Open: a phone (how the handles feel, whether the sizes look right), the owner's files. VR does not use the size yet.
+
+## 2026-12-30 — Bug report of 29 Dec: the three sessions checked together
+
+- Briefs A, B and C are merged (DIDSA-CAD #592 to #594, DIDSA-VR #147). Fixed on top: an offset, or a place on a curve, typed in the Plane panel less than half a second before Confirm was lost. Test: `part_screen_test.dart` ("the size of a made plane").
+- Left: `docs/bug-report-2026-12-29-worker-briefs.md`, "Whole-plan review". Open: a phone, a headset.
