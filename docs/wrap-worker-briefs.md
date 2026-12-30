@@ -114,7 +114,7 @@ A trial outside the app, on the kernel we ship:
 
 **Goal.** `WrapFeature` as agreed above, exact, and safe to build on. **Not yours:** the app, open sketches, freeform faces.
 
-**Read, in `backend/app/document/`:** `spring_routes.py` whole (the pattern for routes in their own file); `revolve.py` 200-285; `extrude.py` 226-261, 458-483, 1282-1346, 1607-1628, 1723-1790, 1876-1942, 2087-2100, 3019-3037; `models.py` 998-1070; `schemas.py` 1370-1440; `graph.py` 677-680, 774-776, 790-810 and `resolve_feature_produces`; `native_format.py` 1635-1650, 2072-2085; `router.py` 600-612, 2121-2180, 2317-2330 and how it includes `spring_router`; `surface_ops.py` where a surface Feature's shape is found (`grep -n "^def "`).
+**Read, in `backend/app/document/`:** `spring_routes.py` whole (the pattern for routes in their own file); `revolve.py` 200-285; `extrude.py` 226-261, 458-483, 1282-1346, 1607-1628, 1723-1790, 1876-1942, 2087-2100, 2436-2465 (how a surface is kept), 3019-3037; `models.py` 998-1070; `schemas.py` 1370-1440; `graph.py` 677-680, 774-776, 790-810, 199-240; `native_format.py` 1635-1650, 2072-2085; `router.py` 600-612, 2121-2180, 2317-2330, 11535-11550.
 
 **Build**
 1. **The fuse helper.** Set the edge flags after `_prepare_for_boolean`'s conversion. `breplib.SameParameter(result, 1e-6, True)` makes sweeps and wraps valid, and 389 sweep, merge, mirror and boolean tests pass with it, but one shifts by 1.3 parts in a million, over its limit of 1 (`test_safe_fuse_correctly_reuses_an_already_fused_swept_operand`). Look first for a repair that sets flags without moving edges. Do not loosen that test without saying so in the PR.
@@ -159,7 +159,7 @@ A side that is flat (a sketch line along the axis; on a cylinder also one square
 - Every result passes `BRepCheck_Analyzer`, also after an Extrude fused onto it and a hole cut through it.
 - Where it lands: a small square at (3, 5) in the sketch, for planes XY, XZ, YZ and one offset, with each of `other_side`, `turn_degrees`, `mirrored`: the middle of the raised face is where the rules say.
 - Trimmed at the end of a shaft, at a cross hole, at a shoulder (engraving does not cut into it).
-- Each 422. Save and open. The sketch or the shaft's radius changed: it follows. A Surface goes through Thicken.
+- Each 422. Save and open. The sketch or the shaft's radius changed: it follows. A Surface of one shape goes through Thicken; one of several gives a Compound, which Offset Surface refuses today: make sure Thicken takes it.
 
 **Done when:** those and the core suite pass, and the PR says how long nine letters and 80 squares take.
 
