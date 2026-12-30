@@ -139,6 +139,7 @@ from app.sketch.models import (
 from app.sketch.profile import OpenChainStatus, Profile, ProfileStatus, detect_open_chain, detect_profile, with_islands
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 from app.sketch.text_geometry import text_contour_wire
+from app.sketch.text_path import PlacedText, placed_text
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,7 @@ def basis_point_to_world(basis: ResolvedPlane, x: float, y: float) -> gp_Pnt:
     return gp_Pnt(ox + x * xx + y * yx, oy + x * xy + y * yy, oz + x * xz + y * yz)
 
 
-def _text_world_transform(text: TextEntity, sketch: Sketch, basis: ResolvedPlane) -> gp_Trsf:
+def _text_world_transform(text: PlacedText, basis: ResolvedPlane) -> gp_Trsf:
     """The local (`text_to_shape`'s own space, the anchor at its origin) -> world
     transform for `text`'s own geometry: first rotated in-plane by
     `text.rotation_degrees` and translated to its anchor Point (both in
@@ -241,7 +242,6 @@ def _text_world_transform(text: TextEntity, sketch: Sketch, basis: ResolvedPlane
     coordinate this is applied to - included anyway to keep the matrix a
     genuine orthonormal 3D transform, not a degenerate 2D-only one.
     """
-    anchor = sketch.points[text.anchor_point_id]
     rotation = math.radians(text.rotation_degrees)
     cos_r, sin_r = math.cos(rotation), math.sin(rotation)
     xx, xy, xz = basis.x_axis
@@ -252,7 +252,7 @@ def _text_world_transform(text: TextEntity, sketch: Sketch, basis: ResolvedPlane
     # rotated major-axis direction.
     x_prime = (cos_r * xx + sin_r * yx, cos_r * xy + sin_r * yy, cos_r * xz + sin_r * yz)
     y_prime = (-sin_r * xx + cos_r * yx, -sin_r * xy + cos_r * yy, -sin_r * xz + cos_r * yz)
-    translation = basis_point_to_world(basis, anchor.x, anchor.y)
+    translation = basis_point_to_world(basis, text.x, text.y)
 
     trsf = gp_Trsf()
     trsf.SetValues(
@@ -308,9 +308,9 @@ def wire_for_profile(sketch: Sketch, profile: Profile, basis: ResolvedPlane):
         # docstring for why it can't just be
         # reconstructed from the tessellation), placed in world space via
         # `_text_world_transform` (see that function's own doc comment).
-        text = sketch.entities[profile.line_ids[0]]
-        local_wire = text_contour_wire(text.style(), profile.text_contour_index, profile.text_hole_index)
-        transform = _text_world_transform(text, sketch, basis)
+        text = placed_text(sketch, sketch.entities[profile.line_ids[0]])
+        local_wire = text_contour_wire(text.style, profile.text_contour_index, profile.text_hole_index)
+        transform = _text_world_transform(text, basis)
         return topods.Wire(BRepBuilderAPI_Transform(local_wire, transform, True).Shape())
 
     if not any(

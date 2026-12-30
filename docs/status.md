@@ -5069,3 +5069,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `GET .../faces/{index}/unrolled` gives a round face laid flat. `sketch.wrap` in `API_FEATURES`.
 - `_prepare_for_boolean` (`extrude.py`) repairs the edges its conversion makes: fuses with swept bodies used to give broken solids.
 - Tests: `test_wrap_feature.py`, `test_wrap_layout.py`. Open: the app (brief B).
+
+## 2026-12-30 — Text that follows a curve (`docs/text-tool-worker-briefs.md`, session D)
+
+- `text_path.py` (new, no OCCT): joined lines, circles, arcs, ellipses and splines measured as one path. `path_entity_ids`, `path_reversed`, `path_spread` on a Text; `path_place` in the preview. Works in Extrude, Cut and Wrap as any text does.
+- Joining overlapping letters compares only near ones: 240 letters on a spline 2.1 s before, 0.43 s after.
+- App: "Follow a curve" in the Text panel. The anchor is moved onto the curve and pinned there; the pin goes with the curve or the text, and undo brings it back.
+- Tests: `test_text_path.py`, and the "follows a curve" groups in `sketch_controller_test.dart` and `sketch_text_bar_test.dart`. Open: a phone; the letters slide when a drag ends, not during it; VR's panel does not offer it.

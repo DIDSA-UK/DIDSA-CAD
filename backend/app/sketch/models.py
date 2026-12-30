@@ -994,6 +994,9 @@ class TextEntity(SketchEntity):
     there is no second Point here to derive an angle from, so this is
     edited the same direct-PATCH way Line's own `length` field is.
 
+    `path_entity_ids`: the curves the text follows, end to end (`app.sketch.text_path`). One that is deleted stays named here, and the text
+    is straight until an undo brings it back or others are chosen.
+
     Does NOT override `endpoint_point_ids()` (inherits the base class's
     `None`, same as Circle/Ellipse): Text is always its own standalone
     closed-loop-producing entity (in fact potentially several, one per
@@ -1014,14 +1017,18 @@ class TextEntity(SketchEntity):
     letter_spacing: float = 0.0
     line_spacing: float = 1.0
     mirrored: bool = False
+    path_entity_ids: list[str] = field(default_factory=list)
+    path_reversed: bool = False
+    path_spread: bool = False
 
     @property
     def type(self) -> str:
         return "text"
 
     def style(self) -> TextStyle:
-        """What shapes the letters: every field that does not place them. `TextStyle`'s fields have the same names here."""
-        return TextStyle(**{field.name: getattr(self, field.name) for field in fields(TextStyle)})
+        """What shapes the letters: every field that does not place them. `TextStyle`'s fields have the same names here. Without the curve
+        the text follows, which only a Sketch knows: to draw a Text, use `app.sketch.text_path.placed_text`."""
+        return TextStyle(**{f.name: getattr(self, f.name) for f in fields(TextStyle) if not f.name.startswith("path")})
 
 
 class SketchEntityType(str, Enum):
@@ -2425,6 +2432,9 @@ class Sketch:
         letter_spacing: float = 0.0,
         line_spacing: float = 1.0,
         mirrored: bool = False,
+        path_entity_ids: Iterable[str] = (),
+        path_reversed: bool = False,
+        path_spread: bool = False,
     ) -> TextEntity:
         """Add a Text entity anchored to an existing Point. `content`/
         `font`/`size` validation (allow-listed font, positive
@@ -2454,6 +2464,9 @@ class Sketch:
             letter_spacing=letter_spacing,
             line_spacing=line_spacing,
             mirrored=mirrored,
+            path_entity_ids=list(path_entity_ids),
+            path_reversed=path_reversed,
+            path_spread=path_spread,
         )
         self.entities[text.id] = text
         return text
@@ -4785,6 +4798,8 @@ class Sketch:
     def _reference_helper_in_use(self, helper, own_points: set[str]) -> bool:
         if any(helper.id in group.source_entity_ids for group in self.live_offset_groups()):
             return True  # the source of a linked offset (W1): the group holds its members to it
+        if any(helper.id in text.path_entity_ids for text in self.texts()):
+            return True
         for constraint in self.constraints.values():
             constraint_points = set(constraint.point_ids())
             if constraint_points & own_points and not constraint_points <= own_points:

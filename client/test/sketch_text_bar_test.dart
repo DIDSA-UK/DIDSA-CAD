@@ -459,6 +459,94 @@ void main() {
     expect(server.patches, hasLength(1));
   });
 
+  group('Follow a curve', () {
+    const follow = Key('textValueBarFollowCurve');
+
+    Future<SketchController> openWithCurves(WidgetTester tester) async {
+      final controller = await openPanel(tester);
+      controller.points.addAll({
+        for (final (id, x) in [('a', 0.0), ('b', 40.0), ('c', 80.0)]) id: SketchPointView(id: id, x: x, y: 50),
+      });
+      controller.lines.addAll({
+        'ab': const SketchLineView(id: 'ab', startPointId: 'a', endPointId: 'b'),
+        'bc': const SketchLineView(id: 'bc', startPointId: 'b', endPointId: 'c'),
+      });
+      return controller;
+    }
+
+    testWidgets('curves tapped are drawn, and saved by Done with the rest', (tester) async {
+      final controller = await openWithCurves(tester);
+      await press(tester, find.byKey(const Key('textValueBarMore')));
+      await press(tester, find.byKey(const Key('textValueBarMirrored')));
+      expect(find.text('Reversed'), findsNothing);
+
+      await press(tester, find.byKey(follow));
+      await controller.handleCanvasTap(20, 50, 2);
+      await controller.handleCanvasTap(60, 50, 2);
+      await waitForPreview(tester);
+
+      expect(find.text('Follows 2 curves'), findsOneWidget);
+      expect(find.byKey(rotation), findsNothing);
+      expect(find.byKey(const Key('textValueBarMirrored')), findsNothing);
+      expect(server.previews.last, containsPair('path_entity_ids', ['ab', 'bc']));
+      expect(server.previews.last, containsPair('mirrored', false));
+      expect(server.patches, isEmpty);
+
+      await press(tester, find.byKey(const Key('textValueBarPathReversed')));
+      await press(tester, find.byKey(const Key('textValueBarPathSpread')));
+      await press(tester, find.text('Done'));
+
+      expect(server.patches.first, {
+        'path_entity_ids': ['ab', 'bc'],
+        'path_reversed': true,
+        'path_spread': true,
+      });
+      expect(controller.isPickingTextPath, isFalse);
+      expect(controller.textBarTextId, isNull);
+    });
+
+    testWidgets('taking every curve off makes it straight again', (tester) async {
+      final controller = await openWithCurves(tester);
+      await press(tester, find.byKey(follow));
+      await controller.handleCanvasTap(20, 50, 2);
+      await tester.pumpAndSettle();
+      await press(tester, find.byKey(const Key('textValueBarPathReversed')));
+      await controller.handleCanvasTap(20, 50, 2);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Follow a curve'), findsOneWidget);
+      expect(find.byKey(const Key('textValueBarPathReversed')), findsNothing);
+      await press(tester, find.byKey(follow)); // done choosing
+      expect(controller.isPickingTextPath, isFalse);
+      await press(tester, find.text('Done'));
+      expect(server.patches, isEmpty);
+    });
+
+    testWidgets('Cancel ends the choosing and saves nothing', (tester) async {
+      final controller = await openWithCurves(tester);
+      await press(tester, find.byKey(follow));
+      await controller.handleCanvasTap(20, 50, 2);
+      await tester.pumpAndSettle();
+
+      await press(tester, find.text('Cancel'));
+
+      expect(controller.isPickingTextPath, isFalse);
+      expect(server.patches, isEmpty);
+    });
+
+    testWidgets('a curve chosen and then deleted is no choice', (tester) async {
+      final controller = await openWithCurves(tester);
+      await press(tester, find.byKey(follow));
+      await controller.handleCanvasTap(20, 50, 2);
+      controller.lines.remove('ab');
+      await press(tester, find.byKey(follow));
+
+      expect(find.text('Follow a curve'), findsOneWidget);
+      await press(tester, find.text('Done'));
+      expect(server.patches, isEmpty);
+    });
+  });
+
   testWidgets('fits a phone 360 wide, with More and the fonts open', (tester) async {
     await openPanel(tester, size: const Size(360, 640));
     Future<void> show(Key key) async {

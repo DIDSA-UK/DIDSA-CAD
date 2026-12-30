@@ -347,7 +347,7 @@ entries) - with one real gap confirmed by a direct code audit:
 
 ## Text tool
 
-Misshapen letters fixed 30 Dec 2026. Next, in four sessions: the server lays out text itself (real letter height, lines, alignment, spacing, bold and italic, symbols), then the app's panel, VR, and text that follows a curve. `docs/text-tool-worker-briefs.md`.
+Built 30 Dec 2026, in four sessions: the server lays out text itself (real letter height, lines, alignment, spacing, bold and italic, symbols), the app's panel, VR, and text that follows a curve (server and app; not in VR's panel). Open: the review of the whole plan. `docs/text-tool-worker-briefs.md`.
 
 ## Wrap: a sketch laid on a curved face
 

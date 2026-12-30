@@ -26,6 +26,7 @@ from app.document.sketch_3d import drawn_edges, solve_sketch
 from app.sketch.models import TextEntity
 from app.sketch.store import get_sketch_or_404
 from app.sketch.text_geometry import text_to_shape
+from app.sketch.text_path import placed_text
 
 logger = logging.getLogger(__name__)
 
@@ -97,11 +98,12 @@ def _text_edges(feature: SketchFeature, basis) -> Iterator[TopoDS_Edge]:
         if not isinstance(text, TextEntity) or text.construction:
             continue
         try:
-            letters = text_to_shape(text.style())
+            placed = placed_text(sketch, text)
+            letters = text_to_shape(placed.style)
         except ValueError:  # a font this server does not have
             logger.warning("Text %s of sketch %s has no outlines", text.id, feature.id, exc_info=True)
             continue
-        explorer = TopExp_Explorer(BRepBuilderAPI_Transform(letters, _text_world_transform(text, sketch, basis), True).Shape(), TopAbs_EDGE)
+        explorer = TopExp_Explorer(BRepBuilderAPI_Transform(letters, _text_world_transform(placed, basis), True).Shape(), TopAbs_EDGE)
         while explorer.More():
             yield topods.Edge(explorer.Current())
             explorer.Next()

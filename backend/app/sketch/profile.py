@@ -5,6 +5,7 @@ from enum import Enum
 from app.sketch.constraints import CoincidentConstraint
 from app.sketch.models import Arc, Circle, Ellipse, Sketch, TextEntity
 from app.sketch.text_geometry import place_local_point, text_to_polygons
+from app.sketch.text_path import placed_text
 
 
 class ProfileStatus(str, Enum):
@@ -787,13 +788,13 @@ def _text_profile(sketch: Sketch, text: TextEntity) -> list[Profile]:
     `_classify_nesting` afterward, via every polygon-math function in
     this module's own `_is_text_profile`/`_profile_vertices` branches.
     """
-    anchor = sketch.points[text.anchor_point_id]
+    where = placed_text(sketch, text)
 
     def placed(local: tuple[float, float]) -> tuple[float, float]:
-        return place_local_point(anchor.x, anchor.y, text.rotation_degrees, local[0], local[1])
+        return place_local_point(where.x, where.y, where.rotation_degrees, local[0], local[1])
 
     profiles = []
-    for contour_index, (outer, holes) in enumerate(text_to_polygons(text.style())):
+    for contour_index, (outer, holes) in enumerate(text_to_polygons(where.style)):
         profile = Profile(
             sketch_id=sketch.id,
             point_ids=[],
