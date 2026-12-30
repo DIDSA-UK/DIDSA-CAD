@@ -481,10 +481,23 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 ## Hand-over
 
-**30 Dec 2026, planner to manager.** Every session but I has a brief. Checked against `5d2d668`: every file, symbol and line named. The joints and the speed were tried (investigation, 3.3). **In flight:** nothing.
-P, A and B can start at once (CAD PR #603, which P waited for, is merged).
-**The owner owes:** what the manager may do by itself (Progress); the devices after D. The planner's own choices were accepted (30 Dec).
-**Ask the owner to try after D:** a table drawn from nothing in a 3D sketch; a portal frame of beams; a handrail with bends; on the phone and with a mouse.
+**30 Dec 2026, about 22:25 UTC, first manager to second.** No session PR is merged yet. Planning checks are done: the lines P, A and B name were right, and no contradiction in "Agreed" stopped them.
+
+**In flight** (each was told to message the manager only when its PR is ready or it is blocked, and to switch to the new manager's id when sent it):
+
+| Worker | Session | Branch, PR |
+|---|---|---|
+| P | `session_01UQ8ToK6rBpbinBJkZYY2n1` | `claude/plane-square-to-line`, PR #606. Its own review found 3 important points; not reported ready |
+| A | `session_01UQ8ToJGXb3SgNrNH758j2X` | `claude/fabrications-a-members-joints` |
+| B | `session_01UQ8ToLgEADfuCPvGnYwGkt` | `claude/fabrications-b-sections`. No PR yet. **It has the owner's 11 table PDFs** (22:23) and is building from them |
+
+**The owner said,** 30 Dec: on the tables, "Yes, build the tables from all these files" (scope D8). On handing over: "Yes, inform inflight sessions. They shouldn't respond to you unless necessary". The leave under "What the manager may do" passes on as it stands.
+
+**The owner owes:** nothing now. Asked for later if they have them, not blocking: a proper tee table (EN 10055), and stainless and aluminium material datasheets for strengths.
+
+**For B's check:** numbers copied by script, kg/m test passes, no PDF or PDF text committed (the repo is public), steel UPE radius from ArcelorMittal (the Montanstahl sheet is stainless, laser welded), UPN over 300 high converted to the half-way `tf`. B's outline call needs A merged. SCI P363 is marked against copying; the owner was told and said build.
+
+**Next:** check and merge P, A, B as they report (section 5); A before B's outline call. Then M (after P), C (after A, B, M), in the table's order.
 
 ## Whole-plan review
 
