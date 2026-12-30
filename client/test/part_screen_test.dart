@@ -23170,6 +23170,27 @@ void main() {
       expect(find.text('The Wrap could not be put back as it was, so it keeps the changes.'), findsOneWidget);
     });
 
+    testWidgets('Cancel says so when the server will not take the old values back', (tester) async {
+      final backend = await open(tester, features: [
+        ...base,
+        {
+          'type': 'wrap', 'id': 'feature-4', 'sketch_feature_id': 'feature-3', 'profile_refs': [], 'face_ref': face, 'output': 'raise',
+          'height': 30.0, 'locked': false,
+        },
+      ]);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await _editFromTree(tester, 'Wrap 1');
+      await settle(tester);
+      await tester.enterText(find.byKey(const ValueKey('wrap-height')), '2');
+      await preview(tester);
+      backend.wrapRefusal = 'The height is too large: it reaches the middle of the face.';
+      await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+      expect(panel, findsNothing);
+      expect(backend.wrapRequests.last.body['height'], 30.0);
+      expect(find.text('The Wrap could not be put back as it was, so it keeps the changes.'), findsOneWidget);
+    });
+
     testWidgets('a box round one face picks it; round several, none', (tester) async {
       final backend = await open(tester);
       await openOnSketch(tester);

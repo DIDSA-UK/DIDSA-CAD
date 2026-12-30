@@ -4261,7 +4261,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     entities = [for (final e in entities) if (!_isOf3DSketch(e)) e];
     if (_wrap.active) {
       // Wrap takes one face: a box round several picks none of them.
-      final faces = [for (final e in entities) if (e.kind == SelectionEntityKind.face) e];
+      final faces = [for (final e in entities) if (e.kind == SelectionEntityKind.face && e.occurrenceId.isEmpty) e];
       if (faces.length == 1) _setWrapFace(faces.single);
       return;
     }
