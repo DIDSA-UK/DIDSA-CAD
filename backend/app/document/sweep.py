@@ -606,6 +606,8 @@ def _resolve_segment(
             return _resolve_curve_path_segment(part, ref.curve_feature_id, bodies_so_far, excluded_feature_ids)
         if ref.edge_ref is not None:
             return _resolve_edge_path_segment(bodies_so_far, ref.edge_ref)
+    except OwnReferenceUnresolved:
+        raise
     except HTTPException as error:  # lost: a Sweep is left out for it, the Part is not failed
         raise OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
     assert ref.sketch_entity_ref is not None

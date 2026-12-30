@@ -38,6 +38,43 @@ enum CreatePlaneMode {
   /// dropdown built from this Part's existing Curve features, same "no 3D-
   /// viewport picking yet" scope [CurvePanel]'s own Intersection mode has.
   normalToCurveFeatureAtParameter,
+
+  /// Square to a line, an arc, a spline, an edge or a curve: through a point, or at a place along it that can be changed.
+  squareToLine,
+}
+
+/// Where along its line a plane square to it is, as the panel asks for it.
+class SquarePlaneChoice {
+  /// Through the point that was picked; [value] then only says where the plane goes when the point is let go of.
+  final bool throughPoint;
+  final bool inMillimetres;
+
+  /// The share of the line's length (0 to 1), or millimetres with [inMillimetres].
+  final double value;
+  final bool fromEnd;
+
+  const SquarePlaneChoice({this.throughPoint = false, this.inMillimetres = false, this.value = 0.5, this.fromEnd = false});
+
+  SquarePlaneChoice copyWith({bool? throughPoint, bool? inMillimetres, double? value, bool? fromEnd}) => SquarePlaneChoice(
+        throughPoint: throughPoint ?? this.throughPoint,
+        inMillimetres: inMillimetres ?? this.inMillimetres,
+        value: value ?? this.value,
+        fromEnd: fromEnd ?? this.fromEnd,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is SquarePlaneChoice &&
+      other.throughPoint == throughPoint &&
+      other.inMillimetres == inMillimetres &&
+      other.value == value &&
+      other.fromEnd == fromEnd;
+
+  @override
+  int get hashCode => Object.hash(throughPoint, inMillimetres, value, fromEnd);
+
+  @override
+  String toString() => 'SquarePlaneChoice(through: $throughPoint, mm: $inMillimetres, value: $value, fromEnd: $fromEnd)';
 }
 
 /// The bottom-sheet-style panel [PartScreen] opens once Create Plane is
@@ -91,6 +128,23 @@ class CreatePlanePanel extends StatefulWidget {
   final void Function({required String curveFeatureId, required double curveParameter})?
       onCurveParameterChanged;
 
+  /// Only meaningful while [mode] is [CreatePlaneMode.squareToLine]: what the plane was made with, or opened with. Read once, and again
+  /// when [squareRevision] changes (a change the server refused).
+  final SquarePlaneChoice square;
+  final int squareRevision;
+
+  /// A point was picked with the line, or the plane goes through one: "Through the point" is offered.
+  final bool squareHasPoint;
+
+  /// The line's length (mm) and where on it the plane is now (0 to 1 from the end counted from), as the server last said. Null while the
+  /// plane is not there, or cannot be found.
+  final double? lineLength;
+  final double? fractionInUse;
+
+  /// The line got shorter than the distance the plane is at, and the plane is at its end.
+  final bool lineTooShort;
+  final ValueChanged<SquarePlaneChoice>? onSquareChanged;
+
   /// "Fit size": the server picks the size of the plane again. Null: no
   /// button (an older server, or the plane is not there yet).
   final VoidCallback? onFitSize;
@@ -108,6 +162,13 @@ class CreatePlanePanel extends StatefulWidget {
     this.initialCurveFeatureId,
     this.initialCurveParameter = 0.5,
     this.onCurveParameterChanged,
+    this.square = const SquarePlaneChoice(),
+    this.squareRevision = 0,
+    this.squareHasPoint = false,
+    this.lineLength,
+    this.fractionInUse,
+    this.lineTooShort = false,
+    this.onSquareChanged,
     this.onFitSize,
     required this.onConfirm,
     required this.onCancel,
@@ -131,6 +192,11 @@ class _CreatePlanePanelState extends State<CreatePlanePanel> {
   String? _curveFeatureId;
   double _curveParameter = 0.5;
 
+  /// [CreatePlaneMode.squareToLine]'s own state: the choice, its number as typed, and whether that is one the line has.
+  late SquarePlaneChoice _square;
+  final TextEditingController _placeController = TextEditingController();
+  bool _placeValid = true;
+
   @override
   void initState() {
     super.initState();
@@ -138,12 +204,165 @@ class _CreatePlanePanelState extends State<CreatePlanePanel> {
     _offset = widget.initialOffset;
     _curveFeatureId = widget.initialCurveFeatureId;
     _curveParameter = widget.initialCurveParameter;
+    _takeSquare();
+  }
+
+  @override
+  void didUpdateWidget(CreatePlanePanel old) {
+    super.didUpdateWidget(old);
+    if (old.squareRevision != widget.squareRevision) _takeSquare();
   }
 
   @override
   void dispose() {
+    _placeController.dispose();
     _offsetController.dispose();
     super.dispose();
+  }
+
+  void _takeSquare() {
+    _square = widget.square;
+    _showPlace();
+  }
+
+  /// Up to two decimals, without trailing zeros.
+  static String _formatPlace(double value) {
+    var text = value.toStringAsFixed(2);
+    while (text.endsWith('0')) {
+      text = text.substring(0, text.length - 1);
+    }
+    return text.endsWith('.') ? text.substring(0, text.length - 1) : text;
+  }
+
+  /// Puts [_square]'s number in the field.
+  void _showPlace() {
+    _placeController.text = _formatPlace(_square.inMillimetres ? _square.value : _square.value * 100);
+    _placeValid = true;
+  }
+
+  void _emitSquare(SquarePlaneChoice square, {bool rewrite = true}) {
+    setState(() {
+      _square = square;
+      if (rewrite) _showPlace();
+    });
+    widget.onSquareChanged?.call(square);
+  }
+
+  /// [fraction] of the line, in whichever unit is shown.
+  void _goTo(double fraction) {
+    final length = widget.lineLength;
+    if (_square.inMillimetres && length == null) return;
+    _emitSquare(_square.copyWith(value: _square.inMillimetres ? fraction * length! : fraction));
+  }
+
+  /// Where the slider stands: 0 to 1.
+  double get _fraction {
+    if (!_square.inMillimetres) return _square.value.clamp(0.0, 1.0);
+    final length = widget.lineLength;
+    return length == null || length <= 0 ? 0 : (_square.value / length).clamp(0.0, 1.0);
+  }
+
+  void _onPlaceTyped(String text) {
+    final typed = double.tryParse(text.trim().replaceAll(',', '.'));
+    final length = widget.lineLength;
+    final valid = typed != null &&
+        typed >= 0 &&
+        (_square.inMillimetres ? length == null || typed <= length + 0.001 : typed <= 100);
+    if (!valid) {
+      setState(() => _placeValid = false);
+      return;
+    }
+    _placeValid = true;
+    _emitSquare(_square.copyWith(value: _square.inMillimetres ? typed : typed / 100), rewrite: false);
+  }
+
+  void _setUnit(bool millimetres) {
+    final length = widget.lineLength;
+    if (millimetres == _square.inMillimetres || length == null) return;
+    final fraction = _fraction;
+    _emitSquare(_square.copyWith(inMillimetres: millimetres, value: millimetres ? fraction * length : fraction));
+  }
+
+  void _setThroughPoint(bool through) {
+    if (through) {
+      _emitSquare(_square.copyWith(throughPoint: true));
+      return;
+    }
+    // Let go of it where it put the plane (or at the nearest end, for a point beside the ends of a straight line).
+    final fraction = (widget.fractionInUse ?? 0.5).clamp(0.0, 1.0);
+    final length = widget.lineLength;
+    final millimetres = _square.inMillimetres && length != null;
+    _emitSquare(_square.copyWith(throughPoint: false, inMillimetres: millimetres, value: millimetres ? fraction * length : fraction));
+  }
+
+  List<Widget> _squareControls(BuildContext context) {
+    final muted = TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12);
+    final error = TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12);
+    final length = widget.lineLength;
+    final fraction = widget.fractionInUse;
+    final places = !_square.throughPoint;
+    return [
+      Text('Square to a line', style: muted),
+      if (widget.squareHasPoint)
+        SwitchListTile(
+          key: const ValueKey('square-through-point'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Through the point'),
+          value: _square.throughPoint,
+          onChanged: _setThroughPoint,
+        ),
+      if (places) ...[
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            for (final (label, at) in const [('Start', 0.0), ('Middle', 0.5), ('End', 1.0)]) ...[
+              if (at > 0) const SizedBox(width: 8),
+              Expanded(child: OutlinedButton(onPressed: () => _goTo(at), child: Text(label))),
+            ],
+          ],
+        ),
+        Slider(value: _fraction, onChanged: _square.inMillimetres && length == null ? null : _goTo),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('square-place'),
+                controller: _placeController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: _square.inMillimetres ? 'Distance (mm)' : 'Along the line (%)'),
+                onChanged: _onPlaceTyped,
+              ),
+            ),
+            const SizedBox(width: 12),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [ButtonSegment(value: false, label: Text('%')), ButtonSegment(value: true, label: Text('mm'))],
+              selected: {_square.inMillimetres},
+              onSelectionChanged: length == null ? null : (chosen) => _setUnit(chosen.single),
+            ),
+          ],
+        ),
+        CheckboxListTile(
+          key: const ValueKey('square-from-end'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: const Text('From the other end'),
+          value: _square.fromEnd,
+          onChanged: (value) => _emitSquare(_square.copyWith(fromEnd: value ?? false), rewrite: false),
+        ),
+      ],
+      if (!_placeValid && places)
+        Text(
+          _square.inMillimetres && length != null ? 'The line is ${_formatPlace(length)} mm long' : 'Enter a place from 0 to 100',
+          style: error,
+        )
+      else if (widget.lineTooShort && places)
+        Text('The line is now shorter than that: the plane is at its end', style: error)
+      else if (length != null && fraction != null)
+        Text('${_formatPlace(fraction * length)} mm (${_formatPlace(fraction * 100)}%) of ${_formatPlace(length)} mm', style: muted),
+    ];
   }
 
   static String _formatDistance(double value) =>
@@ -165,13 +384,15 @@ class _CreatePlanePanelState extends State<CreatePlanePanel> {
         return 'Plane through the three selected points';
       case CreatePlaneMode.offsetFace:
       case CreatePlaneMode.normalToCurveFeatureAtParameter:
-        throw StateError('offsetFace/normalToCurveFeatureAtParameter have their own branch, not this description');
+      case CreatePlaneMode.squareToLine:
+        throw StateError('this mode has its own branch, not this description');
     }
   }
 
   bool get _canConfirm => switch (widget.mode) {
         CreatePlaneMode.offsetFace => _offset != null,
         CreatePlaneMode.normalToCurveFeatureAtParameter => _curveFeatureId != null,
+        CreatePlaneMode.squareToLine => _placeValid || _square.throughPoint,
         _ => true,
       };
 
@@ -191,7 +412,9 @@ class _CreatePlanePanelState extends State<CreatePlanePanel> {
   @override
   Widget build(BuildContext context) {
     return BottomToolPanelFrame(
-      child: Padding(
+      // Scrolls only when there is less height than it needs: a phone with its keyboard up.
+      child: SingleChildScrollView(
+          child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -218,7 +441,8 @@ class _CreatePlanePanelState extends State<CreatePlanePanel> {
                   ),
                 ] else if (widget.mode == CreatePlaneMode.normalToCurveFeatureAtParameter) ...[
                   DropdownButtonFormField<String>(
-                    initialValue: _curveFeatureId,
+                    // A curve that is gone is not in the list, and the list refuses what it does not have.
+                    initialValue: widget.curveFeatureChoices.any((c) => c.featureId == _curveFeatureId) ? _curveFeatureId : null,
                     decoration: const InputDecoration(labelText: 'Curve'),
                     items: widget.curveFeatureChoices
                         .map((c) => DropdownMenuItem(value: c.featureId, child: Text(c.label)))
@@ -242,7 +466,9 @@ class _CreatePlanePanelState extends State<CreatePlanePanel> {
                       'Select a curve',
                       style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
                     ),
-                ] else
+                ] else if (widget.mode == CreatePlaneMode.squareToLine)
+                  ..._squareControls(context)
+                else
                   Text(
                     _descriptionFor(widget.mode),
                     style: TextStyle(
@@ -269,6 +495,6 @@ class _CreatePlanePanelState extends State<CreatePlanePanel> {
                 ),
               ],
             ),
-          ));
+          )));
   }
 }

@@ -1156,6 +1156,7 @@ def _create_plane_dependencies(part: Part, feature: CreatePlaneFeature) -> tuple
     - `NORMAL_TO_LINE_AT_POINT`: the SketchFeature wrapping `line_ref`'s
       `sketch_id` (`line_ref`/`point_ref` always share one Sketch by
       construction - see `app.document.router._validate_create_plane_payload`), or the Sketch3DFeature of `sketch_3d_line_ref`.
+    - `SQUARE_TO_LINE`: what makes `along`, and what makes `through` when there is one.
     """
     if feature.plane_type in (PlaneType.OFFSET_FACE, PlaneType.MIDPLANE) and feature.face_refs:
         deps = {_plane_ref_dependency(ref) for ref in feature.face_refs}
@@ -1183,6 +1184,17 @@ def _create_plane_dependencies(part: Part, feature: CreatePlaneFeature) -> tuple
             elif point_ref.sketch_3d_ref is not None:
                 deps.add(point_ref.sketch_3d_ref.feature_id)
         return tuple(deps)
+    if feature.plane_type == PlaneType.SQUARE_TO_LINE:
+        found = [_sketch_or_edge_ref_dependency(part, feature.along)] if feature.along is not None else []
+        through = feature.through
+        if through is not None:
+            if through.vertex_ref is not None:
+                found.append(base_feature_id(through.vertex_ref.body_id))
+            elif through.sketch_point_ref is not None:
+                found.append(sketch_feature_id_for_sketch(part, through.sketch_point_ref.sketch_id))
+            elif through.sketch_3d_ref is not None:
+                found.append(through.sketch_3d_ref.feature_id)
+        return tuple({dep for dep in found if dep is not None})
     if feature.plane_type == PlaneType.NORMAL_TO_CURVE_FEATURE_AT_PARAMETER:
         return (feature.curve_feature_id,) if feature.curve_feature_id is not None else ()
     if feature.sketch_3d_line_ref is not None and feature.sketch_3d_point_ref is not None:

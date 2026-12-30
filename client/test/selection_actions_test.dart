@@ -563,4 +563,55 @@ void main() {
       expect(actions.every((a) => a.disabledReason == null), isTrue);
     });
   });
+
+  group('a plane square to a line (the server lists plane.square_to_line)', () {
+    SelectionEntityRef of(SelectionEntityKind kind, [String sketch = 'sketch-a', String entity = 'e']) =>
+        SelectionEntityRef(kind: kind, bodyId: 'body', id: 1, sketchFeatureId: sketch, sketchEntityId: entity);
+    const plane = SelectionContextAction('Create Plane', enabled: true);
+
+    test('a line, an arc, a spline or a curve alone offers Create Plane; an edge alone keeps Chamfer and Fillet', () {
+      for (final kind in [
+        SelectionEntityKind.sketchLine,
+        SelectionEntityKind.sketchArc,
+        SelectionEntityKind.sketchSpline,
+        SelectionEntityKind.curveFeature,
+      ]) {
+        expect(contextActionsFor({of(kind)}, squareToLine: true), [plane], reason: '$kind');
+      }
+      expect(contextActionsFor({of(SelectionEntityKind.edge)}, squareToLine: true), const [
+        plane,
+        SelectionContextAction('Chamfer', enabled: true),
+        SelectionContextAction('Fillet', enabled: true),
+      ]);
+    });
+
+    test('with any point, from any sketch, it offers Create Plane', () {
+      for (final line in [SelectionEntityKind.sketchLine, SelectionEntityKind.sketchArc, SelectionEntityKind.edge]) {
+        for (final point in [SelectionEntityKind.sketchPoint, SelectionEntityKind.vertex, SelectionEntityKind.originPoint]) {
+          expect(contextActionsFor({of(line), of(point, 'sketch-b', 'p')}, squareToLine: true), [plane], reason: '$line, $point');
+        }
+      }
+    });
+
+    test('what is not one line and at most one point stays as it was', () {
+      final three = {
+        of(SelectionEntityKind.sketchPoint, 's', 'a'),
+        of(SelectionEntityKind.sketchPoint, 's', 'b'),
+        of(SelectionEntityKind.sketchPoint, 's', 'c'),
+      };
+      expect(contextActionsFor(three, squareToLine: true), const [SelectionContextAction('Create Plane (Three Points)', enabled: true)]);
+      expect(contextActionsFor({of(SelectionEntityKind.sketchPoint)}, squareToLine: true), isEmpty);
+      final circle = {of(SelectionEntityKind.sketchCircle)};
+      expect(contextActionsFor(circle, squareToLine: true), contextActionsFor(circle));
+      expect(
+        contextActionsFor({of(SelectionEntityKind.sketchLine, 's', 'a'), of(SelectionEntityKind.sketchLine, 's', 'b')}, squareToLine: true),
+        isEmpty,
+      );
+    });
+
+    test('without it, a line alone offers nothing and an edge alone no plane', () {
+      expect(contextActionsFor({of(SelectionEntityKind.sketchLine)}), isEmpty);
+      expect(contextActionsFor({of(SelectionEntityKind.edge)}).map((a) => a.label), ['Chamfer', 'Fillet']);
+    });
+  });
 }

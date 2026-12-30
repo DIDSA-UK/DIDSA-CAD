@@ -121,6 +121,7 @@ API_FEATURES = [
     # docs/slicer-worker-briefs.md, "Added by S1": `/slicer/files` makes a model of each solid of a STEP, IGES or .didsa file. Also without OrcaSlicer.
     "slicer.files",
     "slicer.join",  # "Added by S2": `/slicer/join` makes one model of several solids, joined where they touch
+    "plane.square_to_line",  # a Create Plane of type `square_to_line`: along a line, arc, spline, edge or curve, through a point or at a place
     "plane.extent",  # a Create Plane has an `extent`, the size it is drawn and picked at; PATCH takes it, or `fit_extent`
     # docs/wrap-worker-briefs.md: `/wrap-features` (a sketch laid on a cylinder, cone, sphere or ring), and the face unrolled for a sketch.
     "sketch.wrap",
