@@ -5039,4 +5039,4 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 ## 2026-12-30 — Bug report of 29 Dec: the three sessions checked together
 
 - Briefs A, B and C are merged (DIDSA-CAD #592 to #594, DIDSA-VR #147). Fixed on top: an offset, or a place on a curve, typed in the Plane panel less than half a second before Confirm was lost. Test: `part_screen_test.dart` ("the size of a made plane").
-- Left, and one choice for the owner: `docs/bug-report-2026-12-29-worker-briefs.md`, "Whole-plan review". Open: a phone, a headset.
+- Left: `docs/bug-report-2026-12-29-worker-briefs.md`, "Whole-plan review". Open: a phone, a headset.

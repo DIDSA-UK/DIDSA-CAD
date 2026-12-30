@@ -203,4 +203,4 @@ Three sessions with little in common: the manager's check of the three PRs toget
 
 **Left:**
 - In a component edited inside an assembly, a section put on a made plane uses the component's own coordinates, not the assembly's (older than this plan).
-- For the owner: a 3D loop with a line square to the sketch is converted open at that line. The other choice is one shared point, which closes it but follows only one end if the line is tilted later.
+- Decided by the owner (30 Dec): a 3D loop with a line square to the sketch is converted open at that line, with a point for each of its ends. Not one shared point.
