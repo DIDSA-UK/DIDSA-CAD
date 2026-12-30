@@ -23350,6 +23350,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// promote), restores whatever was selected before the panel opened, and
   /// rolls B4 rollback forward.
   Future<void> _confirmCreatePlane() async {
+    // An offset or a place on the curve typed just before Confirm is still waiting for its half second: it goes now, or it would be lost.
+    if (_createPlaneDebounce?.isActive ?? false) {
+      _createPlaneMode == CreatePlaneMode.normalToCurveFeatureAtParameter ? _sendCreatePlaneCurveParameter() : _sendCreatePlaneOffset();
+    }
     _createPlaneDebounce?.cancel();
     setState(() {
       // See [_confirmExtrude]'s doc comment for the build-tree-auto-close
