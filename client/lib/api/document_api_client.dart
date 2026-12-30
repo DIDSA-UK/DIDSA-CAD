@@ -1012,6 +1012,10 @@ class FeatureDto {
   final List<double>? xAxis;
   final List<double>? yAxis;
 
+  /// `create_plane` only: how large it is drawn, `[min_x, min_y, max_x, max_y]` in mm along [xAxis] and [yAxis] from [origin]. Null from a
+  /// server without `plane.extent`.
+  final List<double>? extent;
+
   /// Prompt D: only present on a `"fillet"` Feature - which Body edges it
   /// rounds (the backend's `FilletFeature.edge_refs`). A plain list of
   /// [SubShapeRefDto], never a [PlaneRefDto] - a Fillet only ever
@@ -1480,6 +1484,7 @@ class FeatureDto {
     this.alignedSketchXAxis,
     this.alignedSketchYAxis,
     this.normal,
+    this.extent,
     this.xAxis,
     this.yAxis,
     this.edgeRefs = const [],
@@ -1612,6 +1617,7 @@ class FeatureDto {
         alignedSketchXAxis: _doubleList(json['aligned_x_axis']),
         alignedSketchYAxis: _doubleList(json['aligned_y_axis']),
         normal: (json['normal'] as List?)?.map((v) => (v as num).toDouble()).toList(),
+        extent: json['type'] == 'create_plane' ? (json['extent'] as List?)?.map((v) => (v as num).toDouble()).toList() : null,
         xAxis: (json['x_axis'] as List?)?.map((v) => (v as num).toDouble()).toList(),
         yAxis: (json['y_axis'] as List?)?.map((v) => (v as num).toDouble()).toList(),
         edgeRefs: (json['edge_refs'] as List?)
@@ -6049,6 +6055,8 @@ class DocumentApiClient {
   /// Partial update for an existing CreatePlaneFeature - same omitted-vs-
   /// current-value convention as [updateExtrudeFeature]; `plane_type`
   /// itself is never sent (see the backend's `CreatePlaneFeatureUpdate`).
+  /// [extent] is its drawn size ([FeatureDto.extent]); [fitExtent] has the
+  /// server pick one again.
   Future<FeatureDto> updateCreatePlaneFeature(
     String partId,
     String featureId, {
@@ -6061,6 +6069,8 @@ class DocumentApiClient {
     List<PointRefDto>? pointRefs,
     String? curveFeatureId,
     double? curveParameter,
+    List<double>? extent,
+    bool fitExtent = false,
   }) =>
       _send(
         () => _httpClient.patch(
@@ -6076,6 +6086,8 @@ class DocumentApiClient {
                 if (pointRefs != null) 'point_refs': pointRefs.map((r) => r.toJson()).toList(),
                 if (curveFeatureId != null) 'curve_feature_id': curveFeatureId,
                 if (curveParameter != null) 'curve_parameter': curveParameter,
+                if (extent != null) 'extent': extent,
+                if (fitExtent) 'fit_extent': true,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),

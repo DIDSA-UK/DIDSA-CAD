@@ -983,6 +983,8 @@ class CreatePlaneFeatureCreate(BaseModel):
     # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
     sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
     sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
+    # How large it is drawn and picked: (min_x, min_y, max_x, max_y) in mm along its own axes, from its origin. Omitted: the server picks one.
+    extent: tuple[float, float, float, float] | None = None
 
 
 class CreatePlaneFeatureUpdate(BaseModel):
@@ -1008,6 +1010,10 @@ class CreatePlaneFeatureUpdate(BaseModel):
     # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
     sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
     sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
+    # Its drawn size (see `CreatePlaneFeatureCreate.extent`), or `fit_extent` to have the server pick one again. An update with nothing else
+    # in it changes only the size, and so also works on a plane whose reference is lost.
+    extent: tuple[float, float, float, float] | None = None
+    fit_extent: bool = False
 
 
 class CreatePlaneFeatureResponse(FeatureResponseBase):
@@ -1028,6 +1034,8 @@ class CreatePlaneFeatureResponse(FeatureResponseBase):
     # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
     sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
     sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
+    # How large to draw and pick it (see `CreatePlaneFeatureCreate.extent`). None only while the plane cannot be found.
+    extent: tuple[float, float, float, float] | None = None
     # Resolved world-space geometry (see app.document.models.ResolvedPlane)
     # for rendering - null when it can't currently be resolved (e.g. a
     # referenced Body/Sketch was deleted out from under it), rather than

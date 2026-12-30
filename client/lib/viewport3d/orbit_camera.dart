@@ -458,6 +458,20 @@ class OrbitCamera {
     return perPixel == null ? null : perPixel * referencePlaneHalfSizePx(viewportSize);
   }
 
+  /// The corners of the made planes that are drawn: a plane may be larger than the model, or far from it, and is not to be cut off.
+  List<vm.Vector3> madePlaneCorners = const [];
+
+  /// How far in front of the camera the default planes and the made ones begin and end, for the depth range. Null when there are none.
+  (double, double)? _planeReach(Size viewportSize) {
+    var reach = _referencePlaneReach(viewportSize);
+    for (final corner in madePlaneCorners) {
+      final depth = distance - (corner - target).dot(_direction);
+      final slack = 1 + depth.abs() * 0.01;
+      reach = (math.min(reach?.$1 ?? depth, depth) - slack, math.max(reach?.$2 ?? depth, depth) + slack);
+    }
+    return reach;
+  }
+
   /// How far in front of the camera the default planes begin and end, for the depth range: zoomed far out they reach past the model.
   (double, double)? _referencePlaneReach(Size viewportSize) {
     final at = referencePlanesAt, half = at == null ? null : referencePlaneHalfSizeAt(at, viewportSize);
@@ -472,7 +486,7 @@ class OrbitCamera {
   /// all implemented once on the base `Camera` class), so this is the one
   /// place that decision gets made.
   Camera cameraFor(Size size) {
-    final planes = _referencePlaneReach(size);
+    final planes = _planeReach(size);
     if (isPerspective) {
       // FixedPerspectiveCamera, not flutter_scene's own PerspectiveCamera -
       // see orthographic_camera.dart's correctedLookAt for why: that

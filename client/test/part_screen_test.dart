@@ -69,6 +69,7 @@ import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/viewport3d/part_screen.dart';
 import 'package:didsa_cad_client/viewport3d/part_toolbar.dart';
 import 'package:didsa_cad_client/viewport3d/view_appearance_override.dart';
+import 'package:didsa_cad_client/viewport3d/create_plane_geometry_3d.dart';
 import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
 import 'package:didsa_cad_client/viewport3d/curve_panel.dart' show CurveMode;
 import 'package:didsa_cad_client/viewport3d/pattern_panel.dart';
@@ -161,6 +162,11 @@ class _FakeDocumentBackend {
   final List<Map<String, dynamic>> revolveBodies = [];
   final List<Map<String, dynamic>> createPlaneBodies = [];
   final List<Map<String, dynamic>> measureBodies = [];
+
+  /// Every create-plane-features PATCH body in order, a switch that refuses them with this message, and the size `fit_extent` gives.
+  final List<Map<String, dynamic>> planePatches = [];
+  String? planeRefusal;
+  List<double> fittedPlaneExtent = [-7, -7, 7, 7];
   Map<String, dynamic> measureAnswer = {'distance': 0.0};
   bool failVisibility = false;
 
@@ -1289,6 +1295,18 @@ class _FakeDocumentBackend {
       };
       features.add(feature);
       return _json(feature, 201);
+    }
+    final planePatch = RegExp(r'^/document/parts/part-1/create-plane-features/([^/]+)$').firstMatch(path);
+    if (planePatch != null && method == 'PATCH') {
+      planePatches.add(body);
+      if (planeRefusal != null) return _json({'detail': {'type': 'invalid_plane_extent', 'message': planeRefusal}}, 422);
+      final feature = features.firstWhere((f) => f['id'] == planePatch.group(1), orElse: () => {});
+      if (feature.isEmpty) return http.Response('not found: feature', 404);
+      for (final key in ['offset', 'extent']) {
+        if (body[key] != null) feature[key] = body[key];
+      }
+      if (body['fit_extent'] == true) feature['extent'] = fittedPlaneExtent;
+      return _json(feature, 200);
     }
     if (path == '/document/parts/part-1/measure' && method == 'POST') {
       measureBodies.add(body);
@@ -18487,6 +18505,353 @@ void main() {
       }
 
       PartViewport viewport(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport));
+
+      // Bug report 2026-12-29, brief C: the size of a made plane.
+      group('the size of a made plane', () {
+        const row = 'Plane 1';
+        const first = PlaneExtent(-4, -5, 6, 7);
+        const dragged = PlaneExtent(-4, -5, 16.5, 7);
+        final sized = [
+          for (final f in partFeatures)
+            {
+              ...f,
+              if (f['type'] == 'create_plane') ...{'extent': first.toList(), 'plane_type': 'offset_face', 'offset': 5.0, 'face_refs': <dynamic>[]},
+            },
+        ];
+        PlaneExtent extent(WidgetTester tester) => viewport(tester).createPlanes['feature-3']!.extent;
+        String? resizable(WidgetTester tester) => viewport(tester).resizablePlaneFeatureId;
+
+        /// The menu of a tap on the plane in 3D, and Resize in it.
+        Future<void> resize(WidgetTester tester) async {
+          viewport(tester).onCreatePlaneTap!('feature-3');
+          await settle(tester);
+          await tester.tap(find.text('Resize'));
+          await settle(tester);
+        }
+
+        Future<void> edit(WidgetTester tester) async {
+          await tester.longPress(find.text(row));
+          await settle(tester);
+          await tester.tap(find.byTooltip('More actions'));
+          await settle(tester);
+          await tester.tap(find.text('Edit'));
+          await settle(tester);
+          expect(find.text('Edit Plane'), findsOneWidget);
+        }
+
+        testWidgets('Resize gives it handles, a drag sends one PATCH and lists nothing again, and empty space takes them away', (tester) async {
+          final backend = await openPart(tester, features: sized, openTree: false);
+          expect(extent(tester), first);
+          expect(resizable(tester), isNull);
+          await resize(tester);
+          expect(resizable(tester), 'feature-3');
+          final (lists, meshes) = (backend.featuresGetCount, backend.meshRequests.length);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await tester.pump();
+          expect(extent(tester), dragged, reason: 'at once');
+          await settle(tester);
+          expect(backend.planePatches, [
+            {'extent': dragged.toList()},
+          ]);
+          expect(extent(tester), dragged);
+          expect(resizable(tester), 'feature-3');
+          expect((backend.featuresGetCount, backend.meshRequests.length), (lists, meshes));
+          viewport(tester).onBackgroundTap();
+          await settle(tester);
+          expect(resizable(tester), isNull);
+          expect(extent(tester), dragged);
+        });
+
+        testWidgets('it has handles only as the one thing selected, with no tool open, and while it is in sight', (tester) async {
+          const plane = SelectionEntityRef(kind: SelectionEntityKind.createPlane, planeFeatureId: 'feature-3');
+          await openPart(tester, features: sized);
+          viewport(tester).onSelectionToggle!(plane);
+          await settle(tester);
+          expect(resizable(tester), 'feature-3');
+          await _tapFace(tester, 'feature-2', 0);
+          expect(resizable(tester), isNull);
+          await _tapFace(tester, 'feature-2', 0);
+          expect(resizable(tester), 'feature-3');
+          await tapStartCommand(tester, 'Measure', tab: 'evaluate');
+          await settle(tester);
+          expect(resizable(tester), isNull);
+        });
+
+        testWidgets('selected in the tree it has them, and hidden it has none', (tester) async {
+          await openPart(tester, features: sized);
+          await _tapTreeRow(tester, row);
+          expect(resizable(tester), 'feature-3');
+          await tester.tap(find.byKey(const ValueKey('tree-bar-hide')));
+          await settle(tester);
+          expect(viewport(tester).createPlanes, isEmpty);
+          expect(resizable(tester), isNull);
+        });
+
+        testWidgets('a refused size goes back, with the message', (tester) async {
+          final backend = await openPart(tester, features: sized, openTree: false);
+          await resize(tester);
+          backend.planeRefusal = 'The plane is too small';
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          expect(backend.planePatches, hasLength(1));
+          expect(extent(tester), first);
+          expect(find.textContaining('The plane is too small'), findsOneWidget);
+          expect(resizable(tester), 'feature-3', reason: 'to be tried again');
+        });
+
+        testWidgets('two drags in a row: the answer to the first does not take the second back', (tester) async {
+          final gates = <Completer<void>>[];
+          final backend = await openPart(tester, features: sized, openTree: false, around: (request) async {
+            if (request.method != 'PATCH') return;
+            gates.add(Completer());
+            await gates.last.future;
+          });
+          await resize(tester);
+          const second = PlaneExtent(-1, -1, 1, 1);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await tester.pump();
+          viewport(tester).onPlaneResized!('feature-3', second);
+          await settle(tester);
+          expect(backend.planePatches, hasLength(1), reason: 'one at a time');
+          gates.first.complete();
+          await settle(tester);
+          expect(extent(tester), second);
+          gates.last.complete();
+          await settle(tester);
+          expect(backend.planePatches.map((b) => b['extent']), [dragged.toList(), second.toList()]);
+          expect(extent(tester), second);
+        });
+
+        testWidgets('the Plane panel shows the handles and Fit size, and Cancel puts the size back', (tester) async {
+          final backend = await openPart(tester, features: sized);
+          await edit(tester);
+          expect(resizable(tester), 'feature-3');
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          await tester.tap(find.text('Fit size'));
+          await settle(tester);
+          expect(backend.planePatches, [
+            {'extent': dragged.toList()},
+            {'fit_extent': true},
+          ]);
+          expect(extent(tester), const PlaneExtent(-7, -7, 7, 7));
+          await tester.tap(find.text('Cancel'));
+          await settle(tester);
+          await settle(tester);
+          expect(backend.planePatches, hasLength(3));
+          expect(backend.planePatches.last, containsPair('extent', first.toList()));
+          expect(extent(tester), first);
+        });
+
+        testWidgets('Cancel waits for a size that is on its way', (tester) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: sized, around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          await tester.tap(find.text('Cancel'));
+          await settle(tester);
+          expect(backend.planePatches, hasLength(1));
+          gate.complete();
+          gate = null;
+          await settle(tester);
+          await settle(tester);
+          expect(backend.planePatches, hasLength(2));
+          expect(extent(tester), first);
+        });
+
+        testWidgets('an offset typed while a size is on its way is sent, also when Confirm comes first', (tester) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: sized, around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).onOffsetChanged!(50);
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.tap(find.text('Confirm'));
+          await settle(tester);
+          expect(backend.planePatches, hasLength(1));
+          gate.complete();
+          gate = null;
+          await settle(tester);
+          await settle(tester);
+          expect(backend.planePatches, [
+            {'extent': dragged.toList()},
+            {'offset': 50.0},
+          ]);
+        });
+
+        testWidgets('Cancel puts the size back also when the screen is left before the server answers', (tester) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: sized, around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          await tester.tap(find.text('Cancel'));
+          await settle(tester);
+          await tester.pumpWidget(const SizedBox());
+          gate.complete();
+          gate = null;
+          await settle(tester);
+          expect(backend.planePatches, hasLength(2));
+          expect(backend.planePatches.last, containsPair('extent', first.toList()));
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('Edit waits for a size on its way, so Cancel keeps it; one that is refused is not what Cancel puts back', (tester) async {
+          for (final refusal in [null, 'The plane is too small']) {
+            Completer<void>? gate = Completer();
+            final backend = await openPart(tester, features: sized, around: (request) async {
+              if (request.method == 'PATCH') await gate?.future;
+            });
+            backend.planeRefusal = refusal;
+            await _tapTreeRow(tester, row);
+            viewport(tester).onPlaneResized!('feature-3', dragged);
+            await tester.pump();
+            await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+            await settle(tester);
+            expect(find.text('Edit Plane'), findsNothing);
+            backend.planeRefusal = null;
+            gate.complete();
+            gate = null;
+            await settle(tester);
+            await settle(tester);
+            expect(find.text('Edit Plane'), findsOneWidget);
+            await tester.tap(find.text('Cancel'));
+            await settle(tester);
+            await settle(tester);
+            final wanted = refusal == null ? dragged : first;
+            expect(backend.planePatches.last, containsPair('extent', wanted.toList()));
+            expect(extent(tester), wanted);
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 1));
+          }
+        });
+
+        /// Confirms the Plane panel with a size and then offset 50 on their way, and asks to edit feature [next]. The second answer lets the
+        /// server go on.
+        Future<(_FakeDocumentBackend, void Function())> confirmThenEdit(WidgetTester tester, String next) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: sized, around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          final tree = _TreeProbe(tester);
+          final (editRow, target) = (tree.view.onRowEdit!, tree.model.visibleRows().firstWhere((r) => r.key == '#feature:$next'));
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          final panel = tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel));
+          panel.onOffsetChanged!(50);
+          await tester.pump(const Duration(milliseconds: 600));
+          panel.onConfirm();
+          await settle(tester);
+          editRow(target);
+          await settle(tester);
+          return (backend, () {
+            gate?.complete();
+            gate = null;
+          });
+        }
+
+        testWidgets('Edit right after Confirm opens on the confirmed offset, and Cancel keeps it', (tester) async {
+          final (backend, release) = await confirmThenEdit(tester, 'feature-3');
+          expect(find.byType(CreatePlanePanel), findsNothing);
+          release();
+          await settle(tester);
+          await settle(tester);
+          expect(tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).initialOffset, 50);
+          tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).onCancel();
+          await settle(tester);
+          await settle(tester);
+          expect(backend.planePatches.last, containsPair('offset', 50.0));
+          expect(backend.planePatches.last, containsPair('extent', dragged.toList()));
+        });
+
+        testWidgets('the edit of an earlier feature, asked for right after Confirm, stays rolled back', (tester) async {
+          final (backend, release) = await confirmThenEdit(tester, 'feature-2');
+          expect(find.byType(ExtrudePanel), findsNothing);
+          release();
+          await settle(tester);
+          await settle(tester);
+          expect(find.byType(ExtrudePanel), findsOneWidget);
+          expect(backend.meshExcludedIds.last, ['feature-3']);
+          final dynamic state = tester.state(find.byType(PartScreen));
+          expect(state.debugFeatureEditState, (panelOpen: true, record: true));
+        });
+
+        testWidgets('an offset refused after Confirm says so, also when the model is built again after it', (tester) async {
+          Completer<void>? gate = Completer();
+          final backend = await openPart(tester, features: [
+            for (final f in sized) {...f, 'locked': true},
+            {...sized.first, 'id': 'feature-4', 'locked': false},
+          ], around: (request) async {
+            if (request.method == 'PATCH') await gate?.future;
+          });
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          final panel = tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel));
+          panel.onOffsetChanged!(50);
+          await tester.pump(const Duration(milliseconds: 600));
+          panel.onConfirm();
+          backend.planeRefusal = 'No plane there';
+          final meshes = backend.meshRequests.length;
+          gate.complete();
+          gate = null;
+          await settle(tester);
+          await settle(tester);
+          expect(backend.planePatches, hasLength(2));
+          expect(backend.meshRequests.length, greaterThan(meshes), reason: 'rolled forward');
+          expect(find.textContaining('No plane there'), findsOneWidget);
+        });
+
+        testWidgets('Resize is not offered while a tool holds the selection', (tester) async {
+          await openPart(tester, features: sized);
+          await tapStartCommand(tester, 'Measure', tab: 'evaluate');
+          await settle(tester);
+          viewport(tester).onCreatePlaneTap!('feature-3');
+          await settle(tester);
+          expect(find.text('Create Sketch on Plane'), findsOneWidget);
+          expect(find.text('Resize'), findsNothing);
+        });
+
+        testWidgets('Confirm keeps it', (tester) async {
+          final backend = await openPart(tester, features: sized);
+          await edit(tester);
+          viewport(tester).onPlaneResized!('feature-3', dragged);
+          await settle(tester);
+          await tester.tap(find.text('Confirm'));
+          await settle(tester);
+          expect(backend.planePatches, hasLength(1));
+          expect(extent(tester), dragged);
+        });
+
+        testWidgets('a server from before it: 20 mm as ever, no Resize, no handles and no Fit size', (tester) async {
+          await openPart(tester, features: [
+            for (final f in sized) {...f}..remove('extent'),
+          ]);
+          expect(extent(tester), const PlaneExtent.square(20));
+          await edit(tester);
+          expect(resizable(tester), isNull);
+          expect(find.text('Fit size'), findsNothing);
+          await tester.tap(find.text('Confirm'));
+          await settle(tester);
+          viewport(tester).onCreatePlaneTap!('feature-3');
+          await settle(tester);
+          expect(find.text('Resize'), findsNothing);
+          await tester.tapAt(const Offset(5, 5));
+          await settle(tester);
+          viewport(tester).onSelectionToggle!(const SelectionEntityRef(kind: SelectionEntityKind.createPlane, planeFeatureId: 'feature-3'));
+          await settle(tester);
+          expect(resizable(tester), isNull);
+        });
+      });
 
       // Origin O3a (docs/origin-scope.md section 7): the Origin point and axes as picks of the feature tools and Measure, and their rows.
       group('Origin O3a', () {

@@ -32,6 +32,7 @@ import 'mouse_navigation.dart';
 import '../sketch/marquee_selection.dart' show kCrossingBoxColor;
 import 'orbit_camera.dart';
 import 'orthographic_camera.dart';
+import 'plane_resize.dart';
 import 'reference_planes.dart';
 import 'presentation_mode.dart' show Turntable;
 import 'input_debug.dart';
@@ -372,6 +373,12 @@ class PartViewport extends StatefulWidget {
   /// planes keep first claim on a tap, same precedence they already had
   /// before created Planes existed).
   final void Function(String featureId)? onCreatePlaneTap;
+
+  /// Which of [createPlanes] has the handles that size it (`plane_resize.dart`), if any.
+  final String? resizablePlaneFeatureId;
+
+  /// A drag of one of those handles ended, with the plane at [extent]. While it lasts the plane follows the pointer in here only.
+  final void Function(String featureId, PlaneExtent extent)? onPlaneResized;
 
   /// C3: which created Plane (if any) renders with [ResolvedPlaneGeometry]'s
   /// brighter "selected" tint - mirrors [selectedPlane]'s own
@@ -1181,6 +1188,8 @@ class PartViewport extends StatefulWidget {
     this.sketchEntityColors = const {},
     this.originWorldPoint,
     this.createPlanes = const {},
+    this.resizablePlaneFeatureId,
+    this.onPlaneResized,
     this.onCreatePlaneTap,
     this.selectedCreatePlaneFeatureId,
     this.sketchPlaneBasis,
@@ -1337,6 +1346,22 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _sectionDragPointerId = pointerId;
     _sectionDragSectionId = sectionId;
   }
+
+  /// Lets a test without a GPU use the viewport as if it had one: everything but the scene's own picture is there.
+  @visibleForTesting
+  static bool debugWorkWithoutGpu = false;
+
+  @visibleForTesting
+  Map<PlaneHandle, Offset> get debugPlaneHandlePlaces => _planeHandlePlaces(_viewportSize);
+  @visibleForTesting
+  PlaneExtent? get debugPlaneResizeExtent => _planeResize == null ? null : _planeResizeExtent;
+  @visibleForTesting
+  HoverHit? debugHitAt(Offset at) => _hitAt(at);
+
+  /// Where [point], in the open part's own space, is on the screen.
+  @visibleForTesting
+  Offset? debugScreenOf(vm.Vector3 point) =>
+      worldToScreenFocused(_camera.cameraFor(_viewportSize), _viewportSize, widget.focusWorldTransformMatrix, point);
 
   /// Assembly support Phase 5: [debugForceSectionDrag]'s component-gizmo
   /// sibling, for the identical stuck-touch-state regression class applied
@@ -2431,6 +2456,14 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       _activeTouches.clear();
       _hadMultiTouch = false;
     }
+    // The same for the handles of a made plane, or when the plane itself is gone.
+    if (_planeResize case final drag?
+        when widget.resizablePlaneFeatureId != drag.featureId || !widget.createPlanes.containsKey(drag.featureId)) {
+      _clearPlaneResize();
+      _activeTouches.clear();
+      _hadMultiTouch = false;
+      setState(_syncCreatePlaneNodes);
+    }
     // Assembly support Phase 5: defensive clear if the gizmo's own target
     // disappears mid-drag (e.g. the selection was cleared elsewhere while a
     // pointer was still down) - mirrors the section-gizmo clear just above,
@@ -2475,7 +2508,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (widget.createPlanes != oldWidget.createPlanes ||
         widget.hiddenCreatePlanes != oldWidget.hiddenCreatePlanes ||
         widget.selectedCreatePlaneFeatureId != oldWidget.selectedCreatePlaneFeatureId ||
-        widget.selectedEntities != oldWidget.selectedEntities) {
+        widget.selectedEntities != oldWidget.selectedEntities ||
+        widget.focusWorldTransformMatrix != oldWidget.focusWorldTransformMatrix) {
       setState(_syncCreatePlaneNodes);
     }
     final sketchPlaneChanged = !sameSketchPlaneBasis(widget.sketchPlaneBasis, oldWidget.sketchPlaneBasis);
@@ -3863,6 +3897,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// [Node] per resolvable CreatePlaneFeature, rebuilt wholesale on every
   /// genuine content change per the widget's own contract.
   void _syncCreatePlaneNodes() {
+    final focus = widget.focusWorldTransformMatrix;
+    _camera.madePlaneCorners = [
+      for (final MapEntry(:key, :value) in widget.createPlanes.entries)
+        for (final corner in _planeAsDrawn(key, value).corners) focus == null ? corner : focus.transformed3(corner),
+    ];
     final scene = _scene;
     if (scene == null) return;
     for (final node in _createPlaneNodes.values) {
@@ -3882,10 +3921,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       ])
         entry.key: (buildCreatePlaneNode(
           entry.key,
-          entry.value.origin,
-          entry.value.xAxis,
-          entry.value.yAxis,
-          entry.value.normal,
+          _planeAsDrawn(entry.key, entry.value),
           selected: _isCreatePlaneSelected(entry.key),
           ghost: !widget.createPlanes.containsKey(entry.key),
         )..localTransform = focusTransform * _createPlaneNodeLocalTransform(entry.value)),
@@ -4145,6 +4181,75 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         widget.onSectionGizmoDragUpdate?.call(sectionId, startOrigin, newNormal);
         break;
     }
+  }
+
+  /// The drag of a made plane's handle, the pointer that owns it, and the size it has come to. Owned as the section gizmo's drag is, with
+  /// its fixes: see [_sectionDragPointerId] and [_tryBeginSectionGizmoDrag].
+  PlaneResizeDrag? _planeResize;
+  int? _planeResizePointerId;
+  PlaneExtent? _planeResizeExtent;
+
+  /// The made plane that can be sized now, as it is drawn.
+  ResolvedPlaneGeometry? get _resizablePlane {
+    if (widget.sketchPlaneBasis != null || _activeSpaceCursor != null) return null;
+    final id = widget.resizablePlaneFeatureId;
+    final plane = id == null ? null : widget.createPlanes[id];
+    return plane == null ? null : _planeAsDrawn(id!, plane);
+  }
+
+  /// [plane] at the size a drag has given it.
+  ResolvedPlaneGeometry _planeAsDrawn(String featureId, ResolvedPlaneGeometry plane) {
+    final extent = _planeResizeExtent;
+    return extent != null && _planeResize?.featureId == featureId ? plane.withExtent(extent) : plane;
+  }
+
+  Map<PlaneHandle, Offset> _planeHandlePlaces(Size size) {
+    final plane = _resizablePlane;
+    return plane == null ? const {} : planeHandlePlaces(_camera.cameraFor(size), size, plane, focus: widget.focusWorldTransformMatrix);
+  }
+
+  /// Takes the handle under a press, if any: the press is then no orbit, no tap and no box. Only the first finger of a gesture does, as for the
+  /// section gizmo ([_tryBeginSectionGizmoDrag]), so that two fingers still zoom.
+  bool _tryBeginPlaneResize(Offset at, PointerDownEvent event) {
+    if (_planeResize != null || _activeTouches.isNotEmpty) return false;
+    final plane = _resizablePlane;
+    if (plane == null) return false;
+    final precise = event.kind == PointerDeviceKind.mouse || event.kind == PointerDeviceKind.trackpad;
+    final handle = hitTestPlaneHandles(_planeHandlePlaces(_viewportSize), at, touch: !precise);
+    if (handle == null) return false;
+    final camera = _camera.cameraFor(_viewportSize);
+    final drag = PlaneResizeDrag.begin(
+      widget.resizablePlaneFeatureId!,
+      handle,
+      plane,
+      ray: _toLocalRay(camera.screenPointToRay(at, _viewportSize)),
+      camera: camera,
+      viewSize: _viewportSize,
+      focus: widget.focusWorldTransformMatrix,
+    );
+    if (drag == null) return false;
+    setState(() {
+      _planeResize = drag;
+      _planeResizePointerId = event.pointer;
+      _planeResizeExtent = plane.extent;
+    });
+    return true;
+  }
+
+  void _updatePlaneResize(Offset at) {
+    final ray = _toLocalRay(_camera.cameraFor(_viewportSize).screenPointToRay(at, _viewportSize));
+    final extent = _planeResize?.extentAt(ray);
+    if (extent == null || extent == _planeResizeExtent) return;
+    setState(() {
+      _planeResizeExtent = extent;
+      _syncCreatePlaneNodes();
+    });
+  }
+
+  void _clearPlaneResize() {
+    _planeResize = null;
+    _planeResizePointerId = null;
+    _planeResizeExtent = null;
   }
 
   /// Assembly support Phase 5: [_tryBeginSectionGizmoDrag]'s component-gizmo
@@ -5248,7 +5353,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // first, ahead of every other tap target below, same "this panel is
     // live for the whole time it's open" precedence [MoveBodyPanel]'s own
     // rotation-axis pick already has. Tries, in order: a fixed reference
-    // plane, an existing created Plane, then a planar Body face (a curved
+    // plane, an existing created Plane in front of the model, then a planar Body face (a curved
     // face is silently rejected - falls through to whatever this tap would
     // ordinarily hit instead, mirroring how a curved-face tap already has
     // no effect for Create Plane's own `offsetFace` mode).
@@ -5264,14 +5369,6 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         );
         return;
       }
-      final createHit = hitTestCreatePlanes(localRay, widget.createPlanes);
-      if (createHit != null) {
-        final geometry = widget.createPlanes[createHit.featureId];
-        if (geometry != null) {
-          widget.onSectionPlacementTap!(geometry.origin, geometry.normal);
-          return;
-        }
-      }
       final faceHit = hitTestBodies(
         ray: localRay,
         viewportSize: _viewportSize,
@@ -5281,6 +5378,16 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         orthographicHalfHeight: _orthographicHalfHeightOf(camera),
         fovRadiansY: _perspectiveFovOf(camera),
       );
+      // A created Plane may be as large as the part, so it is picked over the model as everywhere, and never through it.
+      final hidesPlane = faceHit != null && !widget.bodiesHidden;
+      final createHit = _createPlaneHit(localRay, overModel: hidesPlane);
+      if (createHit != null && (!hidesPlane || createHit.rayT * ray.direction.length <= faceHit.rayT)) {
+        final geometry = widget.createPlanes[createHit.featureId];
+        if (geometry != null) {
+          widget.onSectionPlacementTap!(geometry.origin, geometry.normal);
+          return;
+        }
+      }
       if (faceHit != null && faceHit.entity.kind == SelectionEntityKind.face) {
         final normal = _bodyFaceNormal(faceHit.entity.bodyId, faceHit.entity.id);
         if (normal != null) {
@@ -5299,6 +5406,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           return;
         }
       }
+      // A curved face with a Plane behind it: not that Plane's ordinary tap either, which would open its menu.
+      if (createHit != null) return;
       // Missed every valid placement target - falls through to this tap's
       // ordinary meaning below, same as every other picking flow in this
       // app when a tap lands on empty space or an ineligible target.
@@ -5318,7 +5427,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       drawCursorMode: widget.drawCursorMode,
       hasSketchPlane: widget.sketchPlaneBasis != null,
     );
-    final createPlaneHit = hitTestCreatePlanes(localRay, widget.createPlanes);
+    var createPlaneHit = _createPlaneHit(localRay, overModel: pivotHit != null);
+    if (!widget.planesFirst && createPlaneHit != null && pivotHit != null && pivotHit.distance < createPlaneHit.rayT * scale) createPlaneHit = null;
     if (setsPivot) {
       final planeDistances = [
         if (hit != null) hit.rayT * scale,
@@ -5590,6 +5700,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       _handlePointerDown(event);
       return;
     }
+    // A made plane's handles: as the section gizmo's.
+    if (_tryBeginPlaneResize(event.localPosition, event)) {
+      _handlePointerDown(event);
+      return;
+    }
     // Assembly support Phase 5: the Move/Rotate gizmo's own handle grab -
     // same "checked first, ahead of everything else" precedence as the
     // section gizmo just above (a manipulator grab always wins over
@@ -5703,6 +5818,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // this one's real motion too, not a stale anchor point.
       if (event.kind != PointerDeviceKind.mouse) _activeTouches[event.pointer] = event.localPosition;
       _updateSectionGizmoDrag(event.localPosition);
+      return;
+    }
+    if (_planeResize != null && event.pointer == _planeResizePointerId) {
+      if (event.kind != PointerDeviceKind.mouse) _activeTouches[event.pointer] = event.localPosition;
+      _updatePlaneResize(event.localPosition);
       return;
     }
     // Assembly support Phase 5: same pointer-ownership gating as the
@@ -5847,6 +5967,18 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         _syncSectionNodes();
       });
       widget.onSectionGizmoDragEnd?.call();
+      return;
+    }
+    if (_planeResize case final drag? when event.pointer == _planeResizePointerId) {
+      if (event.kind != PointerDeviceKind.mouse) {
+        _activeTouches.remove(event.pointer);
+        if (_activeTouches.isEmpty) _hadMultiTouch = false;
+      }
+      final extent = _planeResizeExtent;
+      setState(_clearPlaneResize);
+      // Whoever owns the plane gives it the new size in the same frame.
+      if (extent != null && extent != drag.plane.extent) widget.onPlaneResized?.call(drag.featureId, extent);
+      setState(_syncCreatePlaneNodes);
       return;
     }
     // Assembly support Phase 5: same pointer-ownership gating as the
@@ -6060,7 +6192,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   MouseCursor get _viewportMouseCursor {
     final navAction = _mouseNavAction;
     if (navAction != null) return mouseNavCursor(navAction);
-    if (_sectionDragHandle != null || _componentGizmoDragHandle != null) return SystemMouseCursors.grabbing;
+    if (_sectionDragHandle != null || _componentGizmoDragHandle != null || _planeResize != null) return SystemMouseCursors.grabbing;
     if (_activeSpaceCursor != null || widget.drawCursorMode && !widget.suppressDrawCursor) return SystemMouseCursors.precise;
     return SystemMouseCursors.basic;
   }
@@ -6565,6 +6697,16 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         border: overModel && !widget.planesFirst ? _referencePlaneHalfSize * kReferencePlaneBorderPx / referencePlaneHalfSizePx(_viewportSize) : null,
       );
 
+  /// The made plane under [localRay]. One may cover a whole face, so [overModel] only its border is picked, as an Origin plane's.
+  CreatePlaneHit? _createPlaneHit(vm.Ray localRay, {required bool overModel}) {
+    if (!overModel || widget.planesFirst) return hitTestCreatePlanes(localRay, widget.createPlanes);
+    final camera = _camera.cameraFor(_viewportSize);
+    return hitTestCreatePlanes(localRay, widget.createPlanes, where: (plane, point) {
+      final distance = planeBorderDistancePx(camera, _viewportSize, plane, point, focus: widget.focusWorldTransformMatrix);
+      return distance != null && distance <= kReferencePlaneBorderPx;
+    });
+  }
+
   HoverHit? _hoverHitTestPlanes(vm.Ray worldRay, vm.Ray localRay, {required bool overModel}) {
     if (!widget.selectionFilter.plane) return null;
     // Origin O3a (code review): the default planes are the focused part's under Make Focus, so they are hit in its frame (the local
@@ -6581,7 +6723,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     }
     // Origin O4 (code review): a picker that takes only the Origin planes (New Mate) leaves created Planes out.
     if (!widget.selectionFilter.createPlane) return null;
-    final createHit = hitTestCreatePlanes(localRay, widget.createPlanes);
+    final createHit = _createPlaneHit(localRay, overModel: overModel);
     if (createHit == null) return null;
     return HoverHit(
       entity: SelectionEntityRef(kind: SelectionEntityKind.createPlane, planeFeatureId: createHit.featureId),
@@ -8444,7 +8586,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         if (plane == null || entity.occurrenceId.isNotEmpty) return null;
         return _buildPlaneHighlightNode(
           referencePlaneTransform(plane, _referencePlaneHalfSize, focus: widget.focusWorldTransformMatrix),
-          referencePlaneSize / 2,
+          doubleSidedQuadBuffers(referencePlaneSize / 2),
           color,
           name: _referencePlaneHighlightName(plane),
         );
@@ -8452,8 +8594,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         final geometry = widget.createPlanes[entity.planeFeatureId];
         if (geometry == null) return null;
         return _buildPlaneHighlightNode(
-          createPlaneTransform(geometry.origin, geometry.xAxis, geometry.yAxis, geometry.normal),
-          createPlaneSize / 2,
+          (widget.focusWorldTransformMatrix ?? vm.Matrix4.identity()) * _createPlaneNodeLocalTransform(geometry) as vm.Matrix4,
+          doubleSidedRectangleBuffers(_planeAsDrawn(entity.planeFeatureId, geometry).localBorder),
           color,
         );
       case SelectionEntityKind.sketchText:
@@ -8500,13 +8642,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// C5: a flat, single-color quad at [transform] - the hover-highlight
   /// counterpart to [buildReferencePlaneNode]/[buildCreatePlaneNode] (which
   /// only ever render their own fixed unselected/selected tints, not an
-  /// arbitrary [color]), reusing the same [doubleSidedQuadBuffers] geometry
-  /// those build from.
-  Node _buildPlaneHighlightNode(vm.Matrix4 transform, double halfSize, vm.Vector4 color, {String name = 'plane-highlight'}) {
+  /// arbitrary [color]), from the same [buffers] those build from.
+  Node _buildPlaneHighlightNode(vm.Matrix4 transform, DoubleSidedQuadBuffers buffers, vm.Vector4 color, {String name = 'plane-highlight'}) {
     final material = NormalDepthUnlitMaterial()
       ..alphaMode = AlphaMode.blend
       ..baseColorFactor = color;
-    final buffers = doubleSidedQuadBuffers(halfSize);
     final geometry = MeshGeometry.fromArrays(
       positions: buffers.positions,
       normals: buffers.normals,
@@ -8535,9 +8675,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       );
     }
     final gpuUnavailable = _gpuUnavailable;
-    if (gpuUnavailable != null && widget.spaceCursor == null) return gpuUnavailableMessage(context, gpuUnavailable);
+    if (gpuUnavailable != null && widget.spaceCursor == null && !debugWorkWithoutGpu) return gpuUnavailableMessage(context, gpuUnavailable);
     final scene = _scene;
-    if (scene == null && gpuUnavailable == null) {
+    if (scene == null && gpuUnavailable == null && !debugWorkWithoutGpu) {
       return const Center(child: CircularProgressIndicator());
     }
     // Clipped to the viewport's own box: the overlay painters (dimensions, constraint glyphs) draw wherever the camera projects
@@ -8562,6 +8702,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         // The rotation pivot's marker: null when none is set or it is behind the camera.
         final pivotMarkerScreen =
             _touchPivot == null ? null : worldToScreen(_camera.cameraFor(size), size, _touchPivot!);
+        final planeHandles = _planeHandlePlaces(size);
         final space = widget.spaceCursor;
         if (space != null) space.viewChanged(CameraSketchView(_camera, size));
         return Stack(
@@ -8705,6 +8846,14 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                         : const {},
                     selected: originItemIdsOf(widget.selectedEntities, occurrenceId: inHandOrigin.path),
                   ),
+                ),
+              ),
+            if (planeHandles.isNotEmpty)
+              IgnorePointer(
+                child: CustomPaint(
+                  key: const ValueKey('plane-handles'),
+                  size: size,
+                  painter: PlaneHandlesPainter(places: planeHandles, held: _planeResize?.handle),
                 ),
               ),
             if (pivotMarkerScreen != null)

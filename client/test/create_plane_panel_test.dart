@@ -182,4 +182,27 @@ void main() {
       expect(cancelled, isTrue);
     });
   });
+
+  testWidgets('Fit size is there only where the plane can be sized, and asks for it', (tester) async {
+    var asked = 0;
+    for (final onFitSize in [null, () => asked++]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CreatePlanePanel(
+              mode: CreatePlaneMode.midplane,
+              initialOffset: 0,
+              onOffsetChanged: (_) {},
+              onConfirm: () {},
+              onCancel: () {},
+              onFitSize: onFitSize,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Fit size'), onFitSize == null ? findsNothing : findsOneWidget);
+    }
+    await tester.tap(find.text('Fit size'));
+    expect(asked, 1);
+  });
 }

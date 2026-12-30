@@ -1587,6 +1587,7 @@ def _feature_to_dict(feature: Feature) -> dict:
                 for key, ref in (("sketch_3d_line_ref", feature.sketch_3d_line_ref), ("sketch_3d_point_ref", feature.sketch_3d_point_ref))
                 if ref is not None
             },
+            **({"extent": list(feature.extent)} if feature.extent is not None else {}),
         }
     if isinstance(feature, CurveFeature):
         return {
@@ -2012,6 +2013,8 @@ def _feature_from_dict(data: dict) -> Feature:
             distance=_require(data, "distance"),
         )
     if feature_type == "create_plane":
+        from app.document.plane_extent import saved_extent  # here, not above: it needs OCCT, and this module does not
+
         return CreatePlaneFeature(
             id=feature_id,
             plane_type=PlaneType(_require(data, "plane_type")),
@@ -2026,6 +2029,7 @@ def _feature_from_dict(data: dict) -> Feature:
             curve_parameter=data.get("curve_parameter"),
             sketch_3d_line_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_line_ref"]) if data.get("sketch_3d_line_ref") else None,
             sketch_3d_point_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_point_ref"]) if data.get("sketch_3d_point_ref") else None,
+            extent=saved_extent(data["extent"]) if data.get("extent") else None,
         )
     if feature_type == "curve":
         return CurveFeature(

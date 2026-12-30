@@ -5027,3 +5027,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **Plane:** a 3D sketch's line and one of its ends (or the Origin it starts at) make a plane square to the line there (`sketch_3d_line_ref` with `sketch_3d_point_ref`).
 - **The 404:** a tap in Select, a draw tool or Dimension on another sketch's point or curve (2D or 3D; a draw tool takes points only) makes a pinned reference that follows it, and uses that. Convert takes from 3D sketches too. `convert_sketch_entities` in `router.py`.
 - VR shows and rebuilds such a plane; it cannot make one yet. Tests: `test_create_plane_sketch_3d.py`, `test_convert_sketch_entities.py`, `sketch_controller_test.dart`, `part_screen_sketch_3d_test.dart`. Open: a phone, the owner's files, how it feels to pick.
+
+## 2026-12-29 — Planes made with New Plane: a size that suits the part, and handles (bug report of 29 Dec, brief C)
+
+- A made plane has a size, `extent` (its own axes, mm), worked out by the server when it is made (`backend/app/document/plane_extent.py`, the rules and their constants), saved, and never changed by itself. It is only how the plane is drawn and picked: a resize rebuilds nothing. Older files get theirs when the part is first answered.
+- `PATCH .../create-plane-features/{id}` takes `extent` or `fit_extent`; alone they skip the checks, so a plane whose reference is lost can be sized. `plane.extent` in `api_features`.
+- **App:** Resize in the plane's menu, or the Plane panel, shows handles (`client/lib/viewport3d/plane_resize.dart`); one `PATCH` when one is let go of. The panel has Fit size. Inside a made plane what is behind it is picked; within 12 px of its border, and over nothing, the plane.
+- Tests: `test_plane_extent.py`, `plane_resize_test.dart` (gestures too: `PartViewportState.debugWorkWithoutGpu` lets the viewport's pointers be tested with no GPU), `create_plane_geometry_3d_test.dart`, `part_screen_test.dart` ("the size of a made plane").
+- Open: a phone (how the handles feel, whether the sizes look right), the owner's files. VR does not use the size yet.

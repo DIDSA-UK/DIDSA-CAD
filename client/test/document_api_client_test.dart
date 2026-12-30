@@ -1685,6 +1685,31 @@ void main() {
       expect(capturedBody, {'offset': 20.0});
     });
 
+    test('updateCreatePlaneFeature sends a size alone, or asks for one, and reads the answer', () async {
+      final bodies = <Map<String, dynamic>>[];
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return jsonResponse({
+            'type': 'create_plane',
+            'id': 'plane-1',
+            'locked': false,
+            'produces': 'plane',
+            'extent': [-1, -2.5, 3, 4],
+          }, status: 200);
+        }),
+      );
+      final answer = await client.updateCreatePlaneFeature('part-1', 'plane-1', extent: [-1, -2.5, 3, 4]);
+      await client.updateCreatePlaneFeature('part-1', 'plane-1', fitExtent: true);
+      expect(bodies, [
+        {
+          'extent': [-1, -2.5, 3, 4],
+        },
+        {'fit_extent': true},
+      ]);
+      expect(answer.extent, [-1.0, -2.5, 3.0, 4.0]);
+    });
+
     test('createCreatePlaneFeature sends both face_refs entries for midplane', () async {
       Map<String, dynamic> capturedBody = {};
       final client = DocumentApiClient(
