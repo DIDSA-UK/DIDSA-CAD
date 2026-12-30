@@ -7,7 +7,7 @@ Method: `docs/how-we-build.md`. Base commits, which the line ranges are for: DID
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
 | **0** | Misshapen letters, lost holes, the panel losing what was typed | (the planner) | | DIDSA-CAD | | Built, in the PR that brings this document |
-| **A** | The server lays out the text itself: real letter height, lines, alignment, spacing, bold and italic, symbols | Strongest, medium | A shared API; the geometry is proven (below) | DIDSA-CAD | 0 merged | Not started |
+| **A** | The server lays out the text itself: real letter height, lines, alignment, spacing, bold and italic, symbols | Strongest, medium | A shared API; the geometry is proven (below) | DIDSA-CAD | 0 merged | Built, PR #597 |
 | **B** | The app's Text panel for all of that, and a live preview | Mid-tier, high | Settled; three files, and two very large ones touched in a few places | DIDSA-CAD | A merged | Not started |
 | **C** | The same in VR, and changing a text after it is placed | Mid-tier, high | Follows B's rules | Both: the code is in DIDSA-VR; DIDSA-CAD has the brief and the test backend | A merged | Not started |
 | **D** | Text that follows a curve, server and app | Strongest, medium | Asked for by the owner; settled below, but not tried | DIDSA-CAD | B merged, and Wrap's A | Not started |
@@ -96,7 +96,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 
 - **No support for older files or older servers is wanted** (owner, 30 Dec 2026): no migration, no fallback for a missing field in a saved file beyond a plain default, no feature flag.
 - A Text is one entity with one real Point, its anchor. Its outlines are never saved: the server works them out, and `GET .../texts/{id}/preview` gives them as polygons, placed in the sketch.
-- A font file may be edited only if its licence reserves no name: read the first line of its licence file.
+- A font file may be edited only if its licence reserves no name: read the first lines of its licence file (PT Sans' says so on the second).
 - A profile carries `islands`: the pieces of a Text that stand in its holes (the middle of an "o" cut in a plate, the "c" in "©"). Whatever fills a profile goes through `with_islands(profiles)` (`backend/app/sketch/profile.py`), or those pieces are lost; whatever only follows outlines uses `with_outlined_islands`, which leaves the middles out.
 - `backend/app/sketch/text_geometry.py` is the only file in `app/sketch` that may import OCCT.
 - No code goes from `backend/` to `client/`.
@@ -110,7 +110,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 | `content` | 1 to 500 characters, at least one not a space or line break | `\n` starts a new line; other control characters are refused |
 | `font` | a name from `GET /sketch/text-fonts`, "Open Sans" | |
 | `bold`, `italic` | false | 422 if the font has no such cut |
-| `size` | > 0, 10 | mm, **height of a capital letter** |
+| `size` | 0.001 to 100,000, 10 | mm, **height of a capital letter** |
 | `align` | `left`, `center`, `right`; `left` | which end of the box the anchor is at, and how lines line up with each other |
 | `vertical_align` | `baseline`, `top`, `middle`, `bottom`; `baseline` | where the anchor is up the box: the first line's baseline, the top of its capitals, half way, or the last line's baseline |
 | `letter_spacing` | -50 to 500, 0 | extra room after each letter, in % of `size`; none after the last |
@@ -124,7 +124,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 
 **`POST /sketch/sketches/{id}/texts/preview`** takes the fields of a create and answers as the preview does, saving nothing (`anchor_point_id` must exist).
 
-**A character no bundled font has:** 422, `detail` = `{"type": "text_unsupported_characters", "characters": ["日"], "message": "This font has no 日."}`.
+**A character no bundled font has** (and the create carries no `number`, which an undo sends): 422, `detail` = `{"type": "text_unsupported_characters", "characters": ["日"], "message": "This font has no 日."}`.
 
 ## Brief A. The server lays out the text
 
@@ -153,6 +153,8 @@ And `backend/tests/test_text_shapes.py` whole (2k).
 6. The two routes and the `box`. A saved text with a character no font has still opens: it draws what it can.
 7. **Letters that overlap are joined** (also with `letter_spacing` there: the user should not have to space a text by hand to get a sound solid), while flat (fuse the Faces, then `ShapeUpgrade_UnifySameDomain`), in the solid and in the preview alike. Marcellus "&g" overlaps today and gives an invalid solid; kerning and tight `letter_spacing` will make it common. Test: Marcellus "&g", and "boo" at -40, raised and engraved, valid and with the right volume.
 8. Extend `test_text_shapes.py`: every cut of every family in `TRUE_AREA` (the script prints the numbers; they are per em squared, so allow for the new meaning of `size`).
+
+**As built, where it differs:** an outline's direction alone does not say whether it is a hole (Fira Sans Italic's "0" is drawn the other way round to its "o"), so it is the direction against that of the outlines round it. Ω, µ and ∆ are looked for under both of their codes. ⌀ comes out about two thirds as high as a capital: that is how Noto draws it. With tight `letter_spacing`, the box holds every letter's width, so it is never narrower than nothing.
 
 **Tests, new `test_text_layout.py`:** a capital H is `size` high in every font; "AV" is narrower than "A" and "V" apart in Lato; two lines; each `align` and `vertical_align` puts the box where the table says; letter spacing adds exactly n-1 gaps; mirrored text has the same volume, and an "F" has its stem on the other side; "M8 ⌀10 ±0.1°" draws in every font; "日" is refused with its name; a bold cut a font does not have is refused; everything survives save and open; the unsaved preview equals the saved one.
 

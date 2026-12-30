@@ -2,12 +2,12 @@
 6.2.6) - deliberately its own tiny, OCCT-free module. Every other file in
 `app.sketch` (models/schemas/router/profile) imports nothing from OCCT at
 all - a layering boundary `app.document.extrude`'s own docstring documents
-from the other side ("Knows nothing about Sketch internals..."). Only the
-actual `text_to_brep` conversion genuinely needs OCCT (see
-`app.sketch.text_geometry`), so the font allowlist used for validation in
-`schemas.py`/`models.py` lives here instead, keeping everything except that
-one real OCCT touchpoint import-clean.
+from the other side ("Knows nothing about Sketch internals..."). Only making
+Faces of the letters needs OCCT (see `app.sketch.text_geometry`), so the
+fonts, which `schemas.py` checks names against, live here instead.
 """
+
+from dataclasses import dataclass
 
 # v1: a small backend-bundled allowlist, not arbitrary system/uploaded
 # fonts - sidesteps a font-management UI and per-font licensing surface
@@ -39,7 +39,10 @@ one real OCCT touchpoint import-clean.
 # Rajdhani's "*" and Michroma's "m" each came to a point of no width, which
 # OCCT cannot cut or raise; a dot 1% of the em or less now fills it.
 # Changing a font file is allowed only where its licence reserves no font
-# name, so these stay wrong: Arvo's "§" and "Å", Audiowide's "³", "¼", "¾".
+# name (read past the first line: PT Sans' says so on the second). The slips
+# left in the others are put right when the letters are made: pieces of one
+# letter that overlap are joined (`app.sketch.text_geometry`), and very short
+# lines closed up (`app.sketch.text_layout`).
 # `tests/test_text_shapes.py` measures every font.
 #
 # 3D-viewport Text tool round (`docs/text-tool-3d-viewport-scope.md` §2.2):
@@ -62,34 +65,74 @@ one real OCCT touchpoint import-clean.
 # designed for glyphs to visually overlap/join, which is exactly the
 # shape most likely to produce a self-intersecting or impractically thin
 # (paper-thin extrude wall) outline rather than the clean closed profile
-# per glyph `text_geometry.py` needs - see that module's own docstring
-# for what OCCT's `text_to_brep` has actually been confirmed to produce
-# (one correctly-holed Face per glyph) for every font tested so far, all
-# of them well-behaved sans/serif/slab/display faces.
-FONT_ALLOWLIST: dict[str, str] = {
-    # Simple / general-purpose
-    "Open Sans": "OpenSans-Regular.ttf",
-    "Roboto": "Roboto-Regular.ttf",
-    "Lato": "Lato-Regular.ttf",
-    "Fira Sans": "FiraSans-Regular.ttf",
-    "Barlow": "Barlow-Regular.ttf",
-    "PT Sans": "PTSans-Regular.ttf",
-    # Technical / engineering-drawing register
-    "IBM Plex Serif": "IBMPlexSerif-Regular.ttf",
-    "IBM Plex Mono": "IBMPlexMono-Regular.ttf",
-    "Space Mono": "SpaceMono-Regular.ttf",
-    "Rajdhani": "Rajdhani-Regular.ttf",
-    "Barlow Condensed": "BarlowCondensed-Regular.ttf",
-    "Aldrich": "Aldrich-Regular.ttf",
-    "Michroma": "Michroma-Regular.ttf",
-    "Audiowide": "Audiowide-Regular.ttf",
-    "Arvo": "Arvo-Regular.ttf",
-    "Zilla Slab": "ZillaSlab-Regular.ttf",
-    # Decorative / display
-    "Bebas Neue": "BebasNeue-Regular.ttf",
-    "Bungee": "Bungee-Regular.ttf",
-    "Abril Fatface": "AbrilFatface-Regular.ttf",
-    "Marcellus": "Marcellus-Regular.ttf",
+# per glyph `text_geometry.py` needs.
+#
+# Bold and italic (`docs/text-tool-worker-briefs.md`, session A) are fonts
+# of their own, from the npm packages `@expo-google-fonts/<family>`, for the
+# families that have them. Fira Sans', Open Sans', Roboto's and Space Mono
+# Bold's were cleaned with `check_font.py --fix`.
+
+
+@dataclass(frozen=True)
+class FontFamily:
+    """One font as the user knows it: the file for each cut, or None for a cut it does not have."""
+
+    name: str
+    group: str  # "simple", "technical" or "decorative": how the apps group the list
+    regular: str
+    bold: str | None = None
+    italic: str | None = None
+    bold_italic: str | None = None
+
+    def file(self, bold: bool, italic: bool) -> str | None:
+        if bold and italic:
+            return self.bold_italic
+        return self.bold if bold else self.italic if italic else self.regular
+
+
+def _family(name: str, group: str, stem: str, *, bold: bool = False, italic: bool = False) -> FontFamily:
+    return FontFamily(
+        name=name,
+        group=group,
+        regular=f"{stem}-Regular.ttf",
+        bold=f"{stem}-Bold.ttf" if bold else None,
+        italic=f"{stem}-Italic.ttf" if italic else None,
+        bold_italic=f"{stem}-BoldItalic.ttf" if bold and italic else None,
+    )
+
+
+# In the order to show them.
+FONT_ALLOWLIST: dict[str, FontFamily] = {
+    family.name: family
+    for family in (
+        # General-purpose
+        _family("Open Sans", "simple", "OpenSans", bold=True, italic=True),
+        _family("Roboto", "simple", "Roboto", bold=True, italic=True),
+        _family("Lato", "simple", "Lato", bold=True, italic=True),
+        _family("Fira Sans", "simple", "FiraSans", bold=True, italic=True),
+        _family("Barlow", "simple", "Barlow", bold=True, italic=True),
+        _family("PT Sans", "simple", "PTSans", bold=True, italic=True),
+        # Engineering-drawing register
+        _family("IBM Plex Serif", "technical", "IBMPlexSerif", bold=True, italic=True),
+        _family("IBM Plex Mono", "technical", "IBMPlexMono", bold=True, italic=True),
+        _family("Space Mono", "technical", "SpaceMono", bold=True, italic=True),
+        _family("Rajdhani", "technical", "Rajdhani", bold=True),
+        _family("Barlow Condensed", "technical", "BarlowCondensed", bold=True, italic=True),
+        _family("Aldrich", "technical", "Aldrich"),
+        _family("Michroma", "technical", "Michroma"),
+        _family("Audiowide", "technical", "Audiowide"),
+        _family("Arvo", "technical", "Arvo", bold=True, italic=True),
+        _family("Zilla Slab", "technical", "ZillaSlab", bold=True, italic=True),
+        # Display
+        _family("Bebas Neue", "decorative", "BebasNeue"),
+        _family("Bungee", "decorative", "Bungee"),
+        _family("Abril Fatface", "decorative", "AbrilFatface"),
+        _family("Marcellus", "decorative", "Marcellus"),
+    )
 }
 
 DEFAULT_FONT = "Open Sans"
+
+# Draws any character the chosen font lacks and this one has ("⌀", arrows). Not a font the user can choose. Noto Sans Symbols, cleaned with
+# `check_font.py --fix`.
+SYMBOL_FONT_FILE = "NotoSansSymbols-Regular.ttf"

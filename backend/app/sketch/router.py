@@ -192,6 +192,7 @@ from app.sketch.schemas import (
     TangentConstraintResponse,
     TextContourResponse,
     TextCreate,
+    TextFontResponse,
     TextPreviewResponse,
     TextResponse,
     TextUpdate,
@@ -206,7 +207,9 @@ from app.sketch import reference_dimensions
 from app.sketch.store import all_sketches
 from app.sketch.store import create_sketch as _create_sketch
 from app.sketch.store import get_sketch_or_404 as _get_sketch_or_404
+from app.sketch.text_fonts import FONT_ALLOWLIST
 from app.sketch.text_geometry import place_local_point, text_to_polygons
+from app.sketch.text_layout import MAX_SIZE, MIN_SIZE, TextStyle, lay_out
 
 # `bind_session_id` (not "default" for every caller) is what keeps this
 # router's Sketch state from being shared across every connection to the
@@ -510,6 +513,13 @@ def _text_response(sketch: Sketch, text: TextEntity) -> TextResponse:
         anchor_point_id=text.anchor_point_id,
         rotation_degrees=text.rotation_degrees,
         construction=text.construction,
+        bold=text.bold,
+        italic=text.italic,
+        align=text.align,
+        vertical_align=text.vertical_align,
+        letter_spacing=text.letter_spacing,
+        line_spacing=text.line_spacing,
+        mirrored=text.mirrored,
     )
 
 
@@ -1705,22 +1715,40 @@ def delete_spline(sketch_id: str, spline_id: str) -> DeleteEntityResponse:
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
 
+@router.get("/text-fonts", response_model=list[TextFontResponse])
+def list_text_fonts() -> list[TextFontResponse]:
+    """The fonts a Text can have, in the order to show them."""
+    return [
+        TextFontResponse(name=family.name, group=family.group, bold=family.bold is not None, italic=family.italic is not None)
+        for family in FONT_ALLOWLIST.values()
+    ]
+
+
+def _refuse_undrawable_text(style: TextStyle, *, allow_missing: bool = False) -> None:
+    """422 for a bold or italic the font does not have, and (unless `allow_missing`) for characters no font has."""
+    try:
+        missing = lay_out(style).missing
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if missing and not allow_missing:
+        detail = {"type": "text_unsupported_characters", "characters": list(missing), "message": f"This font has no {', '.join(missing)}."}
+        raise HTTPException(status_code=422, detail=detail)
+
+
+def _text_from(sketch: Sketch, payload: TextCreate) -> TextEntity:
+    """The Text that `payload` describes, not in the sketch yet."""
+    if payload.anchor_point_id not in sketch.points:
+        raise HTTPException(status_code=404, detail="A point it uses is no longer in the sketch")
+    text = TextEntity(id="", **payload.model_dump(exclude={"number"}))
+    _refuse_undrawable_text(text.style(), allow_missing=payload.number is not None)
+    return text
+
+
 @router.post("/sketches/{sketch_id}/texts", response_model=TextResponse, status_code=201)
 def create_text(sketch_id: str, payload: TextCreate) -> TextResponse:
     sketch = _get_sketch_or_404(sketch_id)
-    try:
-        text = sketch.add_text(
-            payload.content,
-            payload.font,
-            payload.size,
-            payload.anchor_point_id,
-            rotation_degrees=payload.rotation_degrees,
-            construction=payload.construction,
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="A point it uses is no longer in the sketch") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _text_from(sketch, payload)
+    text = sketch.add_text(**payload.model_dump(exclude={"number"}))
     _restore_number(sketch, text.id, payload)
     return _text_response(sketch, text)
 
@@ -1741,16 +1769,12 @@ def get_text(sketch_id: str, text_id: str) -> TextResponse:
 def update_text(sketch_id: str, text_id: str, payload: TextUpdate) -> TextResponse:
     sketch = _get_sketch_or_404(sketch_id)
     text = _get_text_or_404(sketch, text_id)
-    if payload.content is not None:
-        text.content = payload.content
-    if payload.font is not None:
-        text.font = payload.font
-    if payload.size is not None:
-        text.size = payload.size
-    if payload.rotation_degrees is not None:
-        text.rotation_degrees = payload.rotation_degrees
-    if payload.construction is not None:
-        text.construction = payload.construction
+    changes = payload.model_dump(exclude_none=True)
+    # Only when these change: a file may hold a text this server cannot draw all of, which can still be turned or resized.
+    if changes.keys() & {"content", "font", "bold", "italic"}:
+        _refuse_undrawable_text(dataclasses.replace(text, **changes).style())
+    for name, value in changes.items():
+        setattr(text, name, value)
     return _text_response(sketch, text)
 
 
@@ -1762,25 +1786,14 @@ def delete_text(sketch_id: str, text_id: str) -> DeleteEntityResponse:
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
 
-@router.get("/sketches/{sketch_id}/texts/{text_id}/preview", response_model=TextPreviewResponse)
-def get_text_preview(sketch_id: str, text_id: str) -> TextPreviewResponse:
-    """Every contour of `text_id`'s own current outline, already positioned
-    per its anchor Point/rotation, in sketch-local `(x, y)` - see the Text
-    tool's own scoping notes: no font-outline renderer belongs in the
-    client, so it fetches/caches/draws this real server-tessellated
-    outline instead of approximating one itself. Regenerated fresh on
-    every call (see `app.sketch.text_geometry`'s own docstring) - the
-    client is expected to call this once per content/font/size/rotation
-    change and cache the result locally, not poll it."""
-    sketch = _get_sketch_or_404(sketch_id)
-    text = _get_text_or_404(sketch, text_id)
+def _text_preview(sketch: Sketch, text: TextEntity) -> TextPreviewResponse:
     anchor = sketch.points[text.anchor_point_id]
 
     def placed(local: tuple[float, float]) -> tuple[float, float]:
         return place_local_point(anchor.x, anchor.y, text.rotation_degrees, local[0], local[1])
 
     try:
-        contours = text_to_polygons(text.content, text.font, text.size)
+        contours, box = text_to_polygons(text.style()), lay_out(text.style()).box
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return TextPreviewResponse(
@@ -1790,8 +1803,29 @@ def get_text_preview(sketch_id: str, text_id: str) -> TextPreviewResponse:
                 holes=[[placed(p) for p in hole] for hole in holes],
             )
             for outer, holes in contours
-        ]
+        ],
+        box=[placed(corner) for corner in box],
     )
+
+
+@router.get("/sketches/{sketch_id}/texts/{text_id}/preview", response_model=TextPreviewResponse)
+def get_text_preview(sketch_id: str, text_id: str) -> TextPreviewResponse:
+    """Every contour of `text_id`'s own current outline, already positioned
+    per its anchor Point/rotation, in sketch-local `(x, y)` - see the Text
+    tool's own scoping notes: no font-outline renderer belongs in the
+    client, so it fetches/caches/draws this real server-tessellated
+    outline instead of approximating one itself. The
+    client is expected to call this once per change of the text
+    and cache the result locally, not poll it."""
+    sketch = _get_sketch_or_404(sketch_id)
+    return _text_preview(sketch, _get_text_or_404(sketch, text_id))
+
+
+@router.post("/sketches/{sketch_id}/texts/preview", response_model=TextPreviewResponse)
+def preview_new_text(sketch_id: str, payload: TextCreate) -> TextPreviewResponse:
+    """What `get_text_preview` would answer for a Text made with `payload`. Saves nothing."""
+    sketch = _get_sketch_or_404(sketch_id)
+    return _text_preview(sketch, _text_from(sketch, payload))
 
 
 def _profile_detection_response(sketch: Sketch) -> ProfileDetectionResponse:
@@ -2143,7 +2177,7 @@ def _scale_sketch_for_first_dimension(
 
     for entity in sketch.entities.values():
         if isinstance(entity, TextEntity):
-            entity.size *= scale
+            entity.size = min(max(entity.size * scale, MIN_SIZE), MAX_SIZE)
 
 
 def _reseed_distance_constraint_free_point(

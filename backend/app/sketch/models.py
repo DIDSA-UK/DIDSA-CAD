@@ -48,6 +48,7 @@ from app.sketch.intersections import (
 )
 from app.sketch import numbering as _numbering
 from app.sketch.reference_signature import LineageOrigin, ReferenceDecision, ShapeSignature
+from app.sketch.text_layout import TextStyle
 
 
 class Plane(str, Enum):
@@ -976,16 +977,17 @@ class TextEntity(SketchEntity):
     real, independently addressable, draggable/constrainable Point is
     `anchor_point_id` (the same role Circle's center Point plays) - the
     glyph geometry itself is never persisted as Points, it regenerates
-    fresh from `content`/`font`/`size`/`rotation_degrees` on every read
+    fresh from the fields below on every read
     via `app.sketch.text_geometry.text_to_shape`, the same
     recompute-from-parametric-inputs principle every other feature/
     extrude/fillet in this app already follows.
 
-    `font` is restricted to `app.sketch.text_geometry.FONT_ALLOWLIST` (a
+    `font` is restricted to `app.sketch.text_fonts.FONT_ALLOWLIST` (a
     small backend-bundled set, not arbitrary system/uploaded fonts - see
     that module's own docstring) - enforced at creation/update time, not
     here (a bare dataclass has no validation of its own, matching every
-    other entity in this file).
+    other entity in this file). What the fields mean, and their limits:
+    `app.sketch.schemas.TextCreate`.
 
     `rotation_degrees` is a plain, directly user-set value (unlike
     Ellipse's own `rotation()`, which is *derived* from a second Point) -
@@ -1005,10 +1007,21 @@ class TextEntity(SketchEntity):
     size: float
     anchor_point_id: str
     rotation_degrees: float = 0.0
+    bold: bool = False
+    italic: bool = False
+    align: str = "left"
+    vertical_align: str = "baseline"
+    letter_spacing: float = 0.0
+    line_spacing: float = 1.0
+    mirrored: bool = False
 
     @property
     def type(self) -> str:
         return "text"
+
+    def style(self) -> TextStyle:
+        """What shapes the letters: every field that does not place them. `TextStyle`'s fields have the same names here."""
+        return TextStyle(**{field.name: getattr(self, field.name) for field in fields(TextStyle)})
 
 
 class SketchEntityType(str, Enum):
@@ -2405,10 +2418,17 @@ class Sketch:
         *,
         rotation_degrees: float = 0.0,
         construction: bool = False,
+        bold: bool = False,
+        italic: bool = False,
+        align: str = "left",
+        vertical_align: str = "baseline",
+        letter_spacing: float = 0.0,
+        line_spacing: float = 1.0,
+        mirrored: bool = False,
     ) -> TextEntity:
         """Add a Text entity anchored to an existing Point. `content`/
-        `font`/`size` validation (non-empty, allow-listed font, positive
-        size) happens in `app.sketch.text_geometry.text_to_shape`, called
+        `font`/`size` validation (allow-listed font, positive
+        size) happens in `app.sketch.text_layout.lay_out`, called
         lazily wherever the Text's actual geometry is needed (profile
         detection, extrude, the preview-outline endpoint) rather than
         here - this mirrors every other `add_*` here only validating what
@@ -2427,6 +2447,13 @@ class Sketch:
             anchor_point_id=anchor_point_id,
             rotation_degrees=rotation_degrees,
             construction=construction,
+            bold=bold,
+            italic=italic,
+            align=align,
+            vertical_align=vertical_align,
+            letter_spacing=letter_spacing,
+            line_spacing=line_spacing,
+            mirrored=mirrored,
         )
         self.entities[text.id] = text
         return text

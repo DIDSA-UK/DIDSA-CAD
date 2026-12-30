@@ -134,7 +134,7 @@ jobs:
           path: dist
       - name: Install into the backend's environment and run the core tests
         run: |
-          grep -v -e 'py-slvs @' -e '^ *- pip:$' backend/environment.yml > env-without-py-slvs.yml
+          grep -v 'py-slvs @' backend/environment.yml > env-without-py-slvs.yml
           docker run --rm --user root -v "$PWD:/src" -w /src/backend mambaorg/micromamba:1.5-bookworm bash -euc '
             micromamba install -y -q -n base -f /src/env-without-py-slvs.yml
             eval "$(micromamba shell hook --shell bash)"

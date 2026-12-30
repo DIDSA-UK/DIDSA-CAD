@@ -1,10 +1,12 @@
-from typing import Literal, Union
+import unicodedata
+from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from app.sketch.models import Plane
 from app.sketch.profile import ProfileStatus
 from app.sketch.text_fonts import DEFAULT_FONT, FONT_ALLOWLIST
+from app.sketch.text_layout import MAX_SIZE, MIN_SIZE
 
 
 class _NumberedCreate(BaseModel):
@@ -844,6 +846,37 @@ class SplineUpdate(BaseModel):
     construction: bool | None = None
 
 
+def _check_text_content(content: str) -> str:
+    if not content.strip():
+        raise ValueError("Text content cannot be empty")
+    if any(character != "\n" and unicodedata.category(character) in ("Cc", "Zl", "Zp") for character in content):
+        raise ValueError("Text content cannot have control characters other than a line break")
+    return content
+
+
+def _check_text_font(font: str) -> str:
+    if font not in FONT_ALLOWLIST:
+        raise ValueError(f"Unknown font: {font!r}")
+    return font
+
+
+# The fields of a Text, and the values they may have.
+# A new line starts at each "\n".
+TextContent = Annotated[str, Field(min_length=1, max_length=500), AfterValidator(_check_text_content)]
+TextFont = Annotated[str, AfterValidator(_check_text_font)]
+# Millimetres: the height of a capital letter, the same in every font.
+TextSize = Annotated[float, Field(ge=MIN_SIZE, le=MAX_SIZE)]
+TextRotation = Annotated[float, Field(allow_inf_nan=False)]
+# Which end of the text's box the anchor is at, and how its lines line up with each other.
+TextAlign = Literal["left", "center", "right"]
+# How high in the box the anchor is: the first line's baseline, the top of its capitals, half way up the box, or the last line's baseline.
+TextVerticalAlign = Literal["baseline", "top", "middle", "bottom"]
+# Extra room after each letter but the last, in % of the size.
+TextLetterSpacing = Annotated[float, Field(ge=-50, le=500)]
+# Times the font's own line height.
+TextLineSpacing = Annotated[float, Field(ge=0.5, le=5)]
+
+
 class TextCreate(_NumberedCreate):
     """Create a Text entity anchored to an existing Point - mirrors
     `SplineCreate`: unlike Circle/Arc/Ellipse's existing-vs-computed-point
@@ -851,31 +884,30 @@ class TextCreate(_NumberedCreate):
     `/points` endpoint first), since a Text entity has exactly one Point
     and no derived-from-radius placement to compute. `font` must be one
     of `app.sketch.text_fonts.FONT_ALLOWLIST`'s small backend-bundled set
-    (see `app.sketch.models.TextEntity`'s own docstring for why) -
-    checked here rather than deferred to the (materially more expensive)
-    actual OCCT conversion, so an unknown font is rejected immediately
-    with a clear 422 rather than surfacing later as a confusing failure
-    from profile detection or extrude."""
+    (see `app.sketch.models.TextEntity`'s own docstring for why).
 
-    content: str
+    `mirrored` reverses the finished block left to right about the anchor, before `rotation_degrees` turns it; `align` means what it does
+    without it. The router also refuses `bold` / `italic` where the font has no such cut, and characters no font has. The latter
+    not with a `number`, which an undo sends: it brings back a text from a file, characters and all."""
+
+    content: TextContent
     anchor_point_id: str
-    font: str = DEFAULT_FONT
-    size: float = 10.0
-    rotation_degrees: float = 0.0
+    font: TextFont = DEFAULT_FONT
+    size: TextSize = 10.0
+    rotation_degrees: TextRotation = 0.0
     construction: bool = False
-
-    @model_validator(mode="after")
-    def check_content(self) -> "TextCreate":
-        if not self.content:
-            raise ValueError("Text content cannot be empty")
-        if self.size <= 0:
-            raise ValueError("Text size must be positive")
-        if self.font not in FONT_ALLOWLIST:
-            raise ValueError(f"Unknown font: {self.font!r}")
-        return self
+    bold: bool = False
+    italic: bool = False
+    align: TextAlign = "left"
+    vertical_align: TextVerticalAlign = "baseline"
+    letter_spacing: TextLetterSpacing = 0.0
+    line_spacing: TextLineSpacing = 1.0
+    mirrored: bool = False
 
 
 class TextResponse(_NumberedResponse):
+    """The fields are `TextCreate`'s."""
+
     type: Literal["text"] = "text"
     id: str
     content: str
@@ -884,6 +916,13 @@ class TextResponse(_NumberedResponse):
     anchor_point_id: str
     rotation_degrees: float = 0.0
     construction: bool = False
+    bold: bool = False
+    italic: bool = False
+    align: str = "left"
+    vertical_align: str = "baseline"
+    letter_spacing: float = 0.0
+    line_spacing: float = 1.0
+    mirrored: bool = False
 
 
 class TextUpdate(BaseModel):
@@ -891,28 +930,33 @@ class TextUpdate(BaseModel):
     mirrors EllipseUpdate/SplineUpdate's "construction flag, plus
     whatever fields have no backing solver constraint of their own"
     shape. Every field here is a plain direct edit (see TextEntity's own
-    docstring: none of `content`/`font`/`size`/`rotation_degrees` is
-    solver-tracked) - omitted fields are left unchanged."""
+    docstring: none is solver-tracked) - omitted fields are left unchanged."""
 
-    content: str | None = None
-    font: str | None = None
-    size: float | None = None
-    rotation_degrees: float | None = None
+    content: TextContent | None = None
+    font: TextFont | None = None
+    size: TextSize | None = None
+    rotation_degrees: TextRotation | None = None
     construction: bool | None = None
+    bold: bool | None = None
+    italic: bool | None = None
+    align: TextAlign | None = None
+    vertical_align: TextVerticalAlign | None = None
+    letter_spacing: TextLetterSpacing | None = None
+    line_spacing: TextLineSpacing | None = None
+    mirrored: bool | None = None
 
-    @model_validator(mode="after")
-    def check_values(self) -> "TextUpdate":
-        if self.content is not None and not self.content:
-            raise ValueError("Text content cannot be empty")
-        if self.size is not None and self.size <= 0:
-            raise ValueError("Text size must be positive")
-        if self.font is not None and self.font not in FONT_ALLOWLIST:
-            raise ValueError(f"Unknown font: {self.font!r}")
-        return self
+
+class TextFontResponse(BaseModel):
+    """`bold` / `italic`: whether the font has that cut. One with both has the two together."""
+
+    name: str
+    group: Literal["simple", "technical", "decorative"]
+    bold: bool
+    italic: bool
 
 
 class TextContourResponse(BaseModel):
-    """One glyph's own closed boundary (`outer`) plus its own inner holes
+    """One closed boundary (`outer`) plus its own inner holes
     (`holes`, e.g. the counter in "o"/"e"/"a"/"g") - both as sketch-local
     `(x, y)` polylines, already positioned/rotated per the owning Text
     entity's own anchor Point and `rotation_degrees` (the client draws
@@ -926,12 +970,16 @@ class TextContourResponse(BaseModel):
 
 class TextPreviewResponse(BaseModel):
     """A Text entity's full tessellated outline - one `TextContourResponse`
-    per glyph (see `app.sketch.profile._text_profile`) - for client
+    per separate piece of a letter, or of letters that overlap (see `app.sketch.profile._text_profile`) - for client
     rendering only (see the Text tool's own scoping notes: no font-outline
     renderer belongs in Flutter, so the client fetches/caches/draws this
-    real server-tessellated outline instead of approximating one)."""
+    real server-tessellated outline instead of approximating one).
+
+    `box`: the corners of the block of text, placed and turned: bottom left, bottom right, top right, top left as the text reads (a mirrored
+    text's "left" is on the right). As wide as the longest line, from the last line's baseline to the top of the first line's capitals."""
 
     contours: list[TextContourResponse]
+    box: list[tuple[float, float]]
 
 
 SketchEntityResponse = Union[

@@ -22,8 +22,8 @@ class TermuxCommands {
   /// to `backend/app/py_slvs_check.py`'s `PATCHED_VERSION`.
   static const String patchedPySlvsVersion = '1.0.6+didsa.2';
 
-  /// What the `didsa` env must be able to import for the backend to start: `uvicorn`, and
-  /// `GeomFill_Gordon`, which exists only in pythonocc-core 8 (OCCT 8) - `app.document.loft_gordon`
+  /// What the `didsa` env must be able to import for the backend to start: `uvicorn`, `uharfbuzz`
+  /// (lays out sketch text; an env made before December 2026 has none), and `GeomFill_Gordon`, which exists only in pythonocc-core 8 (OCCT 8) - `app.document.loft_gordon`
   /// imports it, so an env still on the older 7.9.x pin (built before `backend/environment.yml`
   /// moved to 8.0.1.2) fails `import app.main` at start-up. Checking for the import, not just
   /// `uvicorn`, is what lets a stale env be told apart from a usable one; bump this if the
@@ -35,7 +35,7 @@ class TermuxCommands {
   /// setup stage 5 run `micromamba install -f`, whose pip step replaces it (checked with micromamba
   /// 1.5.10 and 2.10.0: the pip section runs even when every conda package is already installed, and
   /// pip swaps stock 1.0.6 for the URL's wheel).
-  static const String envImportCheck = 'import uvicorn; from OCC.Core.GeomFill import GeomFill_Gordon; '
+  static const String envImportCheck = 'import uvicorn, uharfbuzz; from OCC.Core.GeomFill import GeomFill_Gordon; '
       // Escaped double quotes, not single ones: this sits inside `python -c "..."`, and the setup
       // stages single-quote whole scripts again (TermuxSetupCommands._nestInDebian).
       r'import importlib.metadata as m; assert m.version(\"py_slvs\") == \"' '$patchedPySlvsVersion' r'\"';
@@ -62,7 +62,7 @@ class TermuxCommands {
 
   /// What a failed env update prints (here and in setup stage 5); no single quote, `$` or backquote.
   static const String envSyncFailedMessage =
-      'The didsa environment update failed or left it incomplete (it needs py-slvs $patchedPySlvsVersion and OCCT 8).';
+      'The didsa environment update failed or left it incomplete (it needs py-slvs $patchedPySlvsVersion, OCCT 8 and uharfbuzz).';
 
   /// Anchored ("^..."), deliberately not a bare substring - pkill -f
   /// matches a process's *entire* command line, and proot has no real
