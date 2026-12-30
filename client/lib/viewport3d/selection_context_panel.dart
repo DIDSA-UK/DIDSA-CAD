@@ -37,6 +37,9 @@ class SelectionContextPanel extends StatelessWidget {
   /// way - see [PointOnArcChecker]'s own doc comment.
   final PointOnArcChecker? isPointOnArc;
 
+  /// Threaded through to [contextActionsFor]: the server makes a plane square to a line.
+  final bool squareToLine;
+
   /// Bug fix (on-device feedback): threaded through to [contextActionsFor]
   /// so a lone curved face's own Create Plane/New Sketch on Face entries
   /// can be left off entirely - see [FacePlanarityChecker]'s own doc
@@ -145,6 +148,7 @@ class SelectionContextPanel extends StatelessWidget {
     required this.selectedEntities,
     this.isPointOnLine,
     this.isPointOnArc,
+    this.squareToLine = false,
     this.isFacePlanar,
     this.isSolidBody,
     this.onCreatePlane,
@@ -174,6 +178,7 @@ class SelectionContextPanel extends StatelessWidget {
       isPointOnArc: isPointOnArc,
       isFacePlanar: isFacePlanar,
       isSolidBody: isSolidBody,
+      squareToLine: squareToLine,
     );
     final entity = breadcrumbEntity;
     final hasBreadcrumb = entity != null && breadcrumbTiersFor(entity).length >= 2;

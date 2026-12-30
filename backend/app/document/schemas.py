@@ -957,6 +957,8 @@ class CreatePlaneFeatureCreate(BaseModel):
     - `NORMAL_TO_EDGE_THROUGH_VERTEX`: `edge_ref`, `vertex_ref`.
     - `PARALLEL_TO_FACE_THROUGH_VERTEX`: `face_refs` (one entry), `vertex_ref`.
     - `THREE_POINTS`: `point_refs` (three entries).
+    - `SQUARE_TO_LINE`: `along` (a line, arc or spline of a 2D sketch, a line of a 3D sketch, a Body edge or a curve feature), exactly one of
+      `through`, `at_fraction` (0 to 1, by length) or `at_distance` (mm), and `from_end`.
     See `app.document.router._validate_create_plane_payload` for the exact
     combination check (not encoded here, mirroring `ExtrudeFeatureCreate`'s
     own Boss-vs-Cut `target_body_ids` split).
@@ -984,6 +986,12 @@ class CreatePlaneFeatureCreate(BaseModel):
     # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
     sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
     sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
+    # SQUARE_TO_LINE.
+    along: SketchOrEdgeRefSchema | None = None
+    through: PointRefSchema | None = None
+    at_fraction: float | None = None
+    at_distance: float | None = None
+    from_end: bool = False
     # How large it is drawn and picked: (min_x, min_y, max_x, max_y) in mm along its own axes, from its origin. Omitted: the server picks one.
     extent: tuple[float, float, float, float] | None = None
 
@@ -1011,6 +1019,14 @@ class CreatePlaneFeatureUpdate(BaseModel):
     # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
     sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
     sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
+    # SQUARE_TO_LINE. Naming one of `through`, `at_fraction` and `at_distance` lets go of the other two.
+    along: SketchOrEdgeRefSchema | None = None
+    through: PointRefSchema | None = None
+    at_fraction: float | None = None
+    at_distance: float | None = None
+    from_end: bool | None = None
+    # On a plane square to a line, puts back values it had (Cancel): nothing is asked of them, since the line may have got shorter, or gone, since they were saved.
+    restore: bool = False
     # Its drawn size (see `CreatePlaneFeatureCreate.extent`), or `fit_extent` to have the server pick one again. An update with nothing else
     # in it changes only the size, and so also works on a plane whose reference is lost.
     extent: tuple[float, float, float, float] | None = None
@@ -1035,6 +1051,18 @@ class CreatePlaneFeatureResponse(FeatureResponseBase):
     # NORMAL_TO_LINE_AT_POINT: a 3D sketch's line and one of its ends, instead of `line_ref` and `point_ref`.
     sketch_3d_line_ref: Sketch3DEntityRefSchema | None = None
     sketch_3d_point_ref: Sketch3DEntityRefSchema | None = None
+    # SQUARE_TO_LINE: what was asked for, then where the plane is: the line's length, and the fraction and distance in use, counted from the
+    # end `from_end` names (below 0 or past the length for a point beside the ends of a straight line). None while the plane cannot be found.
+    along: SketchOrEdgeRefSchema | None = None
+    through: PointRefSchema | None = None
+    at_fraction: float | None = None
+    at_distance: float | None = None
+    from_end: bool = False
+    line_length: float | None = None
+    fraction_in_use: float | None = None
+    distance_in_use: float | None = None
+    # `line_too_short`: the line got shorter than the stored `at_distance`, and the plane is at its end.
+    warnings: list[str] = []
     # How large to draw and pick it (see `CreatePlaneFeatureCreate.extent`). None only while the plane cannot be found.
     extent: tuple[float, float, float, float] | None = None
     # Resolved world-space geometry (see app.document.models.ResolvedPlane)

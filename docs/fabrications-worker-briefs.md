@@ -10,10 +10,10 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
-| **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | Started 30 Dec |
+| **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | Merged 30 Dec, #606 |
 | **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Started 30 Dec |
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | PR #610; the outline call follows A |
-| **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | |
+| **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Started 30 Dec |
 | **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | |
@@ -480,6 +480,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 - **I, end caps, gussets, base plates; American and aluminium sections:** waits for the owner to have used the first release. Caps, gussets and plates are bodies of the same feature with ids of their own, so the state gets a list `extras`; nothing before it needs to change.
 
 ## Hand-over
+
+**30 Dec 2026, about 22:55 UTC, second manager** (`session_01UQ8ToMohuW5Jtqf4hbCL3i`): P is merged (#606). M is started (`session_01UQ8ToN7zF24onR8aLMKaGX`, `claude/fabrications-m-mesh`). A and B were told to report to the second manager. Auto mode blocked the first merge; the owner then said "You are authorised to merge PRs from the fabrications plan".
 
 **30 Dec 2026, about 22:25 UTC, first manager to second.** No session PR is merged yet. Planning checks are done: the lines P, A and B name were right, and no contradiction in "Agreed" stopped them.
 

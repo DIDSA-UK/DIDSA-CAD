@@ -1609,6 +1609,10 @@ def _feature_to_dict(feature: Feature) -> dict:
                 for key, ref in (("sketch_3d_line_ref", feature.sketch_3d_line_ref), ("sketch_3d_point_ref", feature.sketch_3d_point_ref))
                 if ref is not None
             },
+            # Square to a line: written only for that type.
+            **({"along": _sketch_or_edge_ref_to_dict(feature.along), "from_end": feature.from_end} if feature.along is not None else {}),
+            **({"through": _point_ref_to_dict(feature.through)} if feature.through is not None else {}),
+            **{key: value for key, value in (("at_fraction", feature.at_fraction), ("at_distance", feature.at_distance)) if value is not None},
             **({"extent": list(feature.extent)} if feature.extent is not None else {}),
         }
     if isinstance(feature, CurveFeature):
@@ -2064,6 +2068,11 @@ def _feature_from_dict(data: dict) -> Feature:
             curve_parameter=data.get("curve_parameter"),
             sketch_3d_line_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_line_ref"]) if data.get("sketch_3d_line_ref") else None,
             sketch_3d_point_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_point_ref"]) if data.get("sketch_3d_point_ref") else None,
+            along=_sketch_or_edge_ref_from_dict(data["along"]) if data.get("along") else None,
+            through=_point_ref_from_dict(data["through"]) if data.get("through") else None,
+            at_fraction=data.get("at_fraction"),
+            at_distance=data.get("at_distance"),
+            from_end=bool(data.get("from_end", False)),
             extent=saved_extent(data["extent"]) if data.get("extent") else None,
         )
     if feature_type == "curve":
