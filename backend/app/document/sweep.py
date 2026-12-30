@@ -66,7 +66,7 @@ from app.document.graph import sketch_feature_id_for_sketch
 from app.document.models import Part, SketchFeature, SketchOrEdgeRef, SubShapeRef, SweepFeature
 from app.document.plane_geometry import is_mirrored_basis
 from app.sketch.models import Arc, Circle, Ellipse, Line, SketchEntityRef, SketchEntityType, Spline
-from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile, with_islands
+from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile, with_islands, with_outlined_islands
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 
 logger = logging.getLogger(__name__)
@@ -208,7 +208,7 @@ def _thin_sweep_sections(feature: SweepFeature, sketch, unexpanded, result, basi
         if result.status in EXTRUDABLE_STATUSES:
             candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
             profiles = select_profiles(candidates, feature.profile_refs)
-            sections = [closed_wall_section(sketch, profile, basis, thickness, side) for profile in profiles]
+            sections = [closed_wall_section(sketch, profile, basis, thickness, side) for profile in with_outlined_islands(profiles)]
             refuse_touching_sections(sections)
             return sections
         found = detect_open_chain(unexpanded)

@@ -57,7 +57,7 @@ from app.document.thin_profile import (
     wall_section_open,
 )
 from app.document.wall_profile import sketch_gp_plane
-from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile, with_islands
+from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile, with_islands, with_outlined_islands
 from app.sketch.store import get_sketch_or_404
 
 logger = logging.getLogger(__name__)
@@ -220,7 +220,7 @@ def _thin_revolve_solid(
     try:
         if result.status in EXTRUDABLE_STATUSES:
             candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
-            for profile in select_profiles(candidates, feature.profile_refs):
+            for profile in with_outlined_islands(select_profiles(candidates, feature.profile_refs)):
                 outer_wire = wire_for_profile(sketch, profile, basis)
                 rings.append(checked_ring(_closed_ring(outer_wire, thickness, feature.thickness_direction, basis), axis))
         else:

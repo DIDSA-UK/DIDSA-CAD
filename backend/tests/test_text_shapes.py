@@ -13,7 +13,7 @@ from OCC.Core.GProp import GProp_GProps
 
 from app.main import app
 from app.sketch.models import Plane, Sketch
-from app.sketch.profile import Profile, ProfileStatus, _classify_nesting, detect_profile, with_islands
+from app.sketch.profile import Profile, ProfileStatus, _classify_nesting, detect_profile, with_islands, with_outlined_islands
 from app.sketch.text_fonts import FONT_ALLOWLIST
 from app.sketch.text_geometry import text_to_polygons, text_to_shape
 from tests.conftest import TEST_API_KEY
@@ -164,7 +164,17 @@ def test_a_letter_that_runs_into_its_neighbour_is_not_a_hole_in_it():
 
     result = _classify_nesting(Sketch(id="s", plane=Plane.XY), [glyph(0, 0, 0, 10, 10), glyph(1, 8, 2, 14, 8)])
 
-    assert result.status == ProfileStatus.OVERLAPPING_LOOPS
+    assert result.status == ProfileStatus.MULTIPLE_LOOPS
+    assert [loop.inner_loops for loop in result.loops] == [[], []]
+
+
+@pytest.mark.parametrize("font", FONT_ALLOWLIST)
+def test_underscores_in_a_row_are_not_refused(font):
+    """In some fonts they overlap, and which of two equal ones is the larger is a matter of rounding."""
+    for x in (0.0, 0.1, 3.7, 12.3):
+        sketch = Sketch(id="s", plane=Plane.XY)
+        sketch.add_text("A____B", font, 10.0, sketch.add_point(x, x / 3).id, rotation_degrees=7.0)
+        assert detect_profile(sketch).status == ProfileStatus.MULTIPLE_LOOPS
 
 
 def test_letters_beside_a_plate_are_not_refused():
@@ -294,6 +304,13 @@ def test_a_plate_with_letters_is_one_shape_to_a_draft():
     response = client.post(f"/document/parts/{part_id}/extrude-features", json=body)
 
     assert "single profile" not in response.text
+
+
+@pytest.mark.parametrize("content, pieces", [("©", 2), ("0", 1), ("o", 1)])
+def test_a_tool_that_follows_outlines_keeps_the_c_in_its_ring(content, pieces):
+    result = detect_profile(_sketch_with_text(content))
+
+    assert len(with_outlined_islands([result.profile])) == pieces
 
 
 def test_a_surface_along_the_outline_has_no_walls_round_the_middles_of_letters():

@@ -66,8 +66,8 @@ class Profile:
     middle of an "o" cut in a plate, the "c" in "©"). Each is a profile with
     its own holes, but belongs to the shape round it: it is not in `loops`, is
     never picked or counted by itself, and what fills the shape fills it too
-    (see `with_islands`). What only follows an outline leaves it out, as it
-    does the holes.
+    (see `with_islands`). What only follows outlines leaves out the middles
+    of letters, as it does the holes (see `with_outlined_islands`).
     """
 
     sketch_id: str
@@ -83,6 +83,12 @@ class Profile:
 def with_islands(profiles: list[Profile]) -> list[Profile]:
     """`profiles`, each followed by its islands: every separate piece of material to build."""
     return [piece for profile in profiles for piece in (profile, *profile.islands)]
+
+
+def with_outlined_islands(profiles: list[Profile]) -> list[Profile]:
+    """`profiles`, each followed by the islands that are outlines of their own (the "c" in "©"), not the middle left by a hole: what a tool
+    follows that makes a wall or a surface along each outline and leaves holes out."""
+    return [piece for piece in with_islands(profiles) if piece.text_hole_index is None]
 
 
 @dataclass
@@ -355,6 +361,16 @@ def _classify_nesting(sketch: Sketch, loops: list[Profile]) -> ProfileDetectionR
             key=lambda j: areas[j],
         )
         for i, point in enumerate(inside_points)
+    ]
+
+    # Neighbouring letters may run into each other ("__" in Open Sans). Neither is then a hole in the other.
+    containing_indices = [
+        [
+            j
+            for j in containers
+            if not _same_text(loops[j], loop) or _same_glyph(loops[j], loop) or _loop_fully_contains(sketch, loops[j], loop)
+        ]
+        for loop, containers in zip(loops, containing_indices)
     ]
 
     if any(

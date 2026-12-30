@@ -82,7 +82,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 
 - No support for older files or older servers is wanted (owner, 30 Dec 2026).
 - Face references heal themselves: `subshape_identity.py` walks a Feature's fields, so a `SubShapeRef` in a new Feature is followed without more code.
-- A profile carries `islands`: the pieces of a Text that stand in its holes (the middle of an "o" cut in a plate, the "c" in "©"). Whatever fills a profile goes through `with_islands(profiles)` (`backend/app/sketch/profile.py`), or those pieces are lost; whatever only follows an outline leaves them out.
+- A profile carries `islands`: the pieces of a Text that stand in its holes (the middle of an "o" cut in a plate, the "c" in "©"). Whatever fills a profile goes through `with_islands(profiles)` (`backend/app/sketch/profile.py`), or those pieces are lost; whatever only follows outlines uses `with_outlined_islands`, which leaves the middles out.
 - "Up" on the face is away from the material: outwards on a shaft, towards the middle in a hole.
 
 ## Agreed between sessions

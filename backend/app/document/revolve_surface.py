@@ -48,7 +48,7 @@ from app.document.extrude import (
 from app.document.loft import wire_for_open_chain
 from app.document.models import Part, RevolveSurfaceFeature, SketchFeature
 from app.document.origin_refs import revolve_axis
-from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
+from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile, with_outlined_islands
 from app.sketch.store import get_sketch_or_404
 
 logger = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ def resolve_revolve_surface_from_bodies(
         profiles = select_profiles(candidates, feature.profile_refs)
         shells = [
             _revolve_shell_for_wire(wire_for_profile(expanded_sketch, profile, basis), axis, angle_radians)
-            for profile in profiles
+            for profile in with_outlined_islands(profiles)
         ]
         if len(shells) == 1:
             return shells[0]
