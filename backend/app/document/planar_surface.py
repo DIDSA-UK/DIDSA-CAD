@@ -37,7 +37,7 @@ from app.document.extrude import (
     select_profiles,
 )
 from app.document.models import Part, PlanarSurfaceFeature, SketchFeature
-from app.sketch.profile import ProfileStatus, detect_profile
+from app.sketch.profile import ProfileStatus, detect_profile, with_islands
 from app.sketch.store import get_sketch_or_404
 
 logger = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ def resolve_planar_surface_from_bodies(
     candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
     profiles = select_profiles(candidates, feature.profile_refs)
 
-    faces = [face_for_profile(sketch, profile, basis) for profile in profiles]
+    faces = [face_for_profile(sketch, profile, basis) for profile in with_islands(profiles)]
     if len(faces) == 1:
         return faces[0]
     builder = BRep_Builder()

@@ -174,7 +174,7 @@ from app.document.scale_body import resolve_scale_body
 from app.document.shell import resolve_shell
 from app.document.sweep import resolve_sweep
 from app.sketch.models import SketchEntityRef, SketchEntityType
-from app.sketch.profile import ProfileStatus, detect_profile
+from app.sketch.profile import ProfileStatus, detect_profile, with_islands
 from app.sketch.router import create_constraint as _create_sketch_constraint
 from app.sketch.router import update_constraint_value as _update_sketch_constraint_value
 from app.sketch.schemas import ConstraintValueUpdate, DistanceConstraintCreate
@@ -902,7 +902,7 @@ def _hole_count(sketch_id: str, profile_refs: list[SketchEntityRef]) -> int:
         return 0
     candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
     profiles = select_profiles(candidates, profile_refs)
-    return sum(len(p.inner_loops) for p in profiles)
+    return sum(len(p.inner_loops) for p in with_islands(profiles))
 
 
 def _require_buildable_sketch(v: _PlanValidator, sk: "_Resolved", thickness: float | None, no_profile_type: str) -> None:

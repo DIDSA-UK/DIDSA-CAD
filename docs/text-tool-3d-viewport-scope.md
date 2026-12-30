@@ -1,5 +1,7 @@
 # Text tool in the 3D viewport, font selection, resizing, letter/line spacing — Scoping Document
 
+**How the tool was first built. The plan now is `docs/text-tool-worker-briefs.md`.** What section 2.2 says about the fonts being checked was wrong: see there.
+
 Companion to a feature request covering: making the Text tool available
 inside the 3D-embedded ("Orbit View") sketcher, a curated selection of
 open-source fonts whose glyphs come out as closed profiles (suitable for

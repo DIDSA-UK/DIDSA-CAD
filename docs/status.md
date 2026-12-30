@@ -5036,6 +5036,14 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Tests: `test_plane_extent.py`, `plane_resize_test.dart` (gestures too: `PartViewportState.debugWorkWithoutGpu` lets the viewport's pointers be tested with no GPU), `create_plane_geometry_3d_test.dart`, `part_screen_test.dart` ("the size of a made plane").
 - Open: a phone (how the handles feel, whether the sizes look right), the owner's files. VR does not use the size yet.
 
+## 2026-12-30 — Text tool: the right shapes (`docs/text-tool-worker-briefs.md`, session 0)
+
+- Every letter was one B-spline with corners inside it, which OCCT measures and cuts wrongly; now one edge for each line and curve. Roboto's file had overlapping outlines and is replaced by a merged one. Volumes were wrong by up to half and are now exact.
+- What lies inside a letter is kept (©, a dotted zero, letters drawn inside a rectangle): `_classify_nesting` in `backend/app/sketch/profile.py` lets material and gap alternate where text is involved.
+- **App:** Done applies what was typed; an edit waits for the one before it; undoing a delete keeps the font.
+- Tests: `test_text_shapes.py` (measures every font), `sketch_text_bar_test.dart`. A new font: `tools/text_fonts/check_font.py` first.
+- Open: a phone. Arvo "§ Å" and Audiowide "³ ¼ ¾" are still wrong (their licences). Next: brief A.
+
 ## 2026-12-30 — Bug report of 29 Dec: the three sessions checked together
 
 - Briefs A, B and C are merged (DIDSA-CAD #592 to #594, DIDSA-VR #147). Fixed on top: an offset, or a place on a curve, typed in the Plane panel less than half a second before Confirm was lost. Test: `part_screen_test.dart` ("the size of a made plane").

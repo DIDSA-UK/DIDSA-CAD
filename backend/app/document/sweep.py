@@ -66,7 +66,7 @@ from app.document.graph import sketch_feature_id_for_sketch
 from app.document.models import Part, SketchFeature, SketchOrEdgeRef, SubShapeRef, SweepFeature
 from app.document.plane_geometry import is_mirrored_basis
 from app.sketch.models import Arc, Circle, Ellipse, Line, SketchEntityRef, SketchEntityType, Spline
-from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
+from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile, with_islands, with_outlined_islands
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 
 logger = logging.getLogger(__name__)
@@ -208,7 +208,7 @@ def _thin_sweep_sections(feature: SweepFeature, sketch, unexpanded, result, basi
         if result.status in EXTRUDABLE_STATUSES:
             candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
             profiles = select_profiles(candidates, feature.profile_refs)
-            sections = [closed_wall_section(sketch, profile, basis, thickness, side) for profile in profiles]
+            sections = [closed_wall_section(sketch, profile, basis, thickness, side) for profile in with_outlined_islands(profiles)]
             refuse_touching_sections(sections)
             return sections
         found = detect_open_chain(unexpanded)
@@ -851,7 +851,7 @@ def resolve_sweep_from_bodies(
     is_3d_loop = BRep_Tool.IsClosed(path_wire) and any(ref.sketch_3d_ref is not None for ref in feature.path_refs)
     solids = []
     provenance_by_profile: list[dict[str, dict[str, EdgeProvenanceEntry]] | None] = []
-    for profile in profiles:
+    for profile in with_islands(profiles):
         outer_wire = wire_for_profile(sketch, profile, basis)
         solid, pipe_maker = _sweep_wire(path_wire, outer_wire, fixed_binormal)
         point_to_vertex, line_to_edge = _profile_boundary_shapes(sketch, profile, basis, outer_wire)

@@ -6,6 +6,31 @@ import 'package:http/testing.dart';
 
 void main() {
   group('ProfileDetectionDto.fromJson', () {
+    test('the middle of a letter cut in a plate comes with the plate, not as a choice of its own', () {
+      final dto = ProfileDetectionDto.fromJson({
+        'status': 'closed_loop',
+        'detail': '',
+        'profile': {
+          'point_ids': ['a', 'b', 'c'],
+          'line_ids': ['ab', 'bc', 'ca'],
+          'islands': [
+            {
+              'point_ids': <String>[],
+              'line_ids': ['text-1'],
+              'text_vertices': [
+                [0.0, 0.0],
+                [1.0, 0.0],
+                [0.0, 1.0],
+              ],
+            },
+          ],
+        },
+      });
+
+      expect(dto.fillableLoops, hasLength(1));
+      expect(dto.fillableLoops.single.islands.single.textVertices, [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]);
+    });
+
     test('a single closed_loop with a hole becomes one fillableLoop with one innerLoop', () {
       final dto = ProfileDetectionDto.fromJson({
         'status': 'closed_loop',
