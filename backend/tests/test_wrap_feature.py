@@ -587,6 +587,34 @@ def test_a_ball_is_the_same_from_every_side(output, drilled):
     assert abs(changes[0]) > (200 if drilled else 250)
 
 
+def _small_hole(part, plane, body):
+    drill = SketchMaker(part, {"XY": "XZ", "XZ": "XY"}[plane])  # along the sketch's y, through both poles
+    drill.circle(0, 0, 2)
+    extrude(part, drill, -40, 40, cut=body)
+
+
+def _text_pocket(part, plane, body):
+    pocket = SketchMaker(part, plane)
+    pocket.text("R8", -6, -3, size=6, font="Arvo")  # its corners need only meet within 5e-6 mm
+    extrude(part, pocket, 0, 40, cut=body)
+
+
+@pytest.mark.parametrize("cut", [_small_hole, _text_pocket])
+def test_a_cut_ball_is_the_same_from_every_side(cut):
+    changes = []
+    for plane in ("XY", "XZ"):
+        part = new_part()
+        body = ball(part, 25)
+        cut(part, plane, body)
+        before = volume(bodies(part)[body])
+        sketch = SketchMaker(part, plane)
+        sketch.rectangle(-9, -6, 11, 8)
+        wrap(part, sketch, round_face(part, body, "sphere"), "raise", 1.0)
+        assert is_valid(bodies(part)[body])
+        changes.append(volume(bodies(part)[body]) - before)
+    assert changes[0] == pytest.approx(changes[1], rel=1e-4)
+
+
 def test_a_dome_from_above():
     part = new_part()
     body = ball(part, 25)

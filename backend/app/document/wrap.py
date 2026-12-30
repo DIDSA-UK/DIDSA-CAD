@@ -52,7 +52,7 @@ from OCC.Core.IntTools import IntTools_Context
 from OCC.Core.ShapeFix import ShapeFix_Solid
 from OCC.Core.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCC.Core.TColgp import TColgp_HArray1OfPnt
-from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_IN, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_WIRE
+from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_IN, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_VERTEX, TopAbs_WIRE
 from OCC.Core.TopExp import TopExp_Explorer, topexp
 from OCC.Core.TopLoc import TopLoc_Location
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex, TopoDS_Wire, topods
@@ -167,9 +167,11 @@ def _shape_list(shapes: Iterable[TopoDS_Shape]) -> TopTools_ListOfShape:
     return result
 
 
-def _boolean(operation, arguments: list[TopoDS_Shape], tools: list[TopoDS_Shape]):
-    """A finished boolean that leaves its arguments alone (see `extrude._run_fuse`)."""
+def _boolean(operation, arguments: list[TopoDS_Shape], tools: list[TopoDS_Shape], fuzzy: float = 0.0):
+    """A finished boolean that leaves its arguments alone (see `extrude._run_fuse`). `fuzzy`: how far apart (mm) things may be and still meet."""
     operation.SetNonDestructive(True)
+    if fuzzy:
+        operation.SetFuzzyValue(fuzzy)
     operation.SetArguments(_shape_list(arguments))
     if tools:
         operation.SetTools(_shape_list(tools))
@@ -290,8 +292,16 @@ class _Unrolled:
         window = _Box(-half, half, low + short, high - short)
         flat = [line for edge in edges for line in _edge_on_ball(BRepAdaptor_Curve(edge), layout, window)]
         copies = [_slid(line, k * layout.period, 0) for line in flat for k in _turns_between(_box(line), window, layout.period)]
-        parts = _faces(_boolean(BRepAlgoAPI_BuilderAlgo(), [_rectangle(window), *copies], []).Shape())
-        return _joined([part for part in parts if self._has_ball_at(part)]), False
+        parts = [_rectangle(window)]
+        if copies:
+            # Edges in space end only as near each other as their common vertex allows, and a gap would leave the outline open.
+            corners = [vertex for edge in edges for vertex in _explore(edge, TopAbs_VERTEX, topods.Vertex)]
+            gap = 4 * max((BRep_Tool.Tolerance(vertex) for vertex in corners), default=0.0)
+            parts = _faces(_boolean(BRepAlgoAPI_BuilderAlgo(), [*parts, *copies], [], fuzzy=min(gap, 1e-3)).Shape())
+        kept = [part for part in parts if self._has_ball_at(part)]
+        if not kept:  # only a pole is left of the ball
+            raise wrap_error("wrap_past_the_end")
+        return _joined(kept), False
 
     def _has_ball_at(self, flat: TopoDS_Face) -> bool:
         inside = gp_Pnt()
@@ -1028,7 +1038,13 @@ class _Wrap:
         shared = None
         for overlap in self._overlaps():
             tool = self.solids(-height, overlap)
-            cut = _boolean(BRepAlgoAPI_Cut(), [self.body], tool)
+            cut = BRepAlgoAPI_Cut()
+            cut.SetNonDestructive(True)
+            cut.SetArguments(_shape_list([self.body]))
+            cut.SetTools(_shape_list(tool))
+            cut.Build()
+            if not cut.IsDone():
+                continue
             taken = before - _volume(cut.Shape())
             allowed = 1e-3 * whole + 1e-7 * before
             if abs(taken - whole) > allowed:
