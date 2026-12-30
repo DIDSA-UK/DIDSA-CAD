@@ -9,7 +9,7 @@ Method: `docs/how-we-build.md`. Base commits, which the line ranges are for: DID
 | **0** | Misshapen letters, lost holes, the panel losing what was typed | (the planner) | | DIDSA-CAD | | Built, in the PR that brings this document |
 | **A** | The server lays out the text itself: real letter height, lines, alignment, spacing, bold and italic, symbols | Strongest, medium | A shared API; the geometry is proven (below) | DIDSA-CAD | 0 merged | Built, PR #597 |
 | **B** | The app's Text panel for all of that, and a live preview | Mid-tier, high | Settled; three files, and two very large ones touched in a few places | DIDSA-CAD | A merged | Built, PR #598 |
-| **C** | The same in VR, and changing a text after it is placed | Mid-tier, high | Follows B's rules | Both: the code is in DIDSA-VR; DIDSA-CAD has the brief and the test backend | A merged | Not started |
+| **C** | The same in VR, and changing a text after it is placed | Mid-tier, high | Follows B's rules | Both: the code is in DIDSA-VR; DIDSA-CAD has the brief and the test backend | A merged | Built, PR DIDSA-VR #148 |
 | **D** | Text that follows a curve, server and app | Strongest, medium | Asked for by the owner; settled below, but not tried | DIDSA-CAD | B merged, and Wrap's A | Not started |
 
 **Order, with Wrap** (`docs/wrap-worker-briefs.md`), so that no two sessions running together change the same large file:
