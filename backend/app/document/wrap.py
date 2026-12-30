@@ -7,6 +7,7 @@ themselves as plane faces. Because the stretch from flat to the face's own `(u, 
 points is exact, so each piece becomes a solid between two surfaces of the same kind. Pieces that touch are made one solid before they meet
 the body: otherwise walls with no thickness are left inside, which neither the volume nor `BRepCheck_Analyzer` shows."""
 
+import dataclasses
 import itertools
 import logging
 import math
@@ -16,9 +17,10 @@ from dataclasses import dataclass
 import numpy
 from fastapi import HTTPException
 from OCC.Core.Bnd import Bnd_Box
+from OCC.Core.BOPTools import BOPTools_AlgoTools3D
 from OCC.Core.BRep import BRep_Builder, BRep_Tool
-from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
-from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_BuilderAlgo, BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepBndLib import brepbndlib
 from OCC.Core.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
@@ -29,24 +31,28 @@ from OCC.Core.BRepBuilderAPI import (
     BRepBuilderAPI_Transform,
 )
 from OCC.Core.BRepCheck import BRepCheck_Analyzer
+from OCC.Core.BRepClass import BRepClass_FaceClassifier
 from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape
 from OCC.Core.BRepFill import brepfill
 from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.BRepLib import breplib
 from OCC.Core.BRepTools import BRepTools_WireExplorer, breptools
+from OCC.Core.ElSLib import elslib
 from OCC.Core.GCPnts import GCPnts_QuasiUniformDeflection
 from OCC.Core.Geom import Geom_ConicalSurface, Geom_CylindricalSurface, Geom_SphericalSurface, Geom_Surface, Geom_ToroidalSurface
 from OCC.Core.Geom2d import Geom2d_BSplineCurve, Geom2d_Line, Geom2d_TrimmedCurve
 from OCC.Core.Geom2dAdaptor import Geom2dAdaptor_Curve
 from OCC.Core.Geom2dConvert import geom2dconvert
 from OCC.Core.GeomAbs import GeomAbs_C1, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Sphere, GeomAbs_Torus
-from OCC.Core.GeomAPI import geomapi
+from OCC.Core.GeomAPI import GeomAPI_Interpolate, geomapi
 from OCC.Core.gp import gp_Ax3, gp_Dir, gp_Dir2d, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec, gp_Vec2d
 from OCC.Core.GProp import GProp_GProps
 from OCC.Core.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCC.Core.IntTools import IntTools_Context
 from OCC.Core.ShapeFix import ShapeFix_Solid
 from OCC.Core.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_WIRE
+from OCC.Core.TColgp import TColgp_HArray1OfPnt
+from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_IN, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_WIRE
 from OCC.Core.TopExp import TopExp_Explorer, topexp
 from OCC.Core.TopLoc import TopLoc_Location
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex, TopoDS_Wire, topods
@@ -60,11 +66,11 @@ from app.document.extrude import (
     _explode_solids,
     _run_fuse,
     compute_part_bodies,
-    excluded_with_own_id,
     face_for_profile,
     resolve_subshape_from_bodies,
     select_profiles,
 )
+from app.document.graph import build_feature_graph, topological_order
 from app.document.models import Part, ResolvedPlane, SketchFeature, SubShapeRef, SubShapeType, WrapFeature, WrapOutput
 from app.document.wrap_layout import RoundFace, RoundKind, WrapLayout, WrapLayoutError, lay_out
 from app.sketch.profile import ProfileStatus, detect_profile, with_islands
@@ -73,6 +79,7 @@ from app.sketch.store import get_sketch_or_404
 logger = logging.getLogger(__name__)
 
 _OVERLAP = 0.2  # mm a tool goes past the face it starts at: faces that coincide exactly are where booleans fail
+_NEAR_EDGE = 10 * _OVERLAP  # nearer than this to the edge of the face a tool starts at the face itself
 _TINY_AREA = 1e-6  # mm2
 _TOUCH = 1e-6  # mm
 _CURVE_TOLERANCE = 1e-6
@@ -233,8 +240,8 @@ _KINDS = {
 
 
 class _Unrolled:
-    """`face` laid flat for a sketch: `outline` is one copy of it, as wires; `trimmed_to` lays as many copies side by side as are needed.
-    `out` is +1 when up, away from the material, is away from the axis (a shaft), -1 in a hole."""
+    """`face` laid flat for a sketch: `outline` is one copy of it, `split` lays as many side by side as are needed. With `kernel_out` +1 the
+    kernel's own normal of the surface points up, away from the axis."""
 
     def __init__(self, face: TopoDS_Face, basis: ResolvedPlane, **placing) -> None:
         self.face = topods.Face(face.Oriented(TopAbs_FORWARD))
@@ -246,13 +253,57 @@ class _Unrolled:
         middle, along_u, along_v = gp_Pnt(), gp_Vec(), gp_Vec()
         self.adaptor.D1((self.u0 + self.u1) / 2, (self.v0 + self.v1) / 2, middle, along_u, along_v)
         try:
-            self.layout = lay_out(self._round_face(middle, along_v), basis, covers_height=self._covers_height, **placing)
+            round_face = self._round_face(middle, along_v)
+            whole_ball = round_face.kind == RoundKind.SPHERE and not self._ball_edges()
+            level_with = round_face.point if whole_ball else _xyz(middle)
+            self.layout = lay_out(round_face, basis, covers_height=self._covers_height, level_with=level_with, **placing)
         except WrapLayoutError as exc:
             raise wrap_error(exc.code) from None
+        if round_face.kind == RoundKind.SPHERE and abs(gp_Vec(*round_face.axis).Dot(gp_Vec(*self.layout.axis))) < 1 - 1e-14:
+            # A ball has no axis of its own: the kernel measures this face round another one than the sketch's.
+            self.kernel_out = math.copysign(1.0, along_u.Crossed(along_v).Dot(gp_Vec(gp_Pnt(*round_face.point), middle)))
+            self.tube_closed = False
+            self.outline, self.is_plain = self._flat_ball()
+            self.closed = self.is_plain or self._goes_all_round()
+            return
         self._set_map(middle, along_u, along_v)
         self.closed = self.u1 - self.u0 > 2 * math.pi - 1e-6
         self.tube_closed = self.layout.kind == RoundKind.TORUS and self.v1 - self.v0 > 2 * math.pi - 1e-6
-        self.outline, self.is_plain = self._flat_wires()
+        outline, self.is_plain = self._flat_wires()
+        self.outline = [outline]
+
+    def _ball_edges(self) -> list[TopoDS_Edge]:
+        """The true edges of a sphere's face, without the kernel's seam and poles."""
+        edges = _explore(self.face, TopAbs_EDGE, topods.Edge)
+        return [edge for edge in edges if not BRep_Tool.Degenerated(edge) and not BRep_Tool.IsClosed(edge, self.face)]
+
+    def _flat_ball(self) -> tuple[list[TopoDS_Face], bool]:
+        """`_flat_wires` for a sphere's face whose own axis is not the sketch's: the edges are followed in space, and what lies between them,
+        flat, is kept where the ball is there. Within 5 degrees of the poles, where nothing may be wrapped, the edges are left out."""
+        layout = self.layout
+        half = layout.period / 2
+        low, high = ((side * math.pi / 2 - layout.v0) / layout.kv for side in (-1, 1))
+        edges = self._ball_edges()
+        if not edges:
+            return [_rectangle(_Box(-half, half, low, high))], True
+        short = math.radians(5) / layout.kv
+        window = _Box(-half, half, low + short, high - short)
+        flat = [line for edge in edges for line in _edge_on_ball(BRepAdaptor_Curve(edge), layout, window)]
+        copies = [_slid(line, k * layout.period, 0) for line in flat for k in _turns_between(_box(line), window, layout.period)]
+        parts = _faces(_boolean(BRepAlgoAPI_BuilderAlgo(), [_rectangle(window), *copies], []).Shape())
+        return _joined([part for part in parts if self._has_ball_at(part)]), False
+
+    def _has_ball_at(self, flat: TopoDS_Face) -> bool:
+        inside = gp_Pnt()
+        BOPTools_AlgoTools3D.PointInFace(flat, inside, gp_Pnt2d(), IntTools_Context())
+        at, _ = self.layout.point(inside.X(), inside.Y())
+        u, v = elslib.Parameters(self.adaptor.Sphere(), gp_Pnt(*at))
+        u = self.u0 + (u - self.u0) % (2 * math.pi)
+        return BRepClass_FaceClassifier(self.face, gp_Pnt2d(u, v), 1e-9).State() == TopAbs_IN
+
+    def _goes_all_round(self) -> bool:
+        pair = [_slid(face, dp, 0) for face in self.outline for dp in (0.0, self.layout.period)]
+        return any(_box(face).p1 - _box(face).p0 > self.layout.period + 1e-6 for face in _joined([topods.Face(f) for f in pair]))
 
     def _round_face(self, middle: gp_Pnt, along_v: gp_Vec) -> RoundFace:
         kind, name = _KINDS[self.adaptor.GetType()]
@@ -289,6 +340,7 @@ class _Unrolled:
             v, up_the_face = height / math.cos(layout.half_angle), axis
         else:
             v = math.atan2(height, outwards.Magnitude() - layout.ring_radius)
+            v = layout.v0 + math.remainder(v - layout.v0, 2 * math.pi)  # `v0` goes past half a turn on the inside of a ring
             up_the_face = axis.Multiplied(math.cos(v)).Subtracted(outwards.Normalized().Multiplied(math.sin(v)))
         u_sign = math.copysign(1, along_u.Dot(axis.Crossed(outwards)))
         v_sign = math.copysign(1, along_v.Dot(up_the_face))
@@ -358,24 +410,37 @@ class _Unrolled:
     def _copies(self, box: _Box) -> list[TopoDS_Face]:
         """The copies of the face, whole turns apart, that `box` meets; joined where the face closes on itself."""
         own = _box(self.outline)
-        shifts = [_turns(own.p0, own.p1, box.p0, box.p1, self.layout.period)]
-        tube = self.layout.tube_period
-        shifts.append(_turns(own.q0, own.q1, box.q0, box.q1, tube) if tube else [0.0])
-        copies = [_slid(self.outline, dp, dq) for dp in shifts[0] for dq in shifts[1]]
-        return _joined([topods.Face(c) for c in copies]) if self.closed or self.tube_closed else [topods.Face(c) for c in copies]
+        rounds = _turns(own.p0, own.p1, box.p0, box.p1, self.layout.period)
+        copies = [topods.Face(_slid(face, dp, dq)) for face in self.outline for dp in rounds for dq in self._tube_turns(box)]
+        return _joined(copies) if self.closed or self.tube_closed or len(self.outline) > 1 else copies
+
+    def _tube_turns(self, box: _Box) -> list[float]:
+        own, tube = _box(self.outline), self.layout.tube_period
+        return _turns(own.q0, own.q1, box.q0, box.q1, tube) if tube else [0.0]
+
+    def is_near_edge(self, faces: list[TopoDS_Face]) -> bool:
+        """Whether any of flat `faces` crosses an edge of the face, or comes near one."""
+        around = _grown(_box(faces), 2 * _NEAR_EDGE)
+        edges = [(edge, _box(edge)) for copy in self._laid_over(around) for edge in _explore(copy, TopAbs_EDGE, topods.Edge)]
+        for face in faces:
+            reach = _grown(_box(face), _NEAR_EDGE)
+            if any(reach.meets(box) and BRepExtrema_DistShapeShape(face, edge).Value() < _NEAR_EDGE for edge, box in edges):
+                return True
+        return False
+
+    def _laid_over(self, box: _Box) -> list[TopoDS_Face]:
+        """The face as often as it takes to lie under all of `box`."""
+        if not self.is_plain:
+            return self._copies(box)
+        own = _box(self.outline)
+        return [_rectangle(_Box(box.p0 - 1, box.p1 + 1, own.q0 + dq, own.q1 + dq)) for dq in self._tube_turns(box)]
 
     def split(self, faces: list[TopoDS_Face]) -> list[tuple[TopoDS_Face, list[TopoDS_Face], list[TopoDS_Face]]]:
         """For each of flat `faces`: itself, what of it lies on the face (just itself, untouched, when it lies there whole), and the rest."""
-        everything = _box(faces)
-        own = _box(self.outline)
-        if self.is_plain:
-            copies = [_rectangle(_Box(everything.p0 - 1, everything.p1 + 1, own.q0, own.q1))]
-        else:
-            copies = self._copies(everything)
+        copies = self._laid_over(_box(faces))
         result = []
         for face in faces:
-            box = _box(face)
-            if self.is_plain and box.inside(_Box(-math.inf, math.inf, own.q0, own.q1)):
+            if self.is_plain and any(_box(face).inside(_box(copy)) for copy in copies):
                 result.append((face, [face], []))
                 continue
             on = _faces(_boolean(BRepAlgoAPI_Common(), [face], copies).Shape()) if copies else []
@@ -390,7 +455,6 @@ class _Unrolled:
         """The face's wires in the sketch's coordinates, as closed runs of points. A face that closes on itself is shown once, cut open
         opposite the middle of the sketch's side."""
         own, half = _box(self.outline), self.layout.period / 2
-        faces = [self.outline]
         tube = self.layout.tube_period
         middle_q = 0.0 if tube and self.tube_closed else (own.q0 + own.q1) / 2
         half_q = tube / 2 if tube and self.tube_closed else (own.q1 - own.q0) / 2 + 1
@@ -399,7 +463,7 @@ class _Unrolled:
             faces = [topods.Face(_rectangle(_Box(-half, half, own.q0, own.q1)))] if self.is_plain else self.split([_rectangle(window)])[0][1]
         else:
             turns = round(-((own.p0 + own.p1) / 2) / self.layout.period)
-            faces = [topods.Face(_slid(self.outline, turns * self.layout.period, 0))]
+            faces = [topods.Face(_slid(face, turns * self.layout.period, 0)) for face in self.outline]
         lines = []
         for face in faces:
             for wire in _explore(face, TopAbs_WIRE, topods.Wire):
@@ -412,6 +476,80 @@ def _turns(own0: float, own1: float, low: float, high: float, period: float) -> 
     """The whole turns that bring `own0..own1` onto some of `low..high`."""
     first, last = math.ceil((low - own1) / period - 1e-9), math.floor((high - own0) / period + 1e-9)
     return [k * period for k in range(first, last + 1)]
+
+
+def _turns_between(box: _Box, window: _Box, period: float) -> list[int]:
+    return [round(move / period) for move in _turns(box.p0, box.p1, window.p0, window.p1, period)]
+
+
+def _grown(box: _Box, by: float) -> _Box:
+    return _Box(box.p0 - by, box.p1 + by, box.q0 - by, box.q1 + by)
+
+
+def _edge_on_ball(edge: BRepAdaptor_Curve, layout: WrapLayout, window: _Box) -> list[TopoDS_Edge]:
+    """An edge that lies on a sphere, flat: a line or a close curve for each run of it between the lowest and highest `q` of `window`."""
+    first, last = edge.FirstParameter(), edge.LastParameter()
+
+    def flat(t: float, near: float) -> tuple[float, float]:
+        p, q = layout.flat_of(_xyz(edge.Value(t)))
+        return near + math.remainder(p - near, layout.period), q
+
+    def is_in(t: float) -> bool:
+        return window.q0 <= layout.flat_of(_xyz(edge.Value(t)))[1] <= window.q1
+
+    def crossing(inside: float, outside: float) -> float:
+        while abs(outside - inside) > 1e-12 * (last - first):
+            middle = (inside + outside) / 2
+            inside, outside = (middle, outside) if is_in(middle) else (inside, middle)
+        return inside
+
+    steps = [first + (last - first) * i / 240 for i in range(241)]
+    steps[-1] = last
+    runs: list[tuple[float, float]] = []
+    start = first if is_in(first) else None
+    for before, after in itertools.pairwise(steps):
+        if start is None and is_in(after):
+            start = crossing(after, before)
+        elif start is not None and not is_in(after):
+            runs.append((start, crossing(before, after)))
+            start = None
+    if start is not None:
+        runs.append((start, last))
+    result = []
+    for low, high in runs:
+        near = flat(low, 0.0)[0]
+        for a, b in ((low, (low + high) / 2), ((low + high) / 2, high)):  # in halves: a run may close on itself
+            line, near = _curve_through(lambda t, at: flat(t, at), a, b, near)
+            result.extend(line)
+    return result
+
+
+def _curve_through(place: Callable[[float, float], tuple[float, float]], first: float, last: float, near: float) -> tuple[list[TopoDS_Edge], float]:
+    """The flat curve through `place(t, p of the place before)`, within 1e-7 mm where that can be had; and the `p` it ends at."""
+    count = 32
+    while True:
+        places = []
+        for i in range(2 * count + 1):
+            places.append(place(first + (last - first) * i / (2 * count), places[-1][0] if places else near))
+        ends, end = (places[0], places[-1]), places[-1][0]
+        if math.dist(*ends) < 1e-7 and max(math.dist(at, ends[0]) for at in places) < 1e-7:
+            return [], end
+        for k in (0, 1):
+            if max(abs(at[k] - ends[0][k]) for at in places) < 1e-8:  # along or square to the axis: an exact line
+                return [BRepBuilderAPI_MakeEdge(gp_Pnt(*ends[0], 0), gp_Pnt(*ends[1], 0)).Edge()], end
+        points = TColgp_HArray1OfPnt(1, count + 1)
+        for i in range(count + 1):
+            points.SetValue(i + 1, gp_Pnt(*places[2 * i], 0))
+        maker = GeomAPI_Interpolate(points, False, 1e-9)
+        maker.Perform()
+        curve = maker.Curve()
+        # Half way between its points the curve is furthest from the true one.
+        edge = BRepBuilderAPI_MakeEdge(curve).Edge()
+        between = [BRepBuilderAPI_MakeVertex(gp_Pnt(*places[i], 0)).Vertex() for i in range(1, 2 * count, count // 4)]
+        between.append(BRepBuilderAPI_MakeVertex(gp_Pnt(*places[-2], 0)).Vertex())
+        if count >= 1024 or max(BRepExtrema_DistShapeShape(at, edge).Value() for at in between) < 1e-7:
+            return [edge], end
+        count *= 2
 
 
 def _slid_wire_near(wire: TopoDS_Wire, area: _Box, layout: WrapLayout) -> TopoDS_Wire:
@@ -523,14 +661,16 @@ def _over(face: TopoDS_Face, weight: Callable[[float], float]) -> float:
 # --- from flat to round -----------------------------------------------------------------------------------------------------------------
 
 
-def _surface(layout: WrapLayout, middle_u: float, up: float) -> Geom_Surface:
-    """The face's whole surface moved `up` mm away from its axis, with its seam opposite the angle `middle_u`."""
+def _surface(layout: WrapLayout, middle_u: float, up: float, zero_v: float) -> Geom_Surface:
+    """The face's whole surface moved `up` mm away from its axis, with its seam opposite the angle `middle_u`. A cone's `v` counts from
+    `zero_v`: at the height of the sketch's origin a cone moved inwards may already have come to its tip."""
     axis = gp_Vec(*layout.axis)
     origin = gp_Pnt(*layout.origin)
     seam = gp_Dir(*layout.direction(middle_u + math.pi))
     if layout.kind == RoundKind.CONE:
-        origin.Translate(axis.Multiplied(-up * math.sin(layout.half_angle)))
-        return Geom_ConicalSurface(gp_Ax3(origin, gp_Dir(axis), seam), layout.half_angle, layout.radius + up * math.cos(layout.half_angle))
+        origin.Translate(axis.Multiplied(zero_v * math.cos(layout.half_angle) - up * math.sin(layout.half_angle)))
+        radius = layout.cone_radius(zero_v) + up * math.cos(layout.half_angle)
+        return Geom_ConicalSurface(gp_Ax3(origin, gp_Dir(axis), seam), layout.half_angle, radius)
     frame = gp_Ax3(origin, gp_Dir(axis), seam)
     if layout.kind == RoundKind.CYLINDER:
         return Geom_CylindricalSurface(frame, layout.radius + up)
@@ -544,13 +684,14 @@ class _Cap:
 
     def __init__(self, layout: WrapLayout, middle_u: float, up: float, loops: list[list[_Run]]) -> None:
         self.layout, self.shift = layout, math.pi - middle_u
-        self.surface = _surface(layout, middle_u, up)
+        self.zero_v = loops[0][0].start.Y() if layout.kind == RoundKind.CONE else 0.0
+        self.surface = _surface(layout, middle_u, up, self.zero_v)
         self.vertices: dict[TopoDS_Vertex, TopoDS_Vertex] = {}
         self.edges = [[self._edge(run) for run in loop] for loop in loops]
 
     def _uv(self, at: gp_Pnt2d) -> gp_Pnt2d:
         u, v = self.layout.angles(at.X(), at.Y())
-        return gp_Pnt2d(u + self.shift, v)
+        return gp_Pnt2d(u + self.shift, v - self.zero_v)
 
     def vertex(self, flat: TopoDS_Vertex) -> TopoDS_Vertex:
         key = topods.Vertex(flat.Oriented(TopAbs_FORWARD))
@@ -681,7 +822,6 @@ class _Wrap:
         self.unrolled = _Unrolled(face, basis, other_side=feature.other_side, turn_degrees=feature.turn_degrees, mirrored=feature.mirrored)
         self.layout = self.unrolled.layout
         self.out = self.unrolled.kernel_out * (-1.0 if face.Orientation() == TopAbs_REVERSED else 1.0)
-        self.is_cut_off = False  # whether the edge of the face took something off
         faces = self._trimmed(_joined([self._laid_flat(shape) for shape in shapes]))
         if not faces:
             raise wrap_error("wrap_misses_face")
@@ -690,6 +830,7 @@ class _Wrap:
         self._refuse_overlaps(faces)
         self._refuse_too_deep()
         self.pieces = self._half_turns(faces)
+        self.is_near_edge = self.on_body and self.unrolled.is_near_edge(faces)
 
     def _laid_flat(self, shape: TopoDS_Face) -> TopoDS_Face:
         a, b, c, d, e, f = self.layout.matrix
@@ -702,7 +843,6 @@ class _Wrap:
         no slivers, except where there is material above: it does not cut into a shoulder."""
         kept = []
         for whole, on, off in self.unrolled.split(faces):
-            self.is_cut_off = self.is_cut_off or bool(on and off)
             if self.feature.output != WrapOutput.ENGRAVE or not on or not off:
                 kept.extend(on)
                 continue
@@ -714,7 +854,7 @@ class _Wrap:
 
     def _is_under_material(self, offcut: TopoDS_Face) -> bool:
         layers = [self._between(piece, 0.0, _OVERLAP) for piece in self._half_turns([offcut])]
-        return _volume(_boolean(BRepAlgoAPI_Common(), [self.body], layers).Shape()) > 1e-5
+        return self._in_body(layers) > 1e-5
 
     def _half_turns(self, faces: list[TopoDS_Face]) -> list[TopoDS_Face]:
         """`faces` cut so that none goes more than half way round (or, on a ring, half way round the tube)."""
@@ -848,65 +988,70 @@ class _Wrap:
 
     def tool(self) -> list[TopoDS_Shape]:
         """The solids that are fused onto the body, cut from it, or are the new body."""
-        height = self.feature.height
-        if self.feature.output == WrapOutput.RAISE:
-            return self.solids(-self._sinks()[0], height)
-        if self.feature.output == WrapOutput.ENGRAVE:
-            return self.solids(-height, self.overlap(upwards=True))
-        return self.solids(0.0, height)
+        return self._made()[1] if self.on_body else self.solids(0.0, self.feature.height)
 
-    def _sinks(self) -> tuple[float, float]:
-        """How far a raised shape goes into the body, the one to try first and the other. At a slanted end or the edge of a cross hole
-        what goes below the face comes out of the material (a burr), so there the shape starts at the face itself."""
-        deep = self.overlap(upwards=False)
-        return (0.0, deep) if self.is_cut_off else (deep, 0.0)
+    def _made(self) -> tuple[BRepAlgoAPI_Fuse | BRepAlgoAPI_Cut, list[TopoDS_Shape]]:
+        """The boolean that makes the result, and the tool it was made with."""
+        return self._raised() if self.feature.output == WrapOutput.RAISE else self._engraved()
 
-    def raised(self) -> TopoDS_Shape:
+    def _overlaps(self) -> tuple[float, float]:
+        """How far the tool goes past the face, the one to try first and the other. Near the edge of the face that does harm: below a
+        slanted end or beside a cross hole a raised shape would come out of the material (a burr), and an engraving would cut a nick in a
+        shoulder that leans over. There the tool starts at the face itself."""
+        usual = self.overlap(upwards=self.feature.output == WrapOutput.ENGRAVE)
+        return (0.0, usual) if self.is_near_edge else (usual, 0.0)
+
+    def _raised(self) -> tuple[BRepAlgoAPI_Fuse, list[TopoDS_Shape]]:
         before, added = _volume(self.body), self.volume(0.0, self.feature.height)
 
         def is_right(fuse: BRepAlgoAPI_Fuse) -> bool:
             return abs(_volume(fuse.Shape()) - before - added) <= 1e-3 * added + 1e-7 * before and self._is_sound(fuse.Shape())
 
-        def kept(fuse: BRepAlgoAPI_Fuse) -> TopoDS_Shape:
-            reference_history.note_operation(fuse)
-            return fuse.Shape()
-
-        fuses = []
-        for sink in self._sinks():
-            fuse = _run_fuse(self.body, _compound(self.solids(-sink, self.feature.height)))
+        made = []
+        for overlap in self._overlaps():
+            tool = self.solids(-overlap, self.feature.height)
+            fuse = _run_fuse(self.body, _compound(tool))
             if fuse.IsDone():
                 if is_right(fuse):
-                    return kept(fuse)
-                fuses.append(fuse)
+                    return fuse, tool
+                made.append((fuse, tool))
         # Something may lean over the face (a boss, an undercut shoulder). Then less is added: what of the shape is not in the body yet.
-        added -= _volume(_boolean(BRepAlgoAPI_Common(), [self.body], self.solids(0.0, self.feature.height)).Shape())
-        for fuse in fuses:
+        added -= self._in_body(self.solids(0.0, self.feature.height))
+        for fuse, tool in made:
             if is_right(fuse):
-                return kept(fuse)
+                return fuse, tool
         raise wrap_error("wrap_failed")
+
+    def _engraved(self) -> tuple[BRepAlgoAPI_Cut, list[TopoDS_Shape]]:
+        height = self.feature.height
+        before, whole = _volume(self.body), self.volume(-height, 0.0)
+        shared = None
+        for overlap in self._overlaps():
+            tool = self.solids(-height, overlap)
+            cut = _boolean(BRepAlgoAPI_Cut(), [self.body], tool)
+            taken = before - _volume(cut.Shape())
+            allowed = 1e-3 * whole + 1e-7 * before
+            if abs(taken - whole) > allowed:
+                # It ran off the face or came out of the other side of a wall, so less is taken: as much as the two have in common.
+                shared = self._in_body(self.solids(-height, 0.0)) if shared is None else shared
+                if abs(taken - shared) > 1e-3 * shared + 1e-7 * before:
+                    continue
+            if self._is_sound(cut.Shape()):
+                return cut, tool
+        raise wrap_error("wrap_failed")
+
+    def _in_body(self, solids: list[TopoDS_Shape]) -> float:
+        return _volume(_boolean(BRepAlgoAPI_Common(), [self.body], solids).Shape())
 
     def _is_sound(self, result: TopoDS_Shape) -> bool:
         return BRepCheck_Analyzer(result).IsValid() or not BRepCheck_Analyzer(self.body).IsValid()
 
-    def engraved(self) -> TopoDS_Shape:
-        tool = self.tool()
-        cut = _boolean(BRepAlgoAPI_Cut(), [self.body], tool)
-        before, removed = _volume(self.body), self.volume(-self.feature.height, 0.0)
-        taken = before - _volume(cut.Shape())
-        if abs(taken - removed) > 1e-3 * removed + 1e-7 * before:
-            # It ran off the face or came out of the other side of a wall, so less is taken: as much as the two have in common.
-            removed = _volume(_boolean(BRepAlgoAPI_Common(), [self.body], tool).Shape())
-            if abs(taken - removed) > 1e-3 * removed + 1e-7 * before:
-                raise wrap_error("wrap_failed")
-        if not self._is_sound(cut.Shape()):
-            raise wrap_error("wrap_failed")
-        reference_history.note_operation(cut)
-        return cut.Shape()
-
     def result(self) -> TopoDS_Shape:
         if not self.on_body:
             return self.surface() if self.feature.output == WrapOutput.SURFACE else _compound(self.tool())
-        return self.raised() if self.feature.output == WrapOutput.RAISE else self.engraved()
+        operation, _ = self._made()
+        reference_history.note_operation(operation)
+        return operation.Shape()
 
 
 def _fused(solids: list[TopoDS_Shape]) -> TopoDS_Shape:
@@ -964,11 +1109,16 @@ def _sketch_feature_or_400(part: Part, sketch_feature_id: str) -> SketchFeature:
     return sketch_feature
 
 
-def resolve_wrap(part: Part, feature: WrapFeature, excluded_feature_ids: frozenset[str] = frozenset()) -> TopoDS_Shape | None:
-    """For the routes' check before a wrap is kept: made as if it were not in the Part yet (see `app.document.revolve.resolve_revolve`)."""
+def resolve_wrap(part: Part, feature: WrapFeature) -> TopoDS_Shape | None:
+    """For the routes' check before a wrap is kept. An update is built on the bodies a rebuild would have at its turn, without itself and
+    what comes after it, as an Extrude is (see `app.document.extrude.resolve_extrude`)."""
     sketch_feature = _sketch_feature_or_400(part, feature.sketch_feature_id)
-    bodies = compute_part_bodies(part, excluded_with_own_id(part, feature.id, excluded_feature_ids))
-    return resolve_wrap_from_bodies(feature, sketch_feature, part, bodies, excluded_feature_ids | {feature.id})
+    if part.get_feature(feature.id) is None:
+        return resolve_wrap_from_bodies(feature, sketch_feature, part, compute_part_bodies(part), frozenset({feature.id}))
+    edited = dataclasses.replace(part, features=[feature if f.id == feature.id else f for f in part.features])
+    order = topological_order(build_feature_graph(edited))
+    not_yet_run = frozenset(order[order.index(feature.id) :])
+    return resolve_wrap_from_bodies(feature, sketch_feature, part, compute_part_bodies(part, not_yet_run), not_yet_run)
 
 
 def unrolled_face(

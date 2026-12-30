@@ -72,7 +72,9 @@ A trial outside the app, on the kernel we ship:
 ### As built (session A)
 
 - The edges a fuse's conversion makes get their flags set; `breplib.SameParameter` is used only on the few whose curves really disagree, so the sweep test stands as it was.
-- A raised shape that was trimmed (a slanted end, a cross hole) starts on the face itself, not 0.2 mm inside: what goes below would stick out into the hole. Everything else goes 0.2 mm in, as planned.
+- Within 2 mm of the face's edge a tool starts on the face itself, not 0.2 mm past it: below a slanted end or beside a cross hole a raised shape would stick out, and an engraving would nick a shoulder that leans over. Everywhere else it goes 0.2 mm past, as planned.
+- A ball is measured round the sketch's y, not round the kernel's axis. When they differ, the face's edges are followed in space and laid flat within 1e-7 mm; every other face is unrolled exactly.
+- The conversion before a fuse leaves planes alone, so flat faces stay flat when something is added after a wrap.
 - `height` may be left out (1 mm). The unrolled route also takes `rollback_excluded_feature_ids`, for the app while an earlier Feature is edited.
 - Pattern and Mirror take a Wrap (raise, engrave), as they do a Revolve. Thicken takes a surface in several pieces, one piece at a time; Offset Surface still refuses it.
 - Engraving: a part of the sketch off the face is left out whole when there is material over any of it.
@@ -110,7 +112,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 
 `raise` and `engrave` act on the face's own body: there is no list of target bodies.
 
-**Where it lands.** The face has an axis (a sphere: its centre and the sketch's own y direction). *Forward* is the sketch's normal with its part along the axis taken off. The side used is the one the sketch lies on; if its plane passes within a tenth of the radius of the axis, the side forward points to. `other_side` swaps it. The line of the sketch that lies over the axis lands on the middle line of that side. Distances from that line are measured round the face, distances along it along the face, both true at the height of the sketch's origin, which lands straight under itself. Nothing is reversed.
+**Where it lands.** The face has an axis (a sphere: its centre and the sketch's own y direction). *Forward* is the sketch's normal with its part along the axis taken off. The side used is the one the sketch lies on; if its plane passes within a tenth of the radius of the axis, the side forward points to. `other_side` swaps it. The line of the sketch that lies over the axis lands on the middle line of that side. Distances from that line are measured round the face, distances along it along the face, both true at the height of the sketch's origin, which lands straight under itself. Nothing is reversed. If the face does not reach the origin's height (above a ball, past the tip of a cone), the height of a place in the middle of the face takes its part; for a whole ball that is its centre.
 
 **Refused, 422**, `detail.type`, each with a `message` for the user:
 

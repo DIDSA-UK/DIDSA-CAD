@@ -17,6 +17,7 @@ from tests.wrap_helpers import (
     client,
     extrude,
     faces_of,
+    filleted_boss,
     is_inside,
     is_valid,
     new_part,
@@ -559,6 +560,160 @@ def test_a_wrapped_surface_can_be_thickened(shapes):
     assert len(made) == shapes and all(map(is_valid, made))
     flat = 16 * math.pi + (80 if shapes == 2 else 0)
     assert sum(map(volume, made)) == pytest.approx(shell_volume(flat, 1.0), rel=1e-3)
+
+
+# --- faces and sketches that do not stand the usual way ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("output", ["raise", "engrave"])
+@pytest.mark.parametrize("drilled", [False, True])
+def test_a_ball_is_the_same_from_every_side(output, drilled):
+    """The kernel measures a ball round Z, a wrap round the sketch's own y: on XY those lie across each other."""
+    changes = []
+    for plane in ("XY", "XZ", "YZ"):
+        part = new_part()
+        body = ball(part, 25)
+        if drilled:
+            drill = SketchMaker(part, plane)
+            drill.circle(4, 3, 3)
+            extrude(part, drill, -40, 40, cut=body)
+        before = volume(bodies(part)[body])
+        sketch = SketchMaker(part, plane)
+        sketch.rectangle(-9, -6, 11, 8)
+        wrap(part, sketch, round_face(part, body, "sphere"), output, 1.0)
+        assert is_valid(bodies(part)[body])
+        changes.append(volume(bodies(part)[body]) - before)
+    assert changes == pytest.approx([changes[1]] * 3, rel=1e-5)
+    assert abs(changes[0]) > (200 if drilled else 250)
+
+
+def test_a_dome_from_above():
+    part = new_part()
+    body = ball(part, 25)
+    lower = SketchMaker(part, "XZ")
+    lower.rectangle(-40, -40, 40, 0)
+    extrude(part, lower, -40, 40, cut=body)
+    sketch = SketchMaker(part, "XY")
+    sketch.circle(3, 10, 6)
+    face = round_face(part, body, "sphere")
+    answer = unrolled(part, face, sketch)
+    assert answer["period"] is None
+    assert _extent(answer["outline"][0])[:2] == pytest.approx((-12.5 * math.pi, 12.5 * math.pi))  # a quarter turn to each side
+    surface = wrap(part, sketch, face, "surface")["id"]
+    whole = new_part()
+    sketch = SketchMaker(whole, "XZ")
+    ball(whole, 25)
+    sketch.circle(3, 10, 6)
+    same = wrap(whole, sketch, round_face(whole, next(iter(bodies(whole))), "sphere"), "surface")["id"]
+    assert area(bodies(part)[surface]) == pytest.approx(area(bodies(whole)[same]), rel=1e-9)
+
+
+@pytest.mark.parametrize("height", [0.0, 12.0])
+def test_on_the_rounding_at_the_foot_of_a_boss(height):
+    part = new_part()
+    body = filleted_boss(part, height)
+    face = round_face(part, body, "torus")
+    sketch = SketchMaker(part, "XZ")
+    sketch.rectangle(-2, height - 3, 2, height - 2)
+    low, high = _extent(unrolled(part, face, sketch)["outline"][0])[2:]
+    assert high - low == pytest.approx(5 * math.pi / 2) and low < height - 3 and high > height - 2
+    for output in ("raise", "engrave"):
+        before = volume(bodies(part)[body])
+        made = wrap(part, sketch, face, output, 0.5)
+        shape = bodies(part)[body]
+        assert is_valid(shape)
+        assert (volume(shape) - before) * (1 if output == "raise" else -1) == pytest.approx(2, rel=0.12)  # 4 mm2, half a mm
+        assert client.delete(f"/document/parts/{part}/features/{made['id']}").status_code in (200, 204)
+
+
+def test_a_ball_and_a_cone_away_from_the_sketchs_origin():
+    changes = []
+    for height in (0, 100):
+        part = new_part()
+        body = ball(part, 20, height)
+        before = volume(bodies(part)[body])
+        sketch = SketchMaker(part, "XZ")
+        sketch.circle(0, height, 4)
+        wrap(part, sketch, round_face(part, body, "sphere"), "raise", H)
+        assert is_inside(bodies(part)[body], _on_shaft(0, height, 20 + H / 2))
+        changes.append(volume(bodies(part)[body]) - before)
+    assert changes[0] == pytest.approx(changes[1], rel=1e-6)
+    part = new_part()
+    body = turned(part, [(0, 10), (5, 10), (35, 40), (0, 40)])
+    sketch = SketchMaker(part, "XZ")
+    sketch.rectangle(-2, 20, 2, 24)
+    wrap(part, sketch, round_face(part, body, "cone"), "raise", H)
+    # True at the height in the middle of the face (25): one mm lower on the drawing is one mm lower along the cone.
+    height = 25 - 3 * math.cos(math.radians(45))
+    assert is_inside(bodies(part)[body], _on_shaft(0, height, height - 5 + 0.5))
+
+
+def test_engraving_a_cone_deeper_than_it_is_at_the_sketchs_origin():
+    part = new_part()
+    body = turned(part, [(0, 3), (5, 3), (35, 33), (0, 33)])  # as wide as it is high above z = -2
+    before = volume(bodies(part)[body])
+    sketch = SketchMaker(part, "XZ")
+    sketch.rectangle(-0.3, 20, 0.3, 24)
+    wrap(part, sketch, round_face(part, body, "cone"), "engrave", 3.0)
+    shape = bodies(part)[body]
+    assert is_valid(shape)
+    slope = math.sin(math.radians(45))
+    # 0.6 mm at the origin, where the radius is 2, is an angle of 0.3; `along` the cone the radius is 2 + along * slope.
+    expected = integral(lambda along: 0.3 * ((2 + along * slope) * 3 - slope * 4.5), 20, 24)
+    assert before - volume(shape) == pytest.approx(expected, rel=1e-5)
+
+
+def test_copies_of_a_shape_that_ends_at_a_hollow_end_have_no_burr():
+    part = new_part()
+    body = turned(part, [(0, -20), (R, -20), (R, 10), (0, 0)])
+    before = volume(bodies(part)[body])
+    sketch = SketchMaker(part, "XZ")
+    sketch.rectangle(-5, 8, 5, 10)
+    raised = wrap(part, sketch, round_face(part, body), "raise", H)["id"]
+    pattern = {"pattern_type": "circular", "source_body_ids": [], "tool_feature_id": raised, "axis": {"fixed_axis": "z"}, "count_angular": 2, "merge": "fuse_into_one"}
+    post(f"/document/parts/{part}/pattern-features", pattern)
+    assert volume(bodies(part)[body]) - before == pytest.approx(2 * shell_volume(20, H), rel=1e-5)
+
+
+def test_engraved_up_to_a_shoulder_that_leans_over_leaves_it_whole():
+    part = new_part()
+    body = turned(part, [(0, -20), (R, -20), (R, 6), (26, 4), (26, 20), (0, 20)])
+    before = volume(bodies(part)[body])
+    sketch = SketchMaker(part, "XZ")
+    sketch.rectangle(-5, 4, 5, 16)
+    wrap(part, sketch, round_face(part, body, radius=R), "engrave", H)
+    shape = bodies(part)[body]
+    assert is_valid(shape)
+    assert before - volume(shape) == pytest.approx(shell_volume(20, -H), rel=1e-5)
+    assert is_inside(shape, _on_shaft(0, 5.99, R + 0.1))
+
+
+def test_flat_faces_stay_flat_when_something_is_added_later():
+    part = new_part()
+    body = shaft(part, R, 60)
+    sketch = SketchMaker(part, "XZ")
+    sketch.circle(0, 3, 4)
+    wrap(part, sketch, round_face(part, body), "raise", H)
+    boss = SketchMaker(part, offset_plane(part, "XY", 29))
+    boss.circle(0, 0, 5)
+    extrude(part, boss, 0, 8, onto=body)
+    kinds = [BRepAdaptor_Surface(face).GetType() for face in faces_of(bodies(part)[body])]
+    assert kinds.count(GeomAbs_Plane) == 3
+
+
+def test_an_edit_is_checked_as_the_part_was_at_its_turn():
+    part = new_part()
+    body = shaft(part, R, 60)
+    sketch = SketchMaker(part, "XZ")
+    sketch.rectangle(-4, -5, 4, 5)
+    made = wrap(part, sketch, round_face(part, body), "raise", H)["id"]
+    slot = SketchMaker(part, "XZ")
+    slot.rectangle(-40, 10, 40, 12)
+    extrude(part, slot, -40, 40, cut=body)
+    assert len(bodies(part)) == 2
+    changed = client.patch(f"/document/parts/{part}/wrap-features/{made}", json={"height": 1.5})
+    assert changed.status_code == 200, changed.text
+    assert not feature_of(part, made)["warnings"]
 
 
 # --- refusals -----------------------------------------------------------------------------------------------------------------------------

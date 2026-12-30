@@ -1,5 +1,6 @@
 """Parts for the Wrap tests: round bodies made through the API, flat sketches to lay on them, and what to ask of the result."""
 
+import itertools
 import math
 
 from fastapi.testclient import TestClient
@@ -94,11 +95,23 @@ def turned(part_id: str, corners: list[tuple[float, float]]) -> str:
     return post(f"/document/parts/{part_id}/revolve-features", body)["id"]
 
 
-def ball(part_id: str, radius: float) -> str:
+def ball(part_id: str, radius: float, height: float = 0.0) -> str:
     sketch = SketchMaker(part_id, "YZ")
-    centre, low, high = sketch.point(0, 0), sketch.point(0, -radius), sketch.point(0, radius)
+    centre, low, high = sketch.point(0, height), sketch.point(0, height - radius), sketch.point(0, height + radius)
     post(f"{sketch.url}/lines", {"start_point_id": low, "end_point_id": high})
     post(f"{sketch.url}/arcs", {"center_point_id": centre, "start_point_id": low, "end_point_id": high})
+    body = {"sketch_feature_id": sketch.id, "axis": {"fixed_axis": "z"}, "angle": 360, "mode": "boss"}
+    return post(f"/document/parts/{part_id}/revolve-features", body)["id"]
+
+
+def filleted_boss(part_id: str, height: float) -> str:
+    """A plate with a boss of radius 20 on it, and a hollow rounding of 5 mm at its foot, whose circle has its centre at `height`."""
+    sketch = SketchMaker(part_id, "XZ")
+    corners = [sketch.point(*at) for at in ((25, height - 5), (40, height - 5), (40, height - 10), (0, height - 10), (0, height + 20), (20, height + 20), (20, height))]
+    for start, end in itertools.pairwise(corners):
+        post(f"{sketch.url}/lines", {"start_point_id": start, "end_point_id": end})
+    centre = sketch.point(25, height)
+    post(f"{sketch.url}/arcs", {"center_point_id": centre, "start_point_id": corners[-1], "end_point_id": corners[0]})
     body = {"sketch_feature_id": sketch.id, "axis": {"fixed_axis": "z"}, "angle": 360, "mode": "boss"}
     return post(f"/document/parts/{part_id}/revolve-features", body)["id"]
 

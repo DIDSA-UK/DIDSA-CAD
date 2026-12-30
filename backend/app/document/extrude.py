@@ -1803,6 +1803,7 @@ def _prepare_for_boolean(shape: TopoDS_Shape) -> TopoDS_Shape:
     converter.Set3dConversion(True)
     converter.Set2dConversion(True)
     converter.SetExtrusionMode(True)
+    converter.SetPlaneMode(False)  # a plane is no trouble, and has to stay one: a sketch can be put on it
     converter.Perform()
     # The conversion replaces sub-shapes (new TShapes): report it, so a boolean on the converted operand can still be followed back to the caller's own shape.
     reference_history.note_operation(ReShapeHistory(converter.GetContext()))

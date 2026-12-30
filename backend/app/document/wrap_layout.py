@@ -7,7 +7,7 @@ Three sets of coordinates:
   the height of the sketch's origin. From the sketch to flat is a rigid move (a turn, a shift, perhaps a mirror), so sizes are kept;
 - *angles* `(u, v)`: `u` in radians round the axis from that middle line, `v` the kernel's second parameter of the face (mm along a
   cylinder or a cone, radians on a sphere or a ring). `u = p * ku`, `v = v0 + q * kv`: the stretch is the same everywhere, true at the
-  height of the sketch's origin.
+  height of the sketch's origin (or, where the face does not reach that height, of a place in its middle).
 
 `up` is always away from the axis (on a ring, from the middle circle of its tube), whichever side the material is on."""
 
@@ -129,6 +129,13 @@ class WrapLayout:
             on_face = _add(_add(self.origin, around, self.ring_radius), normal, self.radius)
         return _add(on_face, normal, up), normal
 
+    def flat_of(self, point: Vec) -> tuple[float, float]:
+        """The flat `(p, q)` under a place in space, for a sphere; `p` within half a turn of the middle line."""
+        from_origin = _add(point, self.origin, -1.0)
+        height = _dot(from_origin, self.axis)
+        forward, right = _dot(from_origin, self.middle), _dot(from_origin, _cross(self.axis, self.middle))
+        return math.atan2(right, forward) / self.ku, (math.atan2(height, math.hypot(forward, right)) - self.v0) / self.kv
+
     def up_of(self, point: Vec) -> float:
         """How far above the face a place in space is (the inverse of `point`, height only)."""
         from_origin = _add(point, self.origin, -1.0)
@@ -179,6 +186,15 @@ class WrapLayout:
         return per_angle * self.ku * abs(self.kv)
 
 
+def _has_face_at(face: RoundFace, half_angle: float, height: float) -> bool:
+    """Whether sizes can be true at `height`, measured up the axis from `face.point`."""
+    if face.kind == RoundKind.CONE:
+        return face.radius + height * math.tan(half_angle) > 1e-9
+    if face.kind == RoundKind.SPHERE:
+        return abs(height) < face.radius * math.cos(POLE_MARGIN)
+    return face.kind == RoundKind.CYLINDER or abs(height) < face.radius * (1 - 1e-9)
+
+
 def lay_out(
     face: RoundFace,
     plane: ResolvedPlane,
@@ -187,11 +203,13 @@ def lay_out(
     turn_degrees: float = 0.0,
     mirrored: bool = False,
     covers_height: Callable[[Vec, float], bool] | None = None,
+    level_with: Vec | None = None,
 ) -> WrapLayout:
     """Where the sketch on `plane` lands on `face` (docs/wrap-worker-briefs.md, "Where it lands").
 
     `covers_height(axis, v)` says whether the real face reaches the angle `v` of a ring's tube, measured up `axis`: a ring has two places at
-    one height, and the outer one is used unless only the inner one is there."""
+    one height, and the outer one is used unless only the inner one is there. `level_with` is a place on the face whose height stands in for
+    that of the sketch's origin when there is no face at the origin's height (above a ball, past the tip of a cone); without it that is refused."""
     x_axis, y_axis = (_unit(plane.x_axis), _unit(plane.y_axis))
     normal = _unit(plane.normal)
     axis = y_axis if face.kind == RoundKind.SPHERE else _unit(face.axis)
@@ -208,6 +226,13 @@ def lay_out(
     from_axis = _add(plane.origin, face.point, -1.0)
     height = _dot(from_axis, axis)
     offset = _dot(from_axis, forward)
+
+    if level_with is not None and not _has_face_at(face, half_angle, height):
+        origin_height, height = height, _dot(_add(level_with, face.point, -1.0), axis)
+        if face.kind == RoundKind.SPHERE and not _has_face_at(face, half_angle, height):
+            height = 0.0
+    else:
+        origin_height = height
 
     radius, v0, origin = face.radius, 0.0, face.point
     if face.kind in (RoundKind.CYLINDER, RoundKind.CONE):
@@ -240,6 +265,6 @@ def lay_out(
         flip * _dot(x_axis, along),
         _dot(y_axis, along),
         side * _dot(from_axis, across) + math.radians(turn_degrees) / ku,
-        0.0,
+        (origin_height - height) / _dot(along, axis),
     )
     return WrapLayout(face.kind, origin, axis, middle, radius, half_angle, face.ring_radius, v0, ku, kv, matrix)
