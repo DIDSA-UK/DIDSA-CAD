@@ -693,10 +693,11 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
     if (controller.mode == SketchMode.select &&
         controller.dragModeEnabled &&
         _lastPointerKind != PointerDeviceKind.mouse &&
+        (!controller.isPickingTextPath || controller.isEntityGrabbed) &&
         _handleDragModeTap(controller, transform)) {
       return;
     }
-    if (controller.mode == SketchMode.select) {
+    if (controller.mode == SketchMode.select && !controller.isPickingTextPath) {
       final constraintId = _constraintIdAt(controller, transform, cursorScreen);
       if (constraintId != null) {
         controller.selectConstraint(constraintId);

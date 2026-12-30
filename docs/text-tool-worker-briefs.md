@@ -241,7 +241,8 @@ With a path: `rotation_degrees` is not used, `mirrored` and a line break in `con
 **Added while building it:**
 - The preview also answers `path_place` `{"entity_id", "x", "y"}`: the place on the curve nearest to the anchor, so that a client can put and pin the anchor there without working curves out itself. Null for a straight text.
 - **Which way a curve runs:** lines and splines from their start to their end; circles, arcs and ellipses clockwise, so that text stands on the outside. Several curves run in the order they are given.
-- An anchor at the centre of a circle is as near to every place on it: the text then sits at the top, or at the foot if reversed.
+- An anchor at the centre of a circle or an ellipse has two or more places as near: the text then sits where it stands upright, at the top, or at the foot if reversed.
+- A text on an axis of the part is not spread, whatever `path_spread` says: an axis has no length to share out.
 
 **Read, in `backend/app/sketch/`:** `text_layout.py` and `text_geometry.py` whole (made by A); `models.py`: `TextEntity`, `add_text`, and how Arc, Ellipse, EllipseArc and Spline give their shape (`grep -n "def "` inside each class); `profile.py`: `_arc_interior_points` 447-468, `_text_profile` 690-731, `_ellipse_boundary_points` 733-754; the Text parts of `router.py`, `schemas.py`, `native_format.py` (`grep -n Text`). In `client/lib/sketch/`: `sketch_text_bar.dart` whole, and what B changed in `sketch_controller.dart` (`git log -p` of B's PR for that file only).
 

@@ -485,8 +485,10 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
         Row(
           children: [
             toggle('textValueBarPathReversed', 'Reversed', _pathReversed, (value) => _change(() => _pathReversed = value)),
-            const SizedBox(width: 12),
-            toggle('textValueBarPathSpread', 'Spread', _pathSpread, (value) => _change(() => _pathSpread = value)),
+            if (widget.controller.canSpreadTextOver(_path)) ...[
+              const SizedBox(width: 12),
+              toggle('textValueBarPathSpread', 'Spread', _pathSpread, (value) => _change(() => _pathSpread = value)),
+            ],
           ],
         ),
     ];

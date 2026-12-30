@@ -158,17 +158,23 @@ class _Measured(_Curve):
         def apart(t: float) -> float:
             return math.dist(self.point(t), (x, y))
 
-        parameters, lengths = self._table
+        def refined(i: int) -> float:
+            low, high = max(i - 1, 0) / steps, min(i + 1, steps) / steps
+            while high - low > 1e-10:
+                third = (high - low) / 3
+                if apart(low + third) <= apart(high - third):
+                    high -= third
+                else:
+                    low += third
+            return (low + high) / 2
+
         steps = 128
-        best = min(range(steps + 1), key=lambda i: apart(i / steps))
-        low, high = max(best - 1, 0) / steps, min(best + 1, steps) / steps
-        while high - low > 1e-10:
-            third = (high - low) / 3
-            if apart(low + third) <= apart(high - third):
-                high -= third
-            else:
-                low += third
-        t = (low + high) / 2
+        far = [math.inf, *(apart(i / steps) for i in range(steps + 1)), math.inf]
+        dips = [refined(i) for i in range(steps + 1) if far[i] >= far[i + 1] <= far[i + 2]]
+        least = min(map(apart, dips))
+        # Of places as near as each other (from the centre of an ellipse, the ends of its short axis) the one where text stands upright.
+        t = max((t for t in dips if apart(t) < least + 1e-6), key=lambda t: round(math.cos(self._direction(t)), 6))
+        parameters, lengths = self._table
         i = min(bisect_right(parameters, t), len(parameters) - 1)
         return lengths[i - 1] + self.length_between(parameters[i - 1], t), apart(t)
 
@@ -390,4 +396,5 @@ def placed_text(sketch: Sketch, text: TextEntity) -> PlacedText:
     anchor, path = sketch.points[text.anchor_point_id], path_of(sketch, text)
     if path is None:
         return PlacedText(text.style(), anchor.x, anchor.y, text.rotation_degrees)
-    return PlacedText(replace(text.style(), path=path, path_spread=text.path_spread), anchor.x, anchor.y, 0.0)
+    spread = text.path_spread and not sketch.world_axis_line_ids.intersection(text.path_entity_ids)  # an axis has no length to share out
+    return PlacedText(replace(text.style(), path=path, path_spread=spread), anchor.x, anchor.y, 0.0)

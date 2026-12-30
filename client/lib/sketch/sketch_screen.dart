@@ -2166,20 +2166,22 @@ Stack(
   /// will need selected"). Now mirrors the tap path's own logic exactly,
   /// so whatever's tappable is also the thing that lights up first.
   SelectionFilterState get _embeddedCursorModeFilter {
-    final targetsBodyGeometry = _preferEntityPickOnTap;
+    // Choosing the curves of a Text looks past everything else, as it does in 2D.
+    final choosesCurves = _controller.isPickingTextPath;
+    final targetsBodyGeometry = _preferEntityPickOnTap && !choosesCurves;
     return SelectionFilterState(
       vertex: targetsBodyGeometry && _preferEntityPickIncludesVertex,
       edge: targetsBodyGeometry && _preferEntityPickIncludesEdge,
       face: _controller.mode == SketchMode.convert,
       body: false,
-      sketchPoint: true,
+      sketchPoint: !choosesCurves,
       sketchLine: true,
       sketchCircle: true,
       sketchArc: true,
       sketchEllipse: true,
       sketchEllipseArc: true,
       sketchSpline: true,
-      sketchText: true,
+      sketchText: !choosesCurves,
       plane: false,
       // On-device feedback ("the patterned circle under the cursor is not
       // highlighted and will not select"): Select-mode only, mirroring
@@ -2188,7 +2190,7 @@ Stack(
       // Convert/Offset/Pattern's own picking phase, unlike every other
       // `sketchXxx` flag above (which stay on across every mode, since
       // real geometry genuinely is a valid target for those).
-      sketchPatternMirrorInstance: _controller.mode == SketchMode.select,
+      sketchPatternMirrorInstance: _controller.mode == SketchMode.select && !choosesCurves,
     );
   }
 

@@ -3623,6 +3623,9 @@ class SketchController extends ChangeNotifier {
   /// Whether every one of the curves [path] is still in the sketch. A Text whose curve was deleted still names it, and is straight.
   bool hasTextPath(List<String> path) => path.isNotEmpty && path.every((id) => _textPathCurveKind(id) != null);
 
+  /// Whether a text can be spread over [path]: not over an axis, which has no length to share out.
+  bool canSpreadTextOver(List<String> path) => hasTextPath(path) && !path.any(isWorldAxisLine);
+
   void _togglePickedTextCurve(SketchSelection hit) {
     final path = _textPathPick!.where((id) => _textPathCurveKind(id) != null).toList(); // one may have been deleted meanwhile
     errorMessage = null;
@@ -3758,6 +3761,7 @@ class SketchController extends ChangeNotifier {
       constraints.remove(constraint.id);
       undo.add(() => _recreateConstraint(constraint, const {}));
     }
+    // What an undo finds may have been deleted and restored meanwhile, so it goes by [_idNow].
     final anchor = points[anchorId];
     if (path.isNotEmpty && anchor != null && _isTextAnchorLoose(textId)) {
       final place = (await _api.getTextPreview(_sketchId!, textId)).pathPlace;
@@ -3765,13 +3769,19 @@ class SketchController extends ChangeNotifier {
         final placed = await _api.updatePoint(_sketchId!, anchorId, place.x, place.y);
         points[anchorId] = SketchPointView(id: anchorId, x: placed.x, y: placed.y);
         undo.add(() async {
-          final back = await _api.updatePoint(_sketchId!, anchorId, anchor.x, anchor.y);
-          points[anchorId] = SketchPointView(id: anchorId, x: back.x, y: back.y);
+          final back = await _api.updatePoint(_sketchId!, _idNow(anchorId), anchor.x, anchor.y);
+          points[back.id] = SketchPointView(id: back.id, x: back.x, y: back.y);
         });
         final curve = SketchSelection(kind: _textPathCurveKind(place.entityId)!, id: place.entityId);
         final pin = _pinningCurves.contains(curve.kind) ? await _unlessImplied(_pointOnCurveConstraintFor(anchorId, curve)) : null;
         if (pin != null && await _solveKeeping([pin.id])) {
-          undo.add(() => _api.deleteConstraint(_sketchId!, pin.id));
+          undo.add(() async {
+            for (final constraint in constraints.values.toList()) {
+              if (_curvePinning(_idNow(anchorId), constraint) != _idNow(curve.id)) continue;
+              await _api.deleteConstraint(_sketchId!, constraint.id);
+              constraints.remove(constraint.id);
+            }
+          });
         }
       }
     }
@@ -3794,7 +3804,12 @@ class SketchController extends ChangeNotifier {
   bool _isTextAnchorLoose(String textId) {
     final anchorId = texts[textId]!.anchorPointId;
     if (_isPointDragLocked(anchorId)) return false;
-    if (constraints.values.any((constraint) => _constraintReferences(constraint).pointIds.contains(anchorId))) return false;
+    final path = texts[textId]!.fields.pathEntityIds;
+    for (final constraint in constraints.values) {
+      if (_constraintReferences(constraint).pointIds.contains(anchorId)) return false;
+      final curve = _curvePinning(anchorId, constraint);
+      if (curve != null && !path.contains(curve)) return false;
+    }
     if (texts.values.any((text) => text.id != textId && text.anchorPointId == anchorId)) return false;
     final cascade = computeDeleteCascade([SketchSelection(kind: SelectionKind.point, id: anchorId)]);
     return [
@@ -3810,19 +3825,60 @@ class SketchController extends ChangeNotifier {
     ].every((ids) => ids.isEmpty);
   }
 
-  /// [_restoreDeletedEntities] gives what it brings back new ids. Texts that name an old one get the new one, and are laid out on the curve
-  /// again. While another of a Text's curves is still gone only this copy is put right, for the undo that brings that one back.
-  Future<void> _renameTextCurves(Map<String, String> idMap) async {
+  /// What was made anew, by an undo or a trim: its old id -> its new one.
+  final Map<String, String> _remadeIds = {};
+
+  String _idNow(String id) {
+    var now = id;
+    for (String? next = id; next != null; next = _remadeIds[next]) {
+      now = next;
+    }
+    return now;
+  }
+
+  /// What has an old id in [idMap] was made anew under its new one. Texts that name an old one get the new one, and are laid out on the
+  /// curve again. While another of a Text's curves is still gone, or the new ones are not joined, only this copy is put right, for the undo
+  /// that brings the others back.
+  Future<void> _renameTextCurves(Map<String, String> idMap, {bool Function(SketchTextView text)? only}) async {
+    for (final MapEntry(key: old, value: now) in idMap.entries) {
+      if (old != now) _remadeIds[old] = now;
+    }
     for (final text in texts.values.toList()) {
       final path = text.fields.pathEntityIds;
-      if (!path.any(idMap.containsKey)) continue;
-      final renamed = {
-        'path_entity_ids': [for (final id in path) idMap[id] ?? id],
-      };
-      texts[text.id] = text.copyWith(fields: text.fields.withChanges(renamed));
-      if (!hasTextPath(renamed['path_entity_ids']!)) continue;
-      await _putText(await _api.updateText(_sketchId!, text.id, changes: renamed));
+      if (!path.any(idMap.containsKey) || !(only?.call(text) ?? true)) continue;
+      final renamed = [for (final id in path) idMap[id] ?? id];
+      texts[text.id] = text.copyWith(fields: text.fields.withChanges({'path_entity_ids': renamed}));
+      if (!hasTextPath(renamed) || !_isTextPathJoined(renamed)) continue;
+      await _putText(await _api.updateText(_sketchId!, text.id, changes: {'path_entity_ids': renamed}));
     }
+  }
+
+  /// A trim, or its undo, put curve [now] in the place of [old], which is gone. Texts on it, and what holds their anchors there, go over
+  /// to it, or just the [only] ones. [pins]: what this answered for a trim that made a curve nothing can be held on, to be put back by its undo. Answers what held
+  /// the anchors before.
+  Future<List<ConstraintDto>> _moveTextsToCurve(
+    String old,
+    String now, {
+    List<ConstraintDto> pins = const [],
+    bool Function(SketchTextView text)? only,
+  }) async {
+    final anchorIds = {
+      for (final text in texts.values)
+        if (text.fields.pathEntityIds.contains(old) && (only?.call(text) ?? true)) text.anchorPointId,
+    };
+    final held = [
+      for (final constraint in constraints.values)
+        if (anchorIds.any((id) => _curvePinning(id, constraint) == old)) constraint,
+    ];
+    await _renameTextCurves({old: now}, only: only);
+    for (final constraint in held) {
+      await _api.deleteConstraint(_sketchId!, constraint.id);
+      constraints.remove(constraint.id);
+    }
+    for (final constraint in [...held, ...pins]) {
+      await _recreateConstraint(constraint, const {});
+    }
+    return held;
   }
 
   /// The fonts a Text can have, in the order to show them: empty until [loadTextFonts] has an answer.
@@ -6288,6 +6344,7 @@ class SketchController extends ChangeNotifier {
   /// exactly what a Select/Dimension tap on the midpoint does in 2D.
   Future<void> selectLineMidpoint(String lineId) async {
     if (!lines.containsKey(lineId) || isWorldAxisLine(lineId) || _busy) return;
+    if (isPickingTextPath) return selectEntity(SketchSelection(kind: SelectionKind.line, id: lineId));
     String? pointId;
     await _runGuarded(() async {
       pointId = await _materializeMidpoint(lineId);
@@ -11277,6 +11334,11 @@ class SketchController extends ChangeNotifier {
     final capturedSplines = <SketchSplineView>[];
     final capturedTexts = <SketchTextView>[];
     final capturedConstraints = <ConstraintDto>[];
+    // Making a whole shape again makes what holds it in shape too. A size is kept: it may have been typed.
+    final remadeWithShape = {
+      for (final id in cascade.polygons) ...?polygons[id]?.structuralConstraintIds,
+      for (final id in [...cascade.slots, ...cascade.rectangles]) ...?_structuralConstraintIds[id],
+    }.where((id) => constraints[id] is! DistanceConstraintDto).toSet();
     // Polygon/Slot/Rectangle have no SelectionKind (see the comment on
     // cascade.polygons' own deletion loop below), so they're captured
     // separately here rather than inside the toDelete switch below.
@@ -11332,7 +11394,7 @@ class SketchController extends ChangeNotifier {
           break;
         case SelectionKind.constraint:
           final constraint = constraints[current.id];
-          if (constraint != null) capturedConstraints.add(constraint);
+          if (constraint != null && !remadeWithShape.contains(constraint.id)) capturedConstraints.add(constraint);
           break;
         case SelectionKind.patternInstance:
         case SelectionKind.mirrorInstance:
@@ -11850,6 +11912,9 @@ class SketchController extends ChangeNotifier {
       );
       idMap[polygon.id] = created.id;
       idMap.addAll(Map.fromIterables(polygon.lineIds, created.lineIds));
+      if (polygon.radialLineIds.length == created.radialLineIds.length) {
+        idMap.addAll(Map.fromIterables(polygon.radialLineIds, created.radialLineIds));
+      }
       // Reference circles are recreated with the polygon (they are no longer
       // captured as ordinary circles), so constraints on them follow the new ids.
       final oldCircumscribed = polygon.circumscribedCircleId;
@@ -11969,6 +12034,12 @@ class SketchController extends ChangeNotifier {
       );
       idMap[rectangle.id] = created.id;
       idMap.addAll(Map.fromIterables(rectangle.lineIds, created.lineIds));
+      for (final (old, now) in [
+        (rectangle.diagonalLineId, created.diagonalLineId),
+        (rectangle.diagonal2LineId, created.diagonal2LineId),
+      ]) {
+        if (old != null && now != null) idMap[old] = now;
+      }
       _noteStructural(created.id, created.structuralConstraintIds);
       rectangles[created.id] = SketchRectangleView(
         id: created.id,
@@ -12037,7 +12108,7 @@ class SketchController extends ChangeNotifier {
         _sketchId!,
         idMap[text.anchorPointId] ?? text.anchorPointId,
         text.fields.withChanges({
-          'path_entity_ids': [for (final id in text.fields.pathEntityIds) idMap[id] ?? id],
+          'path_entity_ids': [for (final id in text.fields.pathEntityIds) _idNow(idMap[id] ?? id)],
         }),
         construction: text.construction,
         number: _api.numberOf(text.id),
@@ -12045,10 +12116,10 @@ class SketchController extends ChangeNotifier {
       idMap[text.id] = created.id;
       await _putText(created);
     }
+    await _renameTextCurves(idMap);
     for (final constraint in capturedConstraints) {
       await _recreateConstraint(constraint, idMap);
     }
-    await _renameTextCurves(idMap);
   }
 
   /// [_restoreDeletedEntities]'s per-subtype dispatcher - each
@@ -12056,7 +12127,7 @@ class SketchController extends ChangeNotifier {
   /// `create*Constraint` call, with its Point/Line ids substituted through
   /// [idMap] (falling back to the original id when it was never deleted).
   Future<void> _recreateConstraint(ConstraintDto dto, Map<String, String> idMap) async {
-    String mapped(String id) => idMap[id] ?? id;
+    String mapped(String id) => _idNow(idMap[id] ?? id);
     // F4 / A1: the re-created constraint asks for the number it had, so its name (`D4`, `Coincident 2`) comes back with it.
     final number = _api.numberOf(dto.id);
     if (dto is VerticalConstraintDto) {
@@ -14972,7 +15043,8 @@ class SketchController extends ChangeNotifier {
 
     await _runGuarded(() async {
       try {
-        final result = await _api.splitTrimLine(_sketchId!, lineId, cursorX, cursorY);
+        final tapX = cursorX, tapY = cursorY;
+        final result = await _api.splitTrimLine(_sketchId!, lineId, tapX, tapY);
         lines.remove(lineId);
         for (final split in [result.line1, result.line2]) {
           lines[split.id] = SketchLineView(
@@ -15006,7 +15078,18 @@ class SketchController extends ChangeNotifier {
             endPointId: restored.endPointId,
             construction: restored.construction,
           );
+          await _moveTextsToCurve(newLine1Id, restored.id);
+          await _moveTextsToCurve(newLine2Id, restored.id);
         });
+        // A text stays on the half its anchor is on. The first half has the line's start.
+        bool isOnFirst(SketchTextView text) {
+          final anchor = points[text.anchorPointId];
+          if (anchor == null) return true;
+          return (anchor.x - tapX) * (end.x - start.x) + (anchor.y - tapY) * (end.y - start.y) < 0;
+        }
+
+        await _moveTextsToCurve(lineId, newLine1Id, only: isOnFirst);
+        await _moveTextsToCurve(lineId, newLine2Id, only: (text) => !isOnFirst(text));
         await _solveAndTrackDof();
         return;
       } on ApiException catch (e) {
@@ -15063,6 +15146,7 @@ class SketchController extends ChangeNotifier {
             endPointId: restored.endPointId,
             construction: restored.construction,
           );
+          await _moveTextsToCurve(lineId, restored.id);
         });
       } else {
         // The unshared-endpoint case: `movedPointId` itself moved in place,
@@ -15136,6 +15220,7 @@ class SketchController extends ChangeNotifier {
             endPointId: restored.endPointId,
             construction: restored.construction,
           );
+          await _moveTextsToCurve(arcId, restored.id);
         });
       } else {
         _pushUndo(() async {
@@ -15202,7 +15287,9 @@ class SketchController extends ChangeNotifier {
           construction: restored.construction,
           cardinalPointIds: restored.cardinalPointIds,
         );
+        await _moveTextsToCurve(newArcId, restored.id);
       });
+      await _moveTextsToCurve(circleId, newArcId);
       await _solveAndTrackDof();
     });
   }
@@ -15266,6 +15353,7 @@ class SketchController extends ChangeNotifier {
         construction: true,
       );
       final newArcId = ellipseArcDto.id;
+      var pins = const <ConstraintDto>[];
       _pushUndo(() async {
         await _api.deleteEllipseArc(_sketchId!, newArcId);
         ellipseArcs.remove(newArcId);
@@ -15303,7 +15391,9 @@ class SketchController extends ChangeNotifier {
           endPointId: restored.minorPointId,
           construction: true,
         );
+        await _moveTextsToCurve(newArcId, restored.id, pins: pins);
       });
+      pins = await _moveTextsToCurve(ellipseId, newArcId); // no Point can be held on an ellipse arc
       await _solveAndTrackDof();
     });
   }
@@ -19565,8 +19655,9 @@ class SketchController extends ChangeNotifier {
       _pushUndo(() async {
         await unpin?.call();
         // Curves deleted since cannot be followed again.
-        final back = hasTextPath(text.fields.pathEntityIds) ? reverse : {...reverse, 'path_entity_ids': const <String>[]};
-        await _putText(await _api.updateText(_sketchId!, textId, changes: back));
+        final followed = [for (final id in text.fields.pathEntityIds) _idNow(id)];
+        final back = {...reverse, 'path_entity_ids': hasTextPath(followed) ? followed : const <String>[]};
+        await _putText(await _api.updateText(_sketchId!, _idNow(textId), changes: back));
       });
       unpin = await _pinTextAnchor(textId, text.fields.pathEntityIds, path);
       await _putText(updated);

@@ -409,3 +409,22 @@ def test_wrapped_around_a_shaft():
     area = _area(TextStyle(content=WORD, font="Open Sans", size=5.0))
     raised = area * ((radius + height) ** 2 - radius**2) / (2 * radius)
     assert volume(shape) - before == pytest.approx(raised, rel=0.01)
+
+
+@pytest.mark.parametrize("angle, major, minor", [(0.0, 40.0, 15.0), (0.4, 40.0, 15.0), (3.0, 40.0, 15.0)])
+def test_from_the_middle_of_an_ellipse_text_stands_upright(angle, major, minor):
+    sketch = _new_sketch()
+    ellipse = sketch.add_ellipse(sketch.add_point(0, 0).id, major_radius=major, angle=angle, minor_radius=minor).id
+    for backwards, side in ((False, 1), (True, -1)):  # on the top, or run the other way at the foot
+        path = path_of(sketch, _text(sketch, (0, 0), [ellipse], path_reversed=backwards))
+        x, y, direction = path.at(path.nearest(0, 0))
+        assert math.hypot(x, y) == pytest.approx(min(major, minor), abs=1e-6)
+        assert math.copysign(1, y) == side and math.cos(direction) > 0.9
+
+
+def test_a_text_on_an_axis_is_not_spread_over_it():
+    sketch = _new_sketch()
+    axis = sketch.add_line(sketch.add_point(0, 0).id, sketch.add_point(10, 0).id, construction=True)
+    sketch.world_axis_lines["x"] = axis.id
+    spread = _text(sketch, (5, 0), [axis.id], path_spread=True)
+    assert placed_text(sketch, spread) == placed_text(sketch, _text(sketch, (5, 0), [axis.id]))

@@ -406,6 +406,15 @@ void main() {
     expect(currentFilter().edge, isTrue);
     expect(currentFilter().face, isFalse);
 
+    // Choosing the curves a Text follows: only curves.
+    controller.beginTextPathPick(const [], (_) {});
+    await tester.pump();
+    final choosing = currentFilter();
+    expect([choosing.sketchLine, choosing.sketchCircle, choosing.sketchArc, choosing.sketchSpline], everyElement(isTrue));
+    expect([choosing.vertex, choosing.edge, choosing.sketchPoint, choosing.sketchText], everyElement(isFalse));
+    controller.endTextPathPick();
+    await tester.pump();
+
     controller.enterDimensionMode();
     await tester.pump();
     expect(currentFilter().vertex, isTrue);
