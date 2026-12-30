@@ -314,6 +314,9 @@ def test_every_catalogue_size_has_an_outline_of_the_area_its_dimensions_give():
         ("tube_round", {"d": "50", "t": 3}),
         ("tube_round", {"d": 50, "t": None}),
         ("bar_rect", {"h": 1e-7, "b": 1e-7}),  # too small to draw
+        ("bar_rect", {"h": 1e7, "b": 20}),
+        ("tube_rect", {"h": 50, "b": 50, "t": 24.9999999, "ro": 0, "ri": 0}),  # a hole too narrow to draw
+        ("tube_round", {"d": 50, "t": 24.9999999}),
         ("own", {}),
         ("nonsense", {}),
     ],
@@ -328,3 +331,25 @@ def test_the_outline_of_a_size_that_cannot_exist_is_refused(shape, dims):
 def test_asking_for_an_outline_leaves_the_document_revision_alone():
     before = client.get("/document/sections").headers["x-document-revision"]
     assert outline_of("bar_round", {"d": 20}).headers["x-document-revision"] == before
+
+
+@pytest.mark.parametrize("shape", sorted(SHAPE_DIMS))
+def test_a_square_size_pushed_to_the_edge_is_drawn_or_refused(shape):
+    """Every dimension of a size with equal sides, taken as far as the check lets it go, still gives an outline or a refusal, never an error."""
+    start = {**FITS[shape], **{name: 60 for name in ("h", "b") if name in FITS[shape]}}
+    for name in SHAPE_DIMS[shape]:
+        for far in (0.0, 1e6):
+            near, beyond = float(start[name]), far
+            for _ in range(60):
+                middle = (near + beyond) / 2
+                try:
+                    check_dims(shape, {**start, name: middle})
+                    near = middle
+                except HTTPException:
+                    beyond = middle
+            answer = outline_of(shape, {**start, name: near})
+            assert answer.status_code in (200, 422), (name, near, answer.text)
+
+
+def test_a_radius_too_small_to_draw_is_a_sharp_corner():
+    assert check_dims("angle", {**FITS["angle"], "r1": 1.05e-6, "r2": 0})["r1"] == 0.0

@@ -10,6 +10,9 @@ from app.sections.schemas import SectionCatalogue, SectionOutline, SectionOutlin
 
 sections_router = APIRouter()
 
+# `check.py` refuses what it can say something about. These are the outline code's own reasons, for a size at the very edge of what fits.
+_REASONS = {"wall_too_thick": "The wall is too thick for this size.", "radius_too_large": "A radius does not fit this size."}
+
 
 @sections_router.get("/sections", response_model=SectionCatalogue)
 def get_sections() -> SectionCatalogue:
@@ -22,5 +25,5 @@ def post_section_outline(request: SectionOutlineRequest) -> dict:
     dims = check_dims(request.shape, request.dims)
     try:
         return section_shape.describe(request.shape, dims)
-    except section_shape.InvalidSection as error:  # a size at the very edge of what fits
-        raise section_error(error.reason) from None
+    except section_shape.InvalidSection as error:
+        raise section_error(_REASONS.get(error.reason, "No outline can be drawn for these sizes.")) from None

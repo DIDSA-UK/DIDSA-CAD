@@ -23,8 +23,10 @@ SHAPE_DIMS: dict[str, tuple[str, ...]] = {
     "bar_rect": ("h", "b"),
 }
 
-_LARGEST = 1e9
-_SMALLEST = 0.01  # mm, for a length that may not be nothing: far below any section, and an outline of less cannot be worked out
+_LARGEST = 1e6  # mm
+# mm: a length that may not be nothing, what a wall must leave of a hole or a flange of a web, and the least radius worth drawing. Far below any
+# section; the outline code cannot work with less than a thousandth of it.
+_SMALLEST = 0.01
 # Room for rounding where two lengths may be exactly equal (a toe radius as large as its leg is thick).
 _TOL = 1e-9
 
@@ -50,11 +52,16 @@ def check_dims(shape: str, dims: Mapping[str, object]) -> dict[str, float]:
             raise section_error(f"{name} is not a usable number.")
         if value < 0 or (value < _SMALLEST and name not in _MAY_BE_ZERO):
             raise section_error(f"{name} must be {'zero or more' if name in _MAY_BE_ZERO else f'{_SMALLEST} or more'}.")
-        values[name] = float(value)
+        values[name] = 0.0 if name in _RADII and value < _SMALLEST else float(value)
     check = _CHECKS.get(shape)
     if check is not None:
         check(**values)
     return values
+
+
+def _room(length: float) -> bool:
+    """Is this much left to draw?"""
+    return length >= _SMALLEST - _TOL
 
 
 def _need(condition: bool, reason: str) -> None:
@@ -63,7 +70,7 @@ def _need(condition: bool, reason: str) -> None:
 
 
 def _tube_rect(h: float, b: float, t: float, ro: float, ri: float) -> None:
-    _need(2 * t < min(h, b), "The wall is too thick to leave a hole.")
+    _need(_room(min(h, b) - 2 * t), "The wall is too thick to leave a hole.")
     _need(ro <= min(h, b) / 2 + _TOL, "The outside corner radius is more than half the smaller side.")
     _need(ri <= (min(h, b) - 2 * t) / 2 + _TOL, "The inside corner radius is more than half the smaller side of the hole.")
     # On the corner's diagonal the outer arc is (sqrt 2 - 1) ro from the corner and the inner one sqrt 2 t + (sqrt 2 - 1) ri.
@@ -71,11 +78,11 @@ def _tube_rect(h: float, b: float, t: float, ro: float, ri: float) -> None:
 
 
 def _tube_round(d: float, t: float) -> None:
-    _need(2 * t < d, "The wall is too thick to leave a hole.")
+    _need(_room(d - 2 * t), "The wall is too thick to leave a hole.")
 
 
 def _angle(h: float, b: float, t: float, r1: float, r2: float) -> None:
-    _need(t < min(h, b), "The legs are thicker than they are long.")
+    _need(_room(min(h, b) - t), "The legs are thicker than they are long.")
     _need(r2 <= t + _TOL, "The toe radius is more than the leg is thick.")
     _need(r1 + r2 <= min(h, b) - t + _TOL, "The radii do not fit along the shorter leg.")
 
@@ -83,8 +90,8 @@ def _angle(h: float, b: float, t: float, r1: float, r2: float) -> None:
 def _flanges(h: float, web_clear: float, at_tip: float, outstand: float, root: float, toe: float, slope: float) -> None:
     """What channels and beams share. `web_clear` is the height of web between the flanges, `at_tip` the thickness of a flange at its tip,
     `outstand` how far it reaches from the web; `root` and `toe` are the radii at the web and at the tip."""
-    _need(at_tip > 0, "The flanges slope away to nothing before their tips.")
-    _need(web_clear > 0, "The flanges are too thick to leave a web.")
+    _need(_room(at_tip), "The flanges slope away to nothing before their tips.")
+    _need(_room(web_clear), "The flanges are too thick to leave a web.")
     lean = math.atan(slope)
     # How far along its two faces a radius reaches. The corners at the web and at the tip are alternate angles: both arcs turn a slope less than a
     # right angle.
@@ -96,20 +103,20 @@ def _flanges(h: float, web_clear: float, at_tip: float, outstand: float, root: f
 
 
 def _channel(h: float, b: float, tw: float, tf: float, r1: float, r2: float, slope: float) -> None:
-    _need(tw < b, "The web is as thick as the channel is wide.")
+    _need(_room(b - tw), "The web is as thick as the channel is wide.")
     at_web = tf + slope * (b / 2 - tw)
     _flanges(h, h - 2 * at_web, tf - slope * b / 2, b - tw, r1, r2, slope)
 
 
 def _beam(h: float, b: float, tw: float, tf: float, r: float, slope: float) -> None:
-    _need(tw < b, "The web is as thick as the beam is wide.")
+    _need(_room(b - tw), "The web is as thick as the beam is wide.")
     at_web = tf + slope * (b / 4 - tw / 2)
     _flanges(h, h - 2 * at_web, tf - slope * b / 4, (b - tw) / 2, r, 0.0, slope)
 
 
 def _tee(h: float, b: float, tw: float, tf: float, r: float) -> None:
-    _need(tf < h, "The flange is as thick as the tee is deep.")
-    _need(tw < b, "The web is as thick as the tee is wide.")
+    _need(_room(h - tf), "The flange is as thick as the tee is deep.")
+    _need(_room(b - tw), "The web is as thick as the tee is wide.")
     _need(r <= (b - tw) / 2 + _TOL and r <= h - tf + _TOL, "The root radius does not fit.")
 
 

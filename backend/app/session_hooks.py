@@ -27,8 +27,9 @@ REVISION_HEADER = b"x-document-revision"
 # token (it changes who may read, not the document); so is sending bodies to the slicer, which only reads them, and asking for a
 # section's outline, which reads nothing.
 _NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$|/sections/outline$)")
-# Takes the lock itself (`document_lock`), only while it reads the document: an edit must not wait for the meshing after it.
-_LOCKS_FOR_ITSELF = re.compile(r"/slicer-models$")
+# Takes the lock itself (`document_lock`), only while it reads the document: an edit must not wait for the meshing after it. A
+# section's outline takes it not at all: it reads no document, and is asked for while a size is being typed.
+_LOCKS_FOR_ITSELF = re.compile(r"/slicer-models$|/sections/outline$")
 _TRACKED_PREFIXES = ("/document", "/sketch")
 
 _locks: dict[tuple[int, str], asyncio.Lock] = {}
