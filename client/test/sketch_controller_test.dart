@@ -9566,6 +9566,19 @@ void main() {
       expect(controller.texts[textId]!.size, closeTo(5.0, 1e-9));
     });
 
+    test('a right aligned text shrinks when its handle, above the anchor, is dragged inwards', () async {
+      final textId = await placeDefaultTextAtOrigin();
+      await controller.setTextFields(textId, {'align': 'right'});
+      final corner = controller.textResizeHandle(controller.texts[textId]!)!;
+      expect((corner.x, corner.y), (0.0, 10.0));
+
+      expect(controller.beginTextResizeDrag(textId, 0, 10), isTrue);
+      controller.updateTextResizeDrag(-12, 5); // towards the middle of the box
+      expect(controller.textResizeLiveScale, closeTo(0.5, 1e-9));
+      controller.updateTextResizeDrag(-12, 10); // sideways along the top edge
+      expect(controller.textResizeLiveScale, closeTo(1.0, 1e-9));
+    });
+
     test('a negligible resize drag (dropped back where it started) is a no-op - no PATCH, no undo '
         'entry', () async {
       final textId = await placeDefaultTextAtOrigin();

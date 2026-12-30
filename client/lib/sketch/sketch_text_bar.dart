@@ -394,8 +394,9 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              ToolPanelKeys(onConfirm: _done, onCancel: _close),
-              TextButton(onPressed: _close, child: const Text('Cancel')),
+              // No Cancel while saving: it could not take back what is already on its way.
+              ToolPanelKeys(onConfirm: _done, onCancel: _saving ? null : _close),
+              TextButton(onPressed: _saving ? null : _close, child: const Text('Cancel')),
               const SizedBox(width: 8),
               FilledButton(onPressed: _saving ? null : _done, child: const Text('Done')),
             ],

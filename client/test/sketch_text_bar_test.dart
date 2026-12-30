@@ -35,6 +35,9 @@ class _Server {
   final List<Map<String, dynamic>> previews = [];
   Duration patchDelay = Duration.zero;
 
+  /// The next preview does not get through.
+  bool previewFails = false;
+
   /// When set, each preview waits for the next of these.
   List<Completer<void>>? previewGates;
 
@@ -86,6 +89,10 @@ class _Server {
         final gate = Completer<void>();
         previewGates!.add(gate);
         await gate.future;
+      }
+      if (previewFails) {
+        previewFails = false;
+        return _json({'detail': 'no network'}, 503);
       }
       return refusal(body) ?? _json(preview(body), 200);
     }
@@ -399,6 +406,57 @@ void main() {
       {'size': 31.0},
       {'content': 'M10'},
     ]);
+  });
+
+  testWidgets('opening the panel again on the same text keeps what is not yet saved', (tester) async {
+    final controller = await openPanel(tester);
+    await tester.enterText(find.byKey(content), 'ABCD');
+    await waitForPreview(tester);
+
+    controller.openTextBar('text-1'); // the ribbon's Edit Text
+    await tester.pumpAndSettle();
+
+    expect(drawnWidth(controller), 48);
+  });
+
+  testWidgets('a preview waits while the anchor is being dragged', (tester) async {
+    final controller = await openPanel(tester);
+    await tester.enterText(find.byKey(content), 'ABCD');
+    expect(controller.beginPointDrag('anchor-1', originX: 0, originY: 0), isTrue);
+    await tester.pump(SketchController.textPreviewDelay);
+    expect(server.previews, isEmpty);
+
+    await controller.dropGrabbedEntity();
+    await waitForPreview(tester);
+
+    expect(server.previews, hasLength(1));
+  });
+
+  testWidgets('a preview that did not get through is asked again, even for the same fields', (tester) async {
+    await openPanel(tester);
+    server.previewFails = true;
+    await press(tester, find.byTooltip('Align centre'));
+    await waitForPreview(tester);
+    expect(find.textContaining('no network'), findsOneWidget);
+
+    await tester.enterText(find.byKey(height), '12'); // the same size: the same fields as before
+    await waitForPreview(tester);
+
+    expect(server.previews, hasLength(2));
+    expect(find.textContaining('no network'), findsNothing);
+  });
+
+  testWidgets('Cancel is off while Done is saving', (tester) async {
+    await openPanel(tester);
+    server.patchDelay = const Duration(milliseconds: 200);
+    await tester.enterText(find.byKey(content), 'M10');
+    await tester.tap(find.text('Done'));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Cancel')).onPressed, isNull);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(server.patches, hasLength(1));
   });
 
   testWidgets('fits a phone 360 wide, with More and the fonts open', (tester) async {
