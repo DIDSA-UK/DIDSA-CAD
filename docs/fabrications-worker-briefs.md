@@ -73,6 +73,8 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 | `bar_round`; `bar_rect` | `d`; `h, b` (flat and square) |
 | `own` | none; `outline` holds its loops of lines and arcs |
 
+`slope` is rise over run, and a sloped flange's `tf` is measured half way along it (b/2 from the toe), as in `frame_trial.py`.
+
 Section axes: `x` right along `b`, `y` up along `h`, 0,0 in the middle of the bounding box. **Where the line runs** (`anchor`): `1` to `9` as a phone keypad laid over the bounding box (1 top left, 5 the middle, the default), `centroid`, or for an `own` section `origin`: where the origin of its sketch was (`outline: {loops, origin}`).
 
 **Catalogue API:** `GET /document/sections` gives `{families: [{id, name, region, standard, source, shape, materials: [<material id>], sizes: [{name, dims, kg_m, common}]}], materials: [{id, name, density_g_cm3}]}`. The material ids and names are those of the app's built-in ones (`seed-...`, `client/lib/materials/material_seed_data.dart`); the strengths stay in the app. `POST /document/sections/outline {shape, dims}` gives `{loops, area_mm2, centroid, kg_m_steel, anchors}`, or 422 `invalid_section` with `reason`.
@@ -218,6 +220,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 **Goal.** The catalogue, its API, and the materials. **Not yours:** 3D shapes (A), any sheet in the app (D).
 
 **Read:** the investigation, section 6 (print it by its heading).
+
+**Changed by the owner, 30 Dec 2026** (scope, D8): the tables come from PDFs the owner attaches to the session; this overrides items 1 and 2 where they differ. One publisher will do where there is no second, if the kg/m check passes. Aluminium and stainless sizes are in, as their own families. Tees only with a proper table; no American sections. Never commit a PDF or its text: the repo is public. UPN over 300 high gives `tf` at (b − tw)/2 from the toe: convert to the half-way value.
 
 **Where:** `backend/app/main.py` 80 (`API_FEATURES`); `backend/app/document/wrap_routes.py` (98 lines: how a separate routes file is laid out, and how `router.py` includes it at 11568); `client/lib/materials/`: `material_seed_data.dart` (83 lines), `material.dart` (121), `material_store.dart` (103).
 
