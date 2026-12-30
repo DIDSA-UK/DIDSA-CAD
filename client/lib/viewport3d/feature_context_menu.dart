@@ -49,6 +49,7 @@ enum FeatureContextMenuAction {
   extrude,
   revolve,
   sweep,
+  wrap,
   surface,
   redefineOrientation,
   pattern,
@@ -146,6 +147,9 @@ Future<FeatureContextMenuAction?> showFeatureContextMenu(
   bool showSweep = false,
   bool canSweep = false,
   String? sweepDisabledReason,
+  bool showWrap = false,
+  bool canWrap = false,
+  String? wrapDisabledReason,
   bool showRedefineOrientation = false,
   bool showSurface = false,
   bool showPattern = false,
@@ -200,6 +204,14 @@ Future<FeatureContextMenuAction?> showFeatureContextMenu(
         leading: const SvgIcon('assets/icons/feature/feature_sweep.svg'),
         enabled: canSweep,
         disabledReason: sweepDisabledReason ?? 'Not available',
+      ),
+    if (showWrap)
+      ActionSheetEntry(
+        action: FeatureContextMenuAction.wrap,
+        label: 'Wrap',
+        leading: const SvgIcon('assets/icons/feature/feature_wrap.svg'),
+        enabled: canWrap,
+        disabledReason: wrapDisabledReason ?? 'Not available',
       ),
     if (showRedefineOrientation)
       const ActionSheetEntry(

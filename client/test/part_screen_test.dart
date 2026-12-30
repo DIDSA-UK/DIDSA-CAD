@@ -54,6 +54,7 @@ import 'package:didsa_cad_client/viewport3d/revolve_panel.dart';
 import 'package:didsa_cad_client/viewport3d/keyboard_shortcuts.dart';
 import 'package:didsa_cad_client/viewport3d/sketch_feature_tree.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart' show FeaturePickerAction, kFeatureGroups;
+import 'package:didsa_cad_client/viewport3d/wrap_panel.dart';
 import 'package:didsa_cad_client/viewport3d/controls_preferences.dart';
 import 'package:didsa_cad_client/viewport3d/mate_panel.dart';
 import 'package:didsa_cad_client/viewport3d/measurement_panel.dart';
@@ -156,6 +157,10 @@ class _FakeDocumentBackend {
 
   Set<String> _hiddenOrigin(String partId) => hiddenOriginByPart[partId] ?? const <String>{};
   final List<Map<String, dynamic>> visibilityRequests = [];
+
+  /// Wrap: every `wrap-features` POST / PATCH in order, and a message that makes them answer 422 (`wrap_too_deep`) while set.
+  final List<({String method, Map<String, dynamic> body})> wrapRequests = [];
+  String? wrapRefusal;
 
   /// Origin O3a: every revolve-features POST / PATCH body, create-plane-features POST body and measure POST body, in order; what
   /// measure answers.
@@ -1256,6 +1261,16 @@ class _FakeDocumentBackend {
       if (feature.isEmpty) return http.Response('not found: feature', 404);
       if (body.containsKey('body_ids')) feature['body_ids'] = body['body_ids'];
       return _json(feature, 200);
+    }
+
+    final wrapMatch = RegExp(r'^/document/parts/part-1/wrap-features(?:/([^/]+))?$').firstMatch(path);
+    if (wrapMatch != null && (method == 'POST' || method == 'PATCH')) {
+      wrapRequests.add((method: method, body: body));
+      if (wrapRefusal != null) return _json({'detail': {'type': 'wrap_too_deep', 'message': wrapRefusal}}, 422);
+      if (method == 'POST') features.add({'type': 'wrap', 'id': 'feature-${_nextFeatureId++}', 'locked': false});
+      final feature = method == 'POST' ? features.last : features.firstWhere((f) => f['id'] == wrapMatch.group(1));
+      feature.addAll(body);
+      return _json(feature, method == 'POST' ? 201 : 200);
     }
 
     // Origin O3a: Revolve, Create Plane and Measure, as far as the Origin tests need.
@@ -6586,10 +6601,10 @@ void main() {
       final extrudeTile = find.widgetWithText(ListTile, 'Extrude');
       expect(extrudeTile, findsOneWidget);
       expect(tester.widget<ListTile>(extrudeTile).enabled, isFalse);
-      // Revolve/Sweep share Extrude's own eligibility check (see
+      // Revolve/Sweep/Wrap share Extrude's own eligibility check (see
       // _onFeatureLongPress) and so show the identical disabled-reason
-      // subtitle alongside it - three, not one.
-      expect(find.text('Sketch does not contain a closed profile'), findsNWidgets(3));
+      // subtitle alongside it - four, not one.
+      expect(find.text('Sketch does not contain a closed profile'), findsNWidgets(4));
       expect(tester.takeException(), isNull);
     },
   );
@@ -22947,4 +22962,217 @@ void main() {
     });
   });
 
+
+  // docs/wrap-worker-briefs.md, brief B.
+  group('Wrap', () {
+    const base = [
+      {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': true},
+      {'type': 'extrude', 'id': 'feature-2', 'sketch_feature_id': 'feature-1', 'extrude_type': 'boss', 'start_distance': 0.0,
+       'end_distance': 10.0, 'locked': true},
+      {'type': 'sketch', 'id': 'feature-3', 'sketch_id': 'sketch-1', 'locked': false},
+    ];
+    const face = {'body_id': 'feature-2', 'shape_type': 'face', 'index': 0};
+    final panel = find.byType(WrapPanel);
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    /// Lets the panel's 500 ms pass, and its requests come back.
+    Future<void> preview(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: 600));
+      await settle(tester);
+    }
+
+    Future<void> tapIn(WidgetTester tester, Finder what) async {
+      await tester.ensureVisible(what);
+      await settle(tester);
+      await tester.tap(what);
+      await settle(tester);
+    }
+
+    PartViewport viewport(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport));
+
+    Future<_FakeDocumentBackend> open(WidgetTester tester, {List<Map<String, dynamic>> features = base, bool curved = true}) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.reset);
+      final backend = _FakeDocumentBackend(seedFeatures: [for (final f in features) Map<String, dynamic>.from(f)])
+        ..meshBodies = [
+          {
+            'body_id': 'feature-2',
+            'source': 'computed',
+            'mesh': {..._FakeDocumentBackend._placeholderMesh, 'face_is_planar': [!curved]},
+          },
+        ];
+      final sketches = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketches.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await settle(tester);
+      return backend;
+    }
+
+    Future<void> openOnSketch(WidgetTester tester) async {
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await _tapTreeRow(tester, 'Sketch 2');
+      await settle(tester);
+      await tapStartCommand(tester, 'Wrap');
+      await settle(tester);
+      expect(panel, findsOneWidget);
+    }
+
+    testWidgets('make: a tap on a face sends the Wrap, the panel changes it, Done keeps it', (tester) async {
+      final backend = await open(tester);
+      await openOnSketch(tester);
+      expect(find.text('Tap a curved face'), findsWidgets);
+      expect(viewport(tester).selectionFilter.face, isTrue);
+      expect(viewport(tester).selectionFilter.edge, isFalse);
+      expect(backend.wrapRequests, isEmpty);
+
+      await _tapFace(tester, 'feature-2', 0);
+      await settle(tester);
+      expect(backend.wrapRequests.single.method, 'POST');
+      expect(backend.wrapRequests.single.body, {
+        'sketch_feature_id': 'feature-3',
+        'profile_refs': [],
+        'face_ref': face,
+        'output': 'raise',
+        'height': 1.0,
+        'other_side': false,
+        'turn_degrees': 0.0,
+        'mirrored': false,
+      });
+      // The pickable mesh leaves the Wrap out; the preview, asked for after it, has it in.
+      final id = backend.features.last['id'] as String;
+      expect(backend.meshExcludedIds.last, isNot(contains(id)));
+      expect(viewport(tester).previewOverlayBodyId, 'feature-2');
+      expect(viewport(tester).previewOverlayMesh, isNotNull);
+
+      await tapIn(tester, find.widgetWithText(ChoiceChip, 'Engrave'));
+      await preview(tester);
+      expect(backend.wrapRequests.last.method, 'PATCH');
+      expect(backend.wrapRequests.last.body['output'], 'engrave');
+      expect(backend.features.where((f) => f['type'] == 'wrap'), hasLength(1));
+
+      await tapIn(tester, find.widgetWithText(FilledButton, 'Done'));
+      expect(panel, findsNothing);
+      expect(backend.features.where((f) => f['type'] == 'wrap'), hasLength(1));
+      expect(viewport(tester).previewOverlayMesh, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('cancel: a new Wrap is deleted and nothing is left', (tester) async {
+      final backend = await open(tester);
+      await openOnSketch(tester);
+      await _tapFace(tester, 'feature-2', 0);
+      await settle(tester);
+      expect(backend.features.where((f) => f['type'] == 'wrap'), hasLength(1));
+      await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+      expect(panel, findsNothing);
+      expect(backend.features.where((f) => f['type'] == 'wrap'), isEmpty);
+      expect(viewport(tester).previewOverlayMesh, isNull);
+      expect(viewport(tester).previewExtraBodies, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a refusal is shown in the panel, what was typed stays, and Done does not close it', (tester) async {
+      final backend = await open(tester);
+      await openOnSketch(tester);
+      backend.wrapRefusal = 'The height is too large: it reaches the middle of the face.';
+      await tester.enterText(find.byKey(const ValueKey('wrap-height')), '40');
+      await _tapFace(tester, 'feature-2', 0);
+      await settle(tester);
+      expect(find.text(backend.wrapRefusal!), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('wrap-height'))).controller!.text, '40');
+      await tapIn(tester, find.widgetWithText(FilledButton, 'Done'));
+      expect(panel, findsOneWidget);
+      expect(backend.features.where((f) => f['type'] == 'wrap'), isEmpty);
+
+      backend.wrapRefusal = null;
+      await tester.enterText(find.byKey(const ValueKey('wrap-height')), '2');
+      await preview(tester);
+      expect(backend.wrapRequests.last.body['height'], 2.0);
+      expect(find.byKey(const ValueKey('wrap-error')), findsNothing);
+      expect(backend.features.where((f) => f['type'] == 'wrap'), hasLength(1));
+    });
+
+    testWidgets('edit: opening a Wrap brings the panel back; Cancel puts it back as it was', (tester) async {
+      final backend = await open(tester, features: [
+        ...base,
+        {
+          'type': 'wrap', 'id': 'feature-4', 'sketch_feature_id': 'feature-3', 'profile_refs': [], 'face_ref': face, 'output': 'raise',
+          'height': 3.0, 'other_side': true, 'turn_degrees': 45.0, 'mirrored': false, 'locked': false,
+        },
+      ]);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await _editFromTree(tester, 'Wrap 1');
+      await settle(tester);
+      expect(find.text('Edit Wrap'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('wrap-height'))).controller!.text, '3');
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('wrap-turn'))).controller!.text, '45');
+      expect(viewport(tester).selectedEntities, {const SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'feature-2', id: 0)});
+      expect(backend.meshExcludedIds.any((ids) => ids.contains('feature-4')), isTrue);
+      expect(viewport(tester).previewOverlayBodyId, 'feature-2');
+
+      await tapIn(tester, find.widgetWithText(ChoiceChip, 'Engrave'));
+      await preview(tester);
+      expect(backend.wrapRequests.single.method, 'PATCH');
+      expect(backend.wrapRequests.single.body['output'], 'engrave');
+
+      await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+      expect(panel, findsNothing);
+      expect(backend.wrapRequests.last.body, {
+        'profile_refs': [], 'face_ref': face, 'output': 'raise', 'height': 3.0, 'other_side': true, 'turn_degrees': 45.0, 'mirrored': false,
+      });
+      expect(backend.features.where((f) => f['type'] == 'wrap'), hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a curved face offers Wrap, which asks for the sketch and lays it on that face', (tester) async {
+      final backend = await open(tester);
+      await toggleSelectionMode(tester);
+      await _tapFace(tester, 'feature-2', 0);
+      await settle(tester);
+      await tapIn(tester, find.widgetWithText(OutlinedButton, 'Wrap'));
+      expect(panel, findsNothing);
+      await _tapTreeRow(tester, 'Sketch 2');
+      await settle(tester);
+      expect(panel, findsOneWidget);
+      expect(find.text('Face selected'), findsOneWidget);
+      expect(backend.wrapRequests.single.body['face_ref'], face);
+      expect(backend.wrapRequests.single.body['sketch_feature_id'], 'feature-3');
+    });
+
+    testWidgets('a flat face offers no Wrap', (tester) async {
+      await open(tester, curved: false);
+      await toggleSelectionMode(tester);
+      await _tapFace(tester, 'feature-2', 0);
+      await settle(tester);
+      expect(find.widgetWithText(OutlinedButton, 'Fillet'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Wrap'), findsNothing);
+    });
+
+    testWidgets('a sketch\'s own menu has Wrap beside Sweep', (tester) async {
+      await open(tester);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await tester.longPress(find.text('Sketch 2'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('More actions'));
+      await settle(tester);
+      await tapIn(tester, find.widgetWithText(ListTile, 'Wrap'));
+      expect(panel, findsOneWidget);
+    });
+  });
 }

@@ -56,7 +56,7 @@ void main() {
     );
 
     test(
-      'V2: a lone curved face offers Chamfer/Fillet/Delete Face/Move Face (all solid-only), not '
+      'V2: a lone curved face offers Chamfer/Fillet/Delete Face/Move Face/Wrap (all solid-only), not '
       'Create Plane/New Sketch on Face (planar-only)',
       () {
         final actions = contextActionsFor({_face0}, isFacePlanar: (bodyId, faceId) => false);
@@ -65,6 +65,7 @@ void main() {
           const SelectionContextAction('Fillet', enabled: true),
           const SelectionContextAction('Delete Face', enabled: true),
           const SelectionContextAction('Move Face', enabled: true),
+          const SelectionContextAction('Wrap', enabled: true),
         ]);
       },
     );

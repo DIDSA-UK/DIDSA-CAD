@@ -335,6 +335,9 @@ List<SelectionContextAction> contextActionsFor(
         if (solid) const SelectionContextAction('Fillet', enabled: true),
         if (solid) const SelectionContextAction('Delete Face', enabled: true),
         if (solid) const SelectionContextAction('Move Face', enabled: true),
+        // A sketch can be wrapped onto a curved face only; which curved faces will do, the server says. Not on a Surface's face: a Wrap
+        // starts as Raise, which needs a solid body (New body and Surface take one from inside the tool).
+        if (!planar && solid) const SelectionContextAction('Wrap', enabled: true),
       ];
     }
     // On-device feedback (bug fix): a lone reference plane or existing

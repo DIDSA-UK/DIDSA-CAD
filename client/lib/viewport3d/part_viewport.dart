@@ -818,6 +818,10 @@ class PartViewport extends StatefulWidget {
   /// Body takes over rendering through the ordinary [bodies] path.
   final List<BodyMeshDto> transientCoarsePreviewBodies;
 
+  /// Bodies a tool's open preview adds to the Part (a Wrap's "New body" or "Surface"): drawn with the preview tint and, like
+  /// [transientCoarsePreviewBodies], not part of [bodies], so never picked.
+  final List<BodyMeshDto> previewExtraBodies;
+
   /// Pattern/Mirror scoping's skip-instances redesign: the body ids (from
   /// [bodies]) of every Pattern instance the user has currently marked
   /// skip - rendered with a distinct, more-transparent grey tint (see
@@ -1243,6 +1247,7 @@ class PartViewport extends StatefulWidget {
     this.previewOverlayMesh,
     this.coarseOverlayMeshes = const {},
     this.transientCoarsePreviewBodies = const [],
+    this.previewExtraBodies = const [],
     this.skippedPreviewBodyIds = const {},
     this.hiddenReferencePlanes = const {},
     this.planesFirst = false,
@@ -2320,6 +2325,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         widget.previewOverlayMesh != oldWidget.previewOverlayMesh ||
         widget.coarseOverlayMeshes != oldWidget.coarseOverlayMeshes ||
         widget.transientCoarsePreviewBodies != oldWidget.transientCoarsePreviewBodies ||
+        widget.previewExtraBodies != oldWidget.previewExtraBodies ||
         widget.skippedPreviewBodyIds != oldWidget.skippedPreviewBodyIds ||
         widget.renderMode != oldWidget.renderMode ||
         widget.bodyColourHex != oldWidget.bodyColourHex ||
@@ -3458,6 +3464,16 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       final node = Node(mesh: Mesh(geometry, material))..localTransform = focusTransform;
       scene.add(node);
       _transientMeshNodes[body.bodyId] = node;
+    }
+    for (final body in widget.previewExtraBodies) {
+      final mesh = body.mesh;
+      if (mesh.vertices.isEmpty) continue;
+      final material = NormalDepthUnlitMaterial()
+        ..alphaMode = AlphaMode.blend
+        ..baseColorFactor = vm.Vector4(1.0, 0.65, 0.0, 0.45);
+      final node = Node(mesh: Mesh(geometryFromMesh(mesh, doubleSidedWinding: true), material))..localTransform = focusTransform;
+      scene.add(node);
+      _transientMeshNodes['preview:${body.bodyId}'] = node;
     }
   }
 

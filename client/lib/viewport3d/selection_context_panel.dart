@@ -123,6 +123,9 @@ class SelectionContextPanel extends StatelessWidget {
   /// gating/contract as [onScaleBody].
   final VoidCallback? onShell;
 
+  /// Fired when the user taps Wrap (a single curved face selected): the sketch to lay on it is picked next.
+  final VoidCallback? onWrap;
+
   /// [SelectionBreadcrumbBar.entity] - the one selected entity to show a
   /// breadcrumb row for, or `null` to hide it entirely (see that class's
   /// own doc comment for when [PartScreen] passes a real value). Independent
@@ -157,6 +160,7 @@ class SelectionContextPanel extends StatelessWidget {
     this.onDeleteFace,
     this.onMoveFace,
     this.onShell,
+    this.onWrap,
     this.breadcrumbEntity,
     this.onBreadcrumbSelect,
     this.onBreadcrumbPreview,
@@ -271,6 +275,8 @@ class SelectionContextPanel extends StatelessWidget {
         return action.enabled ? onMoveFace : null;
       case 'Shell':
         return action.enabled ? onShell : null;
+      case 'Wrap':
+        return action.enabled ? onWrap : null;
       default:
         return null;
     }
