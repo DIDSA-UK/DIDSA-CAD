@@ -222,7 +222,7 @@ concentric (a bend is a radius on a corner). Two rules for the builder: an equat
 | Two ends (corner) | Mitre, first runs through, second runs through, one bent piece, open | Mitre if the sections are equal; else the bigger runs through |
 | An end on a line (T) | Cut flat to the face, cope to the shape, set gap | Cope onto round, flat onto flat |
 | Three or more | A short list in order: drag to say who runs through; or mitre all | Upright first, then bigger, then longer |
-| Lines crossing | One runs through, the other becomes two pieces | Asked once |
+| Lines crossing | One runs through, the other becomes two pieces | The bigger runs through (changed 30 Dec, was: asked once) |
 | Any | Weld gap, 0 unless set for the frame or the joint | |
 
 - **Each member is its own body,** never fused, named by its line. The cut list, materials, colours, mates and STEP all need that. "Join into one body" stays a separate step.

@@ -6,24 +6,28 @@ Written 25 Dec 2026, finished 30 Dec 2026. **Method:** `docs/how-we-build.md`. *
 
 ## Progress
 
-Base commits: written for DIDSA-CAD `587f9f7`, DIDSA-VR `878404e`. For the whole-plan review: the manager records them when the first session starts.
+Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. For the whole-plan review: the manager records them when the first session starts.
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
-| **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | CAD PR #603 merged | |
+| **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | |
 | **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | |
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | |
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | |
-| **C** | Backend: the feature, defaults, choices, files, cut list | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
+| **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
+| **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | |
-| **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | C merged; beside D | |
-| **Owner** | **Tries D on devices** | | | | D merged | |
+| **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | |
+| **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | |
+| **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D | |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
 | **H** | VR | Strongest, high | | DIDSA-VR | E merged | Check the brief against E |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |
 
-**P, A and B run side by side.** P is useful on its own, so it does not wait for the rest.
+**P, A and B run side by side.** P is useful on its own, so it does not wait for the rest. **M waits for P** because both change `router.py` and `document_api_client.dart`; **G waits for L** because a plan's dry run gives the cut list. D may run beside L and G, whose files are others.
+
+**A second full review by the manager:** C, because it is a saved format and an API that every later session builds on (`docs/how-we-build.md`, section 5).
 
 **What the manager may do** (start workers, merge) is what the owner says when they start the manager, with the date, written here. The leave given for the 3D sketch was for that plan only.
 
@@ -31,9 +35,10 @@ Base commits: written for DIDSA-CAD `587f9f7`, DIDSA-VR `878404e`. For the whole
 
 The rules are in `docs/how-we-build.md`, section 8. For this plan:
 - **Do not read this document whole.** Your start line prints the part you need.
-- **Read only the line ranges your brief gives.** They are for `587f9f7`. If a line has moved, `grep -n` the symbol and read as many lines from there. Where a brief gives one line number, read about 60 lines from it.
+- **Read only the line ranges your brief gives.** They are for `5d2d668`. If a line has moved, `grep -n` the symbol and read as many lines from there. Where a brief gives one line number, read about 60 lines from it.
 - **Files too big to read whole,** besides those in `CLAUDE.md` (tokens): `backend/app/document/`: `extrude.py` (55k), `schemas.py` (55k), `models.py` (50k), `native_format.py` (36k), `ai_plan.py` (25k), `graph.py` (17k), `create_plane.py`, `wrap.py` (15k), `ai_plan_schemas.py` (10k). `client/lib/ai/`: `ai_modelling_screen.dart` (53k), `ai_scoping_prompt.dart` (27k), `ai_plan.dart` (19k), `ai_plan_translator.dart` (15k). DIDSA-VR: `table_editor.gd` (53k). `docs/3d-sketch-worker-briefs.md`, `docs/3d-sketch-scope.md`.
-- **Tests:** only your own while working. A, B, C, G leave the whole suite to CI and wait for it before saying "done". P, M, D, E, F run the app's whole suite once at the end, because they touch shared screens; M the backend's core suite too.
+- DIDSA-VR: also `docs/status.md` (55k) and `docs/design-table.md` (19k).
+- **Tests:** only your own while working. A, B, C, L, G leave the whole suite to CI and wait for it before saying "done". P, M, D, E, F run the app's whole suite once at the end, because they touch shared screens; M the backend's core suite too.
 
 ## Facts every worker needs
 
@@ -41,11 +46,11 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 - **Building is quick, the picture is not:** 200 members of 10 pieces build in 0.1 to 0.5 s here; `GET /mesh` then takes about 4 s and 22 MB, every time.
 - Outside corner radius of cold formed tube: 2.0 t up to 6 mm thick, 2.5 t up to 10 mm, 3.0 t above. Inside radius = outside less t.
 - The app is Y up. Millimetres.
-- `_register_solids` (`backend/app/document/extrude.py` 1568) names pieces `#0`, `#1` in order. **Not for members.** A later cut that splits a member does use it: `<feature>#<member>#0`.
+- `_register_solids` (`backend/app/document/extrude.py` 1583) names pieces `#0`, `#1` in order. **Not for members.** A later cut that splits a member does use it: `<feature>#<member>#0`.
 - `base_feature_id` (`graph.py` 156) cuts a body id at the first `#`. Some code takes what follows the last `#` for a number (`graph.py` 945; `client/lib/viewport3d/body_naming.dart` 76), so a member id is never only digits.
 - **3D sketch lines** (`backend/app/document/sketch_3d.py`): the reference is `SketchOrEdgeRef.sketch_3d_ref` (`models.py` 449 and 538). `line_ends` (231) gives a line corner to corner; `resolved_sketch_3d` (197) the whole solved sketch, bends and construction lines included; `lost_entities` (245) which are gone. A point on a line does not cut it: a chord stays one line. A line id is `[A-Za-z0-9_-]`, up to 64 characters, made by the app, used once in its sketch.
-- A feature follows the part **as it was before it**. An edit that would close a ring is refused: `refuse_loop` (`extrude.py` 1503).
-- **Where a feature that makes bodies is hooked in on the server:** follow `WrapFeature` with `grep -n "WrapFeature\|wrap_router\|sketch.wrap"` over `backend/app`: `models.py`, `graph.py`, `extrude.py`, `native_format.py`, `router.py` (the response, and the two lists at 2165 and 2528), `schemas.py` (the class and the union at 3468), `main.py`. In the app: the files of commit `9881f98` (`git show --stat 9881f98`).
+- A feature follows the part **as it was before it**. An edit that would close a ring is refused: `refuse_loop` (`extrude.py` 1518).
+- **Where a feature that makes bodies is hooked in on the server:** follow `WrapFeature` with `grep -n "WrapFeature\|wrap_router\|sketch.wrap"` over `backend/app`: `models.py`, `graph.py`, `extrude.py`, `native_format.py`, `router.py` (the response, and the two lists: `_validate_target_body_ids` 2138, `_PATTERN_MIRROR_SOURCE_FEATURE_TYPES` 2533), `schemas.py` (the class and the union at 3468), `main.py`. In the app: the files of commit `9881f98` (`git show --stat 9881f98`).
 - Materials: a material on a body is `MaterialAssignment` (id, name, density) in `Part.body_material_assignments`; `Part.resolve_material` (`models.py` 3587) is the one rule. The library itself is in the app (`client/lib/materials/`).
 - The kernel can crash the server in some operations: `offset_process.py` runs those in a process of their own.
 
@@ -125,7 +130,7 @@ Each has `gap` (mm, null = the frame's).
 
 **Refusals (422 `type`):** `no_lines`, `not_a_straight_line`, `line_missing`, `invalid_section` (with `reason`), `invalid_joint` (with `reason`), `depends_on_this_feature`. **Warnings:** `line_lost` (its member is left out, the frame stays), `shorter_than_section`, `joint_fell_back`, `walls_do_not_meet` (a mitre of unequal tubes), `sharp_corner` (under 20 degrees, a very long point), `member_touches_nothing`, `bend_too_tight`.
 
-**`api_features`:** `plane.square_to_line` (P), `sections` (B), `mesh.changed` (M), `fabrications` (C), `ai_plan.fabrication` (G).
+**`api_features`:** `plane.square_to_line` (P), `sections` (B), `mesh.changed` (M), `fabrications` (C), `cut_list` (L), `ai_plan.fabrication` (G).
 
 **A mesh by its key** (M): every body in a mesh answer has `mesh_key`. `POST /document/parts/{part_id}/mesh {the options GET takes, known: [mesh_key, ...]}` answers like `GET`, but a body whose key is in `known` comes with `mesh: null`.
 
@@ -141,7 +146,7 @@ Each has `gap` (mm, null = the frame's).
 |---|---|
 | `backend/app/document/create_plane.py` | `resolve_normal_to_curve_feature_at_parameter_from_bodies` 1160 to `resolve_create_plane` 1290 |
 | `models.py` | `PlaneType` 362, `CreatePlaneFeature` 623 (fields from 690) |
-| `router.py` | `_create_plane_feature_response` 998, `_validate_create_plane_payload` 3578, create and update 8113-8330 |
+| `router.py` | `_create_plane_feature_response` 998, `_validate_create_plane_payload` 3583, create and update 8118-8335 |
 | `schemas.py`, `native_format.py`, `graph.py` | `CreatePlaneFeatureCreate` 949; 1609 and 2053; `_create_plane_dependencies` 1139 |
 | `curve.py`, `plane_geometry.py`, `sweep.py` | `point_and_tangent_at_fraction` 118; `plane_square_to` 473; `_resolve_path_segment` 367 |
 | `client/lib/viewport3d/create_plane_panel.dart` | whole (2k tokens) |
@@ -201,7 +206,7 @@ Each has `gap` (mm, null = the frame's).
 
 **Read:** the investigation, section 6 (print it by its heading).
 
-**Where:** `backend/app/main.py` 80 (`API_FEATURES`); `backend/app/document/wrap_routes.py` (81 lines: how a separate routes file is laid out, and how `router.py` includes it at 11563); `client/lib/materials/`: `material_seed_data.dart` (83 lines), `material.dart` (121), `material_store.dart` (103).
+**Where:** `backend/app/main.py` 80 (`API_FEATURES`); `backend/app/document/wrap_routes.py` (98 lines: how a separate routes file is laid out, and how `router.py` includes it at 11568); `client/lib/materials/`: `material_seed_data.dart` (83 lines), `material.dart` (121), `material_store.dart` (103).
 
 **Build**
 1. `backend/app/sections/`: one data file for each family, with standard, edition and the sources used. The first group of section 6: square, rectangular and round tube (cold formed; hot finished kept apart), angles, PFC, UPE, UPN, IPE, HEA, HEB, UB, UC, flat, round, square, tee.
@@ -229,7 +234,7 @@ Each has `gap` (mm, null = the frame's).
 
 | File | Lines |
 |---|---|
-| `backend/app/document/router.py` | `get_part_mesh` 10280 (its code from 10380), `_mesh_vertex_data` 2078 |
+| `backend/app/document/router.py` | `get_part_mesh` 10285 (its code from 10385), `_mesh_vertex_data` 2078 |
 | `backend/app/document/mesh.py` | `tessellate_shape` 61-300 |
 | `backend/app/document/body_cache.py` | 100-250: which snapshots keep a shape alive |
 | `backend/app/document/schemas.py` | `BodyMeshResponse` 3560 |
@@ -250,9 +255,9 @@ Each has `gap` (mm, null = the frame's).
 
 **Say what you could not verify,** the Pi above all: give the owner one command to time it there.
 
-## Brief C. The feature, files and cut list
+## Brief C. The feature and files
 
-**Goal.** `FabricationFeature` with everything under "Agreed": made, changed, followed, saved, and listed for cutting. **Not yours:** shapes (A), tables (B), any screen.
+**Goal.** `FabricationFeature` with everything under "Agreed" but the lists: made, changed, followed and saved. **Not yours:** shapes (A), tables (B), the cut list and `item` numbers (L; `item` is null until then), any screen.
 
 **Read:** the scope, section 4; A's modules' docstrings (`backend/app/fabrication/`); `docs/3d-sketch-scope.md`, only lines 107-116 ("As built (brief B)").
 
@@ -260,10 +265,10 @@ Each has `gap` (mm, null = the frame's).
 
 | File | Lines |
 |---|---|
-| `wrap_routes.py` | whole (81 lines): the shape of a routes file |
+| `wrap_routes.py` | whole (98 lines): the shape of a routes file |
 | `sketch_3d_routes.py` | 130-260 and 315-400: "the part as it was before", `insert_before`, dry run, putting a state back |
 | `sketch_3d.py` | 188-345 |
-| `extrude.py` | `_apply_feature_to_bodies_impl` 2322 (its Wrap branch 3194-3215), `_record_feature_warnings` 2283, `refuse_loop` 1503 |
+| `extrude.py` | `_apply_feature_to_bodies_impl` 2337 (its Wrap branch 3209-3230), `_record_feature_warnings` 2298, `refuse_loop` 1518 |
 | `graph.py` | `_sketch_or_edge_ref_dependency` 440, the Wrap branch 780 |
 | `native_format.py` | `_sketch_3d_to_dict` 1423-1476, `_sketch_or_edge_ref_to_dict` 1137; Wrap 1870 and 2311 |
 | `subshape_identity.py`, `reference_history.py` | `find_refs` 152 to `put_back_ref_identity` 195; nothing in the second unless a body edge as a source needs it |
@@ -277,21 +282,40 @@ Each has `gap` (mm, null = the frame's).
 4. `up` and body-edge ids are written into the stored state when a feature is made or changed, never during a rebuild. A new line in a whole sketch gets its default `up` in the rebuild, the same every time, and it is stored at the next change.
 5. The calls in "Agreed", with the refusals and warnings there. `dry_run` changes nothing. A state put back (Undo) gives the same answer, body ids included.
 6. `resolve_material`: the body's own, then its section's material, then the part's. Masses, STEP and the slicer already go through it: check.
-7. Names: each `BodyMeshResponse` gets `name` (null for other features), "1 SHS 50x50x3" (item number and section); the STEP export uses it.
-8. Cut list and bars: `backend/app/fabrication/cut_list.py`. Bars by best fit, longest first, over all the stock lengths given; a piece longer than any bar is listed as such, not dropped. `least_bars` is how few it could be at the very least.
-9. CSV: commas, quotes where needed, UTF-8 with a mark so that Excel reads it; angles to 0.1, lengths to 0.1.
-10. `api_features`: `fabrications`.
+7. Names: each `BodyMeshResponse` gets `name` (null for other features), "SHS 50x50x3" (L puts the item number in front); the STEP export uses it.
+8. `api_features`: `fabrications`.
 
-**Tests:** `backend/tests/test_fabrication_feature.py`, `test_fabrication_cut_list.py`:
+**Tests:** `backend/tests/test_fabrication_feature.py`:
 - A table, a portal frame and a support frame made through the API from a 3D sketch; the same from 2D sketches; mixed with a body edge.
 - Add, move, split and delete lines in the sketch: ids, choices and `up` stay. A leg leaned over by 1 and by 40 degrees does not turn.
 - A fourth member joins a corner with a choice, and one leaves it.
-- Undo to every earlier state is exact; a file saved and read gives the same bodies, lengths and list.
+- Undo to every earlier state is exact; a file saved and read gives the same bodies and lengths.
 - A hole through a member, a fillet on it, a mirror of the frame; deleting the sketch; a ring refused.
-- Cut list: identical pieces found turned end for end; left and right hand of an angle kept apart; bars checked by hand.
 - 200 members: a change of one joint, end to end, with M in place. **Aim: under 1 s here.**
 
 **Done when:** the tests and CI pass, and `docs/fabrications-scope.md` has a section "As built (C)" with what differs from "Agreed".
+
+**Say what you could not verify.**
+
+## Brief L. The cut list and bars to buy
+
+**Goal.** What to saw and what to buy, from the fabrications of a part. **Not yours:** the feature's state or its bodies (C), any screen (E).
+
+**Read:** the scope, "As built (C)".
+
+**Where:** `backend/app/fabrication/build.py` (A's: how alike pieces are found, and the length and angles of each); `backend/app/document/fabrication.py` (C's: its answer, and where `name` is given to a body); `backend/app/document/measure.py` `mass_properties` 684.
+
+**Build**
+1. `backend/app/fabrication/cut_list.py`: items as in "Agreed", numbered by section, then the longest first, and the same every time for the same frame. Alike whichever way round they lie; a left and a right hand are two items, marked `handed`.
+2. `item` in C's answer, and in front of a body's name: "1 SHS 50x50x3".
+3. Bars by best fit, longest first, over all the stock lengths given for that section, with saw width and end trim. A piece longer than any bar is listed as such, not dropped. `least_bars` is how few it could be at the very least.
+4. `not_counted`: bodies made from members by Mirror or Pattern, by feature, with how many.
+5. The two calls. CSV: commas, quotes where needed, UTF-8 with a mark so that Excel reads it; angles and lengths to 0.1. A name that starts with `=`, `+`, `-` or `@` is written so that a spreadsheet does not run it.
+6. `api_features`: `cut_list`.
+
+**Tests:** `backend/tests/test_fabrication_cut_list.py`: a table by hand (items, lengths, masses); pieces turned end for end; angles of both hands; a bent piece; two fabrications in one part; bars worked out by hand, a piece too long, two stock lengths; no fabrication at all; a mirrored frame.
+
+**Done when:** the tests and CI pass.
 
 **Say what you could not verify.**
 
@@ -327,7 +351,7 @@ Each has `gap` (mm, null = the frame's).
 
 **Tests:** `client/test/fabrication/`: state round trip against answers recorded from the real server; the sheet; add and take out, fast taps with a slow server, Undo and Redo, Cancel, open again; an old server; names. A few in `part_screen_test.dart`. Then once against a real server: a table drawn in a 3D sketch and turned into a frame.
 
-**Done when:** the tests and CI pass; the PR has pictures of each step at 390 x 844 and on a desktop window, light and dark; and the hand-over has a short list for the owner's try-out.
+**Done when:** the tests and CI pass; the PR has pictures of each step at 390 x 844 and on a desktop window, light and dark; the scope has "As built (D)"; and the hand-over has a short list for the owner's try-out.
 
 **Say what you could not verify.**
 
@@ -354,7 +378,7 @@ Each has `gap` (mm, null = the frame's).
 **Build**
 1. The step: `{local_id, kind: "fabrication", sketch: "<sketch_3d id>" , members: [{lines: "all" | ["<name>-<name>", ...], section: "SHS 50x50x3", material: "S275", turn: 0}], joints: [{at: "<point name>", type: "mitre" | "through" | ..., order: [lines], radius}], gap: 0}`. Later members win, so "all" and then exceptions reads well.
 2. **A size that does not exist is not made up:** the step fails with `unknown_section` and the five nearest real names; the existing retry uses that. The same for a material and a point name.
-3. The dry run reports: members, total mass, loose ends, C's warnings, and the cut list in short.
+3. The dry run reports: members, total mass, loose ends, C's warnings, and the cut list in short (L).
 4. A member can be used later as a body: `<local_id>/<name>-<name>` where a body is asked for. The bare id where one body is wanted is refused with that hint.
 5. The route that makes the feature from the step, as for `sketch_3d`, and the app's side: read, summary, translate, `requiredApiFeatures`.
 6. The prompt: the step, one short example (a table), and the families with their common sizes, taken from `GET /document/sections`, **only when the Fabrications context or tool group is on.** Tell it to give sections their proper use and to ask when loads matter: it does not check strength.
@@ -371,7 +395,7 @@ Each has `gap` (mm, null = the frame's).
 
 **Goal.** Every joint and every member can be changed by tapping it; the cut list and the bars to buy. **Not yours:** own sections (F).
 
-**Read:** the investigation, 4.2; what the owner said after trying D (Hand-over); D's part of the scope.
+**Read:** the investigation, 4.2; what the owner said after trying D (Hand-over); D's "As built" in the scope.
 
 **Where:** `client/lib/fabrication/` (D's; read what you change). `client/lib/viewport3d/part_viewport.dart`: `worldToScreen` and the overlay 8700-8730, `_OriginMarkerPainter` 9134. `client/lib/viewport3d/loft_seam_overlay.dart` (whole): markers over the part that can be tapped. `client/lib/materials/materials_manager_screen.dart` 85-125: saving a CSV file.
 
@@ -393,7 +417,7 @@ Each has `gap` (mm, null = the frame's).
 
 ## Brief F. The user's own sections
 
-**Goal.** Any closed 2D sketch can be a section, kept for other parts; AI can draw it from words or a picture. **The manager checks this brief against D and E before it starts.**
+**Goal.** Any closed 2D sketch can be a section, kept for other parts; AI can draw it from words or a picture. **The manager checks this brief against D and E before it starts. Not yours:** sections drawn in VR, a shared library on the server.
 
 **Read:** the investigation, 4.4.
 
@@ -402,7 +426,7 @@ Each has `gap` (mm, null = the frame's).
 **Build**
 1. Server: `POST /document/sections/from-sketch {part_id, sketch_feature_id}` gives a section of shape `own` (loops of lines and arcs, moved so that 0,0 is the middle of the bounding box, and where the sketch's origin then is), its area, centroid and kg/m. One outside loop, holes inside; a spline is turned into arcs within 0.01 mm. Refusals with reasons.
 2. App: "Use as a section" on a closed sketch: name, family "My sections", material. Kept in the app, exported and imported as a file, and copied into each fabrication as every section is: deleting it from the library changes no part.
-3. A mitre, cope and cut list of an own section work as for the others: tests with a T-slot shape and a lopsided one.
+3. A mitre, a cope and the cut list of an own section work as for the others: tests with a T-slot shape and a lopsided one.
 4. **AI:** "Describe or show a section" in the sheet: words, a picture or a data sheet go to the provider, or out by the hand-off, whichever the user has set up; back comes a plan with one 2D sketch. **The user sees it with its sizes and says yes** before it is kept. It is marked as drawn by AI until they have checked it.
 5. If there is no provider set up, say so and offer the hand-off.
 
@@ -412,11 +436,11 @@ Each has `gap` (mm, null = the frame's).
 
 ## Brief H. VR
 
-**Goal.** The same feature on the design table and at true size in the room. **The manager checks this brief against E before it starts, and splits it in two (table; room and lists) if it is more than one PR.**
+**Goal.** The same feature on the design table and at true size in the room. **The manager checks this brief against E before it starts, and splits it in two (table; room and lists) if it is more than one PR. Not yours:** own sections (they are shown and can be used, not made here); any change to DIDSA-CAD.
 
-**Read:** DIDSA-VR `CLAUDE.md`; `docs/design-table.md`, "The tools added in Phase 6" and "The 3D sketch"; the investigation, 4.2; C's and E's parts of the scope.
+**Read:** DIDSA-VR `CLAUDE.md`; `docs/design-table.md`, only 369-398 ("The 3D sketch") and 504-513 (the tools of Phase 6); the investigation, 4.2; C's and E's "As built" in the scope.
 
-**Where** (DIDSA-VR `878404e`, `scripts/design_table/`): `features/sweep_tool.gd` and `features/feature_tool.gd` (1k tokens each: a tool that takes lines); `sketch3d/as_picks.gd` (3D sketch lines as picks); `features/feature_tools.gd` (30 lines); `table_tools.gd` 23-83 (groups and tools); `feature_preview.gd`; `cad_api.gd` (2k). In `table_editor.gd` only what these lead to.
+**Where** (DIDSA-VR `2ed0675`, `scripts/design_table/`): `features/sweep_tool.gd` and `features/feature_tool.gd` (1k tokens each: a tool that takes lines); `sketch3d/as_picks.gd` (3D sketch lines as picks); `features/feature_tools.gd` (30 lines); `table_tools.gd` 23-83 (groups and tools); `feature_preview.gd`; `cad_api.gd` (2k). In `table_editor.gd` only what these lead to.
 
 **Build**
 1. **First, a measurement:** 200 members on the table and in the world: how the shape arrives (glb), how long a change takes, and the frame rate in the render tests. Tell the owner the numbers.
@@ -438,9 +462,9 @@ Each has `gap` (mm, null = the frame's).
 
 ## Hand-over
 
-**30 Dec 2026, planner to manager.** Every session but I has a brief. Checked against `587f9f7`: every file, symbol and line named. The joints and the speed were tried (investigation, 3.3). **In flight:** nothing.
-**Wait for:** CAD PR #603 before P (both change `part_screen.dart`). A and B can start at once.
-**The owner owes:** what the manager may do by itself (Progress); anything they want different among "the planner's own choices" in the scope, section 1; the devices after D.
+**30 Dec 2026, planner to manager.** Every session but I has a brief. Checked against `5d2d668`: every file, symbol and line named. The joints and the speed were tried (investigation, 3.3). **In flight:** nothing.
+P, A and B can start at once (CAD PR #603, which P waited for, is merged).
+**The owner owes:** what the manager may do by itself (Progress); the devices after D. The planner's own choices were accepted (30 Dec).
 **Ask the owner to try after D:** a table drawn from nothing in a 3D sketch; a portal frame of beams; a handrail with bends; on the phone and with a mouse.
 
 ## Whole-plan review

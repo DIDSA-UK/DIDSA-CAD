@@ -1,6 +1,6 @@
 # Fabrications: scope
 
-25 Dec 2026, finished 30 Dec 2026 on DIDSA-CAD `main` `587f9f7` and DIDSA-VR `878404e`. **Nothing here is built.** It waited for the 3D sketch. The owner, 30 Dec 2026: "Sketcher is in, csv import should [be] in too. Some bug fixes are just being reviewed so let's finish the fabrications plan."
+25 Dec 2026, finished 30 Dec 2026 on DIDSA-CAD `main` `5d2d668` and DIDSA-VR `2ed0675`. **Nothing here is built.** It waited for the 3D sketch. The owner, 30 Dec 2026: "Sketcher is in, csv import should [be] in too. Some bug fixes are just being reviewed so let's finish the fabrications plan."
 **Method:** `docs/how-we-build.md`. **Briefs:** `docs/fabrications-worker-briefs.md`. **The evidence** is in `docs/fabrications-investigation.md`: what others do (1.2), the joint trials (3.3), how it works (4.2 to 4.4), AI (5), sections and materials (6).
 
 **What it is:** pick a section, pick lines, get a frame with proper joints, a cut list, masses and the bars to buy. SOLIDWORKS calls it weldments.
@@ -17,7 +17,7 @@
 | D6 | Server, then Flutter, then VR, as for the 3D sketch |
 | D7 | A plane square to a line, through a point **or at a percentage along the line** (30 Dec 2026: "I would usually create a plane using on point and normal to line"; "nx has a plane normal to line and percentage along same line") |
 
-**The planner's own choices, for the owner to change:**
+**The planner's own choices.** The owner, 30 Dec 2026, on the second and third: "Accept both choices."
 - **A plane square to a line is one tool** (session P): through any point, or along the line by percent or by mm from either end. Fabrications does not need it, because it always sets a section square to its line; Sweep does. The plane at a line's own end exists since 29 Dec (#593).
 - **Where two lines cross, the bigger section runs through** and the other becomes two pieces (the investigation had: asked once). The dot at the crossing changes it.
 - **Only straight lines, and bends between them.** An arc of a 2D sketch is refused with words; rolled members are later.
