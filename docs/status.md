@@ -5076,3 +5076,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Joining overlapping letters compares only near ones: 240 letters on a spline 2.1 s before, 0.43 s after.
 - App: "Follow a curve" in the Text panel. The anchor is moved onto the curve and pinned there; the pin goes with the curve or the text, and undo brings it back.
 - Tests: `test_text_path.py`, and the "follows a curve" groups in `sketch_controller_test.dart` and `sketch_text_bar_test.dart`. Open: a phone; the letters slide when a drag ends, not during it; VR's panel does not offer it.
+
+## 2026-12-30 — Wrap in the app (`docs/wrap-worker-briefs.md`, session B)
+
+- Wrap is in the feature list, a sketch's menu and a curved face's actions. `wrap_panel.dart`; state and requests in `wrap_tool.dart`; `part_screen.dart` has the way in and out.
+- While it is open the pickable mesh leaves the Wrap out, so a picked face is numbered as the server reads it. The result is drawn over it (`PartViewport.previewExtraBodies` for New body and Surface).
+- Done stays open while the server refuses; its message is in the panel.
+- Tests: `wrap_panel_test.dart`, the `Wrap` group in `part_screen_test.dart`. Open: a phone, and a run against a real server; no Pattern or Mirror entry for a Wrap yet.

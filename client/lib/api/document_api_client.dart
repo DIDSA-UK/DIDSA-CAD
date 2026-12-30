@@ -1452,6 +1452,15 @@ class FeatureDto {
   /// [radius]/[distance] already share between Fillet/Chamfer).
   final OffsetSourceRefDto? offsetSource;
 
+  /// Only on a `"wrap"` Feature (`docs/wrap-worker-briefs.md`, "Agreed between sessions"): the curved face, `raise` / `engrave` / `body` /
+  /// `surface`, the height in mm and the three ways the sketch is turned on the face. Its sketch is [sketchFeatureId], its shapes [profileRefs].
+  final SubShapeRefDto? wrapFaceRef;
+  final String? wrapOutput;
+  final double? wrapHeight;
+  final bool wrapOtherSide;
+  final double wrapTurnDegrees;
+  final bool wrapMirrored;
+
   FeatureDto({
     required this.type,
     required this.id,
@@ -1569,6 +1578,12 @@ class FeatureDto {
     this.surfaceFeatureId,
     this.surfaceFeatureIds = const [],
     this.offsetSource,
+    this.wrapFaceRef,
+    this.wrapOutput,
+    this.wrapHeight,
+    this.wrapOtherSide = false,
+    this.wrapTurnDegrees = 0,
+    this.wrapMirrored = false,
   });
 
   factory FeatureDto.fromJson(Map<String, dynamic> json) => FeatureDto(
@@ -1780,6 +1795,15 @@ class FeatureDto {
         offsetSource: json['source'] == null
             ? null
             : OffsetSourceRefDto.fromJson(json['source'] as Map<String, dynamic>),
+        // Only a `"wrap"` Feature has these keys.
+        wrapFaceRef: json['type'] == 'wrap' && json['face_ref'] != null
+            ? SubShapeRefDto.fromJson(json['face_ref'] as Map<String, dynamic>)
+            : null,
+        wrapOutput: json['type'] == 'wrap' ? json['output'] as String? : null,
+        wrapHeight: json['type'] == 'wrap' ? (json['height'] as num?)?.toDouble() : null,
+        wrapOtherSide: json['type'] == 'wrap' && (json['other_side'] as bool? ?? false),
+        wrapTurnDegrees: json['type'] == 'wrap' ? (json['turn_degrees'] as num?)?.toDouble() ?? 0 : 0,
+        wrapMirrored: json['type'] == 'wrap' && (json['mirrored'] as bool? ?? false),
       );
 }
 
@@ -5391,6 +5415,66 @@ class DocumentApiClient {
                   'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
                 if (thickness != null || clearThickness) 'thickness': thickness,
                 if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
+              }),
+            ),
+        (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// Lays a sketch on a curved face (`POST .../wrap-features`). An empty [profileRefs] is every shape of the sketch. A refusal is a 422
+  /// whose `detail` carries a `type` (`wrap_...`) and a `message` for the user.
+  Future<FeatureDto> createWrapFeature(
+    String partId, {
+    required String sketchFeatureId,
+    required SubShapeRefDto faceRef,
+    required String output,
+    required double height,
+    List<SketchEntityRefDto> profileRefs = const [],
+    bool otherSide = false,
+    double turnDegrees = 0,
+    bool mirrored = false,
+  }) =>
+      _send(
+        () => _httpClient.post(
+              _uri('/document/parts/$partId/wrap-features'),
+              headers: _headers,
+              body: jsonEncode({
+                'sketch_feature_id': sketchFeatureId,
+                'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
+                'face_ref': faceRef.toJson(),
+                'output': output,
+                'height': height,
+                'other_side': otherSide,
+                'turn_degrees': turnDegrees,
+                'mirrored': mirrored,
+              }),
+            ),
+        (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// Partial update of a WrapFeature: what is omitted keeps its value. The sketch cannot be changed.
+  Future<FeatureDto> updateWrapFeature(
+    String partId,
+    String featureId, {
+    SubShapeRefDto? faceRef,
+    String? output,
+    double? height,
+    List<SketchEntityRefDto>? profileRefs,
+    bool? otherSide,
+    double? turnDegrees,
+    bool? mirrored,
+  }) =>
+      _send(
+        () => _httpClient.patch(
+              _uri('/document/parts/$partId/wrap-features/$featureId'),
+              headers: _headers,
+              body: jsonEncode({
+                if (profileRefs != null) 'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
+                if (faceRef != null) 'face_ref': faceRef.toJson(),
+                if (output != null) 'output': output,
+                if (height != null) 'height': height,
+                if (otherSide != null) 'other_side': otherSide,
+                if (turnDegrees != null) 'turn_degrees': turnDegrees,
+                if (mirrored != null) 'mirrored': mirrored,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),

@@ -123,6 +123,8 @@ import 'desktop_chrome.dart';
 import 'feature_picker_sheet.dart';
 import 'start_button.dart';
 import 'visibility_panel.dart';
+import 'wrap_panel.dart';
+import 'wrap_tool.dart';
 import 'start_menu_sheet.dart';
 import 'feature_tree_helpers.dart';
 import 'sketch_feature_tree.dart';
@@ -222,7 +224,7 @@ import '../layout/adaptive_sheet.dart';
 /// existing `SurfaceFeature`) it tolerates a single open wire too and so
 /// never needs this profile-picking sub-flow (see
 /// `_revolveSurfaceSelectedFeature`).
-enum _ProfilePickerTarget { extrude, revolve, sweep, planarSurface, sweptSurface }
+enum _ProfilePickerTarget { extrude, revolve, sweep, planarSurface, sweptSurface, wrap }
 
 /// Phase 1 surfacing package: which panel [_confirmPathPicker] opens once a
 /// path is confirmed - mirrors [_ProfilePickerTarget]'s own "one shared
@@ -2477,6 +2479,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   bool get _sketchPicksActive =>
       _sketchPickerActive ||
+      _wrap.pickingSketch ||
       _surfaceSketchPickerActive ||
       _revolveSketchPickerActive ||
       _sweepSketchPickerActive ||
@@ -2502,6 +2505,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   bool get _bodyPicksActive =>
       _extrudeActive ||
+      _wrap.active ||
       _mirrorActive ||
       _patternActive ||
       _mergeActive ||
@@ -3190,6 +3194,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _filletActive ||
       _chamferActive ||
       _revolveActive ||
+      _wrap.active ||
       _sweepActive ||
       _loftActive ||
       _planarSurfaceActive ||
@@ -3282,6 +3287,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       !_filletActive &&
       !_chamferActive &&
       !_revolveActive &&
+      !_wrap.active &&
       !_sweepActive &&
       !_loftActive &&
       !_planarSurfaceActive &&
@@ -3393,6 +3399,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// tree open for.
   bool get _anyFeatureOrSourcePickerSessionActive =>
       _sketchPickerActive ||
+      _wrap.pickingSketch ||
       _surfaceSketchPickerActive ||
       _revolveSketchPickerActive ||
       _sweepSketchPickerActive ||
@@ -3425,6 +3432,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _filletActive ||
       _chamferActive ||
       _revolveActive ||
+      _wrap.active ||
       _sweepActive ||
       _loftActive ||
       _planarSurfaceActive ||
@@ -4039,6 +4047,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _setSurfaceFixedAxisFromPick(entity.originAxis);
       return;
     }
+    // Wrap: a face tap picks the face the sketch goes on, replacing the one before.
+    if (_wrap.active) {
+      if (entity.kind == SelectionEntityKind.face) _setWrapFace(entity);
+      return;
+    }
     // Phase 2 surfacing package, last of the four: a face tap while
     // [OffsetSurfacePanel] is open in `face` mode sets (replacing any
     // already-picked one) that mode's own single source face - mirrors the
@@ -4246,6 +4259,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_sending case final sending?) return sending.boxed(entities, _focusStack?.currentOccurrencePath ?? const []);
     if (_extrudePick != null) return; // One face or one direction, by a tap.
     entities = [for (final e in entities) if (!_isOf3DSketch(e)) e];
+    if (_wrap.active) {
+      // Wrap takes one face: a box round several picks none of them.
+      final faces = [for (final e in entities) if (e.kind == SelectionEntityKind.face && e.occurrenceId.isEmpty) e];
+      if (faces.length == 1) _setWrapFace(faces.single);
+      return;
+    }
     if (_anyToolSessionActive) {
       for (final entity in entities) {
         if (!_selectedEntities.contains(entity)) _toggleSelectedEntity(entity);
@@ -4350,7 +4369,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
               if (_patternDirection2EdgeEntity != null) _patternDirection2EdgeEntity!,
               if (_patternAxisEntity != null) _patternAxisEntity!,
             }
-          : {};
+          : _wrap.active
+              ? _wrapFaceSelection() // Wrap's face stays picked, so it stays lit.
+              : {};
       // Assembly lens: an empty-space tap also deselects the component, which closes its context drawer (the
       // drawer is keyed on [_selectedOccurrenceId], not on [_selectedEntities]). Left alone while a tool owns the
       // selection (Move/Rotate gizmo, Mate, pattern source picking).
@@ -8693,6 +8714,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         // a path has actually been confirmed (see [_confirmPathPicker]).
         _sweepOpenProfile = openProfile;
         _startPathPicker(sketchFeature, profileRefs);
+      case _ProfilePickerTarget.wrap:
+        _openWrapPanel(sketchFeature, profileRefs);
       case _ProfilePickerTarget.planarSurface:
         // Phase 1 surfacing package: mirrors the extrude/revolve case above
         // exactly - no further picking needed once the profile (if any) is
@@ -14328,6 +14351,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _referencesNotice.dispose();
     _folderChangeOffer.dispose();
     _extrudeDebounce?.cancel();
+    _wrap.dispose();
     _surfaceDebounce?.cancel();
     _sectionPreviewDebounce?.cancel();
     _focusAssemblyMeshTimer?.cancel();
@@ -18398,6 +18422,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await _revolveSelectedFeature();
       case FeaturePickerAction.sweep:
         await _sweepSelectedFeature();
+      case FeaturePickerAction.wrap:
+        await _wrapSelectedFeature();
       case FeaturePickerAction.loft:
         _loftSelectedFeature();
       case FeaturePickerAction.planarSurface:
@@ -18829,6 +18855,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       (_chamferActive, 'Chamfer'),
       (_revolveActive || _revolveSketchPickerActive, 'Revolve'),
       (_sweepActive || _sweepSketchPickerActive, 'Sweep'),
+      (_wrap.active || _wrap.pickingSketch, 'Wrap'),
       (_loftActive || _loftSketchPickerActive, 'Loft'),
       (_revolveSurfaceActive || _revolveSurfaceSketchPickerActive, 'Revolve Surface'),
       (_sweptSurfaceActive || _sweptSurfaceSketchPickerActive, 'Swept Surface'),
@@ -19800,6 +19827,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // fallback.
       final opened = _openRevolvePanelForEdit(feature);
       if (!opened) await _endRollback();
+    } else if (feature.type == 'wrap') {
+      // Rollback is ended by _confirmWrap/_cancelWrap.
+      final opened = await _openWrapPanelForEdit(feature);
+      if (!opened) await _endRollback();
     } else if (feature.type == 'sweep') {
       // Rollback is ended by _confirmSweep/_cancelSweep instead - mirrors
       // the revolve branch above exactly.
@@ -20500,6 +20531,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_surfaceSketchPickerActive) _cancelSurfaceSketchPicker();
     if (_revolveSketchPickerActive) _cancelRevolveSketchPicker();
     if (_sweepSketchPickerActive) _cancelSweepSketchPicker();
+    if (_wrap.pickingSketch) _cancelWrapSketchPicker();
     if (_loftSketchPickerActive) _cancelLoftSketchPicker();
     if (_loftSurfaceSketchPickerActive) _cancelLoftSurfaceSketchPicker();
     if (_ruledSurfaceSketchPickerActive) _cancelRuledSurfaceSketchPicker();
@@ -20946,9 +20978,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     final isSketchFeature = feature.type == 'sketch';
     // The three ask the same question of the same Sketch, but not each can make a wall of an open line on every server.
-    final [extrudeDisabledReason, revolveDisabledReason, sweepDisabledReason] = isSketchFeature
-        ? await Future.wait([_checkExtrudeEligibility(feature), _checkRevolveEligibility(feature), _checkSweepEligibility(feature)])
-        : const [null, null, null];
+    final [extrudeDisabledReason, revolveDisabledReason, sweepDisabledReason, wrapDisabledReason] = isSketchFeature
+        ? await Future.wait([
+            _checkExtrudeEligibility(feature),
+            _checkRevolveEligibility(feature),
+            _checkSweepEligibility(feature),
+            _checkWrapEligibility(feature),
+          ])
+        : const [null, null, null, null];
     final canExtrude = isSketchFeature && extrudeDisabledReason == null;
     final canRevolve = isSketchFeature && revolveDisabledReason == null;
     final canSweep = isSketchFeature && sweepDisabledReason == null;
@@ -20984,6 +21021,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       showSweep: isSketchFeature,
       canSweep: canSweep,
       sweepDisabledReason: sweepDisabledReason,
+      showWrap: isSketchFeature,
+      canWrap: isSketchFeature && wrapDisabledReason == null,
+      wrapDisabledReason: wrapDisabledReason,
       showRedefineOrientation: isSketchFeature,
       showSurface: isSketchFeature,
       showPattern: showPatternOrMirror,
@@ -21022,6 +21062,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await _proceedToSketchConsumingFeature(feature, _ProfilePickerTarget.revolve);
       case FeatureContextMenuAction.sweep:
         await _proceedToSketchConsumingFeature(feature, _ProfilePickerTarget.sweep);
+      case FeatureContextMenuAction.wrap:
+        _wrap.pendingFaceRef = null;
+        await _proceedToSketchConsumingFeature(feature, _ProfilePickerTarget.wrap);
       case FeatureContextMenuAction.redefineOrientation:
         await _redefineSketchOrientation(feature);
       case FeatureContextMenuAction.surface:
@@ -22118,6 +22161,246 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         ? (count == 0 ? 'select a target body' : '$count target body/bodies selected')
         : (count == 0 ? 'tap bodies to merge into (optional)' : '$count target body/bodies selected');
     return '$axisText, $bodyText';
+  }
+
+  // --- Wrap (docs/wrap-worker-briefs.md, brief B) -----------------------------
+  // A sketch laid on a curved face. The state and the requests are [WrapTool]'s; here are the way in, the mesh and the way out. The pickable
+  // mesh ([_bodies]) leaves the previewed Wrap out for the whole run, so a face picked now is numbered as the server will read it, and the
+  // result is drawn over it (`docs/live-preview-pattern.md`).
+
+  final WrapTool _wrap = WrapTool();
+
+  static const _wrapSelectionFilter = SelectionFilterState(
+    vertex: false,
+    edge: false,
+    face: true,
+    body: false,
+    sketchPoint: false,
+    sketchLine: false,
+    sketchCircle: false,
+    plane: false,
+  );
+
+  /// A Wrap needs closed shapes.
+  Future<String?> _checkWrapEligibility(FeatureDto feature) => _checkSketchProfile(feature);
+
+  /// Add, then Wrap: the selected sketch if it will do, else pick one.
+  Future<void> _wrapSelectedFeature() async {
+    _wrap.pendingFaceRef = null;
+    final featureId = _selectedFeatureId;
+    final feature = featureId == null ? null : _featureById(featureId);
+    if (feature != null && feature.type == 'sketch') {
+      final reason = await _checkWrapEligibility(feature);
+      if (!mounted) return;
+      if (reason == null) {
+        await _proceedToSketchConsumingFeature(feature, _ProfilePickerTarget.wrap);
+        return;
+      }
+    }
+    _startWrapSketchPicker();
+  }
+
+  /// A curved face's own "Wrap": the face is kept while the sketch is picked.
+  void _onWrapTapped() {
+    final faces = _selectedEntities.where((e) => e.kind == SelectionEntityKind.face).toList();
+    if (faces.length != 1 || _refusedOtherOccurrencePick(faces.single, _otherOccurrenceWrapMessage)) return;
+    final face = SubShapeRefDto(bodyId: faces.single.bodyId, shapeType: 'face', index: faces.single.id);
+    setState(() => _selectedEntities = {});
+    _startWrapSketchPicker(face: face);
+  }
+
+  static const _otherOccurrenceWrapMessage = 'Wrap takes a face of the part being edited';
+
+  void _startWrapSketchPicker({SubShapeRefDto? face}) {
+    _exitAllPickerAndSelectModes();
+    setState(() {
+      _wrap.pendingFaceRef = face;
+      _wrap.pickingSketch = true;
+      _wrap.pickableSketchIds = {};
+      _featureTreeVisible = true;
+      _toolbarOpen = false;
+      _planeSelectionModeStack.pop();
+      _treeSketchPickerChecked = false;
+      _treeSketchCheckFailed = false;
+      _sketchPickerCheck++;
+    });
+    _refreshPickableWrapSketchIds();
+  }
+
+  Future<void> _refreshPickableWrapSketchIds() async {
+    final ids = await _checkSketchesForPicker(_checkWrapEligibility);
+    if (ids == null || !_wrap.pickingSketch) return;
+    setState(() {
+      _wrap.pickableSketchIds = ids;
+      _treeSketchPickerChecked = true;
+    });
+  }
+
+  Future<void> _onWrapSketchPicked(FeatureDto feature) async {
+    final reason = await _checkWrapEligibility(feature);
+    if (!mounted || !_wrap.pickingSketch) return;
+    if (reason != null) {
+      _showSketchRefused(reason, takesOpenLine: false);
+      return;
+    }
+    setState(() {
+      _wrap.pickingSketch = false;
+      _wrap.pickableSketchIds = {};
+      _featureTreeVisible = false;
+      _selectedFeatureId = feature.id;
+    });
+    await _proceedToSketchConsumingFeature(feature, _ProfilePickerTarget.wrap);
+  }
+
+  void _cancelWrapSketchPicker() {
+    setState(() {
+      _wrap.pickingSketch = false;
+      _wrap.pickableSketchIds = {};
+      _wrap.pendingFaceRef = null;
+      _featureTreeVisible = false;
+    });
+  }
+
+  Set<SelectionEntityRef> _wrapFaceSelection() {
+    final face = _wrap.faceRef;
+    return face == null ? {} : {SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: face.bodyId, id: face.index)};
+  }
+
+  /// What both ways of opening the panel share, after [_wrap] has been opened.
+  void _showWrapPanel() {
+    setState(() {
+      _wrap.entitiesBefore = _selectedEntities;
+      _selectedEntities = _wrapFaceSelection();
+      _selectionMode = true;
+      _toolbarOpen = false;
+      _featureTreeVisible = false;
+      _selectionFilterOverrides.push(_wrapSelectionFilter);
+    });
+  }
+
+  void _openWrapPanel(FeatureDto sketchFeature, List<SketchEntityRefDto> profileRefs) {
+    _wrap.open(sketchFeature, profiles: profileRefs);
+    _showWrapPanel();
+    // The face was chosen first: the result shows at once.
+    if (_wrap.faceRef != null) unawaited(_applyWrap());
+  }
+
+  Future<bool> _openWrapPanelForEdit(FeatureDto feature) async {
+    final sketchFeatureId = feature.sketchFeatureId;
+    if (!_wrap.openForEdit(feature, sketchFeatureId == null ? null : _featureById(sketchFeatureId))) return false;
+    _showWrapPanel();
+    await _beginRollback({feature.id});
+    if (mounted) await _wrap.queued(() => _runGuarded(_refreshWrapPreview, marksDirty: false));
+    return true;
+  }
+
+  Future<void> _refreshWrapPreview() async {
+    final featureId = _wrap.previewId;
+    if (featureId == null) return;
+    final withWrap = await _api.getPartMesh(
+      _focusPartId,
+      hiddenFeatureIds: _hiddenFeatureIds.toList(),
+      rollbackExcludedFeatureIds: _rollbackExcludedFeatureIds.where((id) => id != featureId).toList(),
+      meshQuality: _meshQuality,
+    );
+    if (!mounted || !_wrap.active || _wrap.previewId != featureId) return;
+    setState(() => _wrap.showPreview(withWrap, _bodies));
+  }
+
+  /// Sends what the panel and the face say now, and redraws the preview. False when there is nothing to send or the server refused.
+  Future<bool> _sendWrap() async {
+    if (!mounted || !_wrap.active || _wrap.faceRef == null || !_wrap.values.isValid) return false;
+    var taken = false;
+    await _runGuarded(() async {
+      taken = await _wrap.send(_api, _focusPartId, onCreated: _rollbackExcludedFeatureIds.add);
+      if (!mounted) return;
+      setState(() {}); // the panel shows [WrapTool.error], or drops it
+      if (!taken) return;
+      await _refreshFeatures();
+      await _refreshWrapPreview();
+    });
+    return taken;
+  }
+
+  Future<void> _applyWrap() => _wrap.queued(() async {
+        if (!_wrap.closing) await _sendWrap();
+      });
+
+  void _setWrapFace(SelectionEntityRef entity) {
+    if (_wrap.closing || _refusedOtherOccurrencePick(entity, _otherOccurrenceWrapMessage)) return;
+    setState(() {
+      _wrap.faceRef = SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'face', index: entity.id);
+      _wrap.error = null;
+      _selectedEntities = {entity};
+    });
+    _wrap.cancelScheduled();
+    unawaited(_applyWrap());
+  }
+
+  void _onWrapValuesChanged(WrapValues values) {
+    setState(() => _wrap.values = values);
+    _wrap.schedule(() => unawaited(_applyWrap()));
+  }
+
+  void _closeWrapPanel() {
+    final sketchFeature = _wrap.sketchFeature;
+    _selectedEntities = _wrap.entitiesBefore ?? {};
+    _wrap.entitiesBefore = null;
+    _wrap.close();
+    _featureTreeVisible = false;
+    _selectionFilterOverrides.pop();
+    if (sketchFeature != null && _selectedFeatureId == sketchFeature.id) _selectedFeatureId = null;
+  }
+
+  /// Done: stays open, with the server's message, when what the panel says is refused.
+  Future<void> _confirmWrap() async {
+    if (!_wrap.active || _wrap.closing) return;
+    _wrap.cancelScheduled();
+    _wrap.closing = true;
+    final taken = await _wrap.queued(_sendWrap);
+    if (!mounted) return;
+    if (!taken) {
+      setState(() => _wrap.closing = false);
+      return;
+    }
+    final sketchFeature = _wrap.sketchFeature!;
+    final wasEditing = _wrap.editing;
+    await _runGuarded(_refreshSketchGeometries, marksDirty: false);
+    if (!mounted) return;
+    setState(() {
+      if (!wasEditing) {
+        _setFeaturesHidden([sketchFeature.id], true);
+        _autoHiddenSketchFeatureIds.add(sketchFeature.id);
+      }
+      _recomputeVisibleSketchGeometries();
+      _closeWrapPanel();
+    });
+    await _endRollback();
+  }
+
+  /// Cancel: a new Wrap is deleted, an edited one put back.
+  Future<void> _cancelWrap() async {
+    if (!_wrap.active || _wrap.closing) return;
+    _wrap.cancelScheduled();
+    _wrap.closing = true;
+    await _wrap.queued(() async {}); // what is on its way lands first, so there is nothing left over
+    if (!mounted) return;
+    final previewId = _wrap.previewId;
+    var restored = true;
+    if (previewId != null) {
+      await _runGuarded(() async {
+        if (_wrap.editing) {
+          restored = await _wrap.restore(_api, _focusPartId);
+        } else {
+          await _api.deleteFeature(_focusPartId, previewId);
+        }
+        await _refreshFeatures();
+      });
+    }
+    if (!mounted) return;
+    setState(_closeWrapPanel);
+    await _endRollback();
+    if (!restored && mounted) _showSnack(WrapTool.notRestoredMessage);
   }
 
   // --- Phase 1 surfacing package: Planar Surface -----------------------------
@@ -32187,6 +32470,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _cancelRevolveSketchPicker();
     } else if (_sweepSketchPickerActive) {
       _cancelSweepSketchPicker();
+    } else if (_wrap.pickingSketch) {
+      _cancelWrapSketchPicker();
     } else if (_loftSketchPickerActive) {
       _cancelLoftSketchPicker();
     } else if (_planarSurfaceSketchPickerActive) {
@@ -32409,6 +32694,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         _filletActive ||
                         _chamferActive ||
                         _revolveActive ||
+                        _wrap.active ||
                         _sweepActive ||
                         _loftActive ||
                         _planarSurfaceActive ||
@@ -32507,6 +32793,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _surfaceSketchPickerActive ||
       _revolveSketchPickerActive ||
       _sweepSketchPickerActive ||
+      _wrap.pickingSketch ||
       _planarSurfaceSketchPickerActive ||
       _revolveSurfaceSketchPickerActive ||
       _sweptSurfaceSketchPickerActive;
@@ -32792,6 +33079,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             feature('Extrude', 'feature_extrude', FeaturePickerAction.extrude),
             feature('Revolve', 'feature_revolve', FeaturePickerAction.revolve),
             feature('Sweep', 'feature_sweep', FeaturePickerAction.sweep),
+            feature('Wrap', 'feature_wrap', FeaturePickerAction.wrap),
             feature('Loft', 'feature_loft', FeaturePickerAction.loft),
           ]),
           RibbonGroup([
@@ -33095,6 +33383,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                     !_filletActive &&
                     !_chamferActive &&
                     !_revolveActive &&
+                    !_wrap.active &&
                     !_sweepActive &&
                     !_loftActive &&
                     !_mirrorActive &&
@@ -33138,6 +33427,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         onDeleteFace: _onDeleteFaceTapped,
                         onMoveFace: _onMoveFaceTapped,
                         onShell: _onShellTapped,
+                        onWrap: _onWrapTapped,
                         // Bug fix (on-device feedback: the breadcrumb bar
                         // used to float over the viewport as its own
                         // overlay, obscuring part of this same drawer no
@@ -33259,6 +33549,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _cancelRevolveSketchPicker();
     } else if (_sweepSketchPickerActive) {
       _cancelSweepSketchPicker();
+    } else if (_wrap.pickingSketch) {
+      _cancelWrapSketchPicker();
     } else if (_loftSketchPickerActive) {
       _cancelLoftSketchPicker();
     } else if (_planarSurfaceSketchPickerActive) {
@@ -33299,7 +33591,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           ? _pickableSurfaceSketchIds
           : _revolveSketchPickerActive
               ? _pickableRevolveSketchIds
-              : _sweepSketchPickerActive
+              : _wrap.pickingSketch
+                  ? _wrap.pickableSketchIds
+                  : _sweepSketchPickerActive
                   ? _pickableSweepSketchIds
                   : _planarSurfaceSketchPickerActive
                       ? _pickablePlanarSurfaceSketchIds
@@ -33313,7 +33607,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           ? _onSurfaceSketchPicked
           : _revolveSketchPickerActive
               ? _onRevolveSketchPicked
-              : _sweepSketchPickerActive
+              : _wrap.pickingSketch
+                  ? _onWrapSketchPicked
+                  : _sweepSketchPickerActive
                   ? _onSweepSketchPicked
                   : _planarSurfaceSketchPickerActive
                       ? _onPlanarSurfaceSketchPicked
@@ -33518,6 +33814,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_sketchPickerActive) unawaited(_refreshPickableSketchIds());
     if (_revolveSketchPickerActive) unawaited(_refreshPickableRevolveSketchIds());
     if (_sweepSketchPickerActive) unawaited(_refreshPickableSweepSketchIds());
+    if (_wrap.pickingSketch) unawaited(_refreshPickableWrapSketchIds());
     if (_planarSurfaceSketchPickerActive) unawaited(_refreshPickablePlanarSurfaceSketchIds());
   }
 
@@ -35149,7 +35446,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // preview overlay is currently live; see
                   // `docs/live-preview-pattern.md` if a concurrent live-edit
                   // flow combination is ever actually needed.
-                  previewOverlayBodyId: _filletActive
+                  previewExtraBodies: _wrap.extraBodies,
+                  previewOverlayBodyId: _wrap.active
+                      ? _wrap.overlayBodyId
+                      : _filletActive
                       ? _filletPreviewBodyId
                       : _chamferActive
                           ? _chamferPreviewBodyId
@@ -35158,7 +35458,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                               : _shellActive
                                   ? _shellPreviewBodyId
                                   : _moveFacePreviewBodyId,
-                  previewOverlayMesh: _filletActive
+                  previewOverlayMesh: _wrap.active
+                      ? _wrap.overlayMesh
+                      : _filletActive
                       ? _filletPreviewMesh
                       : _chamferActive
                           ? _chamferPreviewMesh
@@ -36198,6 +36500,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       onChanged: _onRevolveValuesChanged,
                       onConfirm: _confirmRevolve,
                       onCancel: _cancelRevolve,
+                    ),
+                  ),
+                if (_wrap.active)
+                  Positioned.fill(
+                    key: const ValueKey('wrap-panel-slot'),
+                    child: WrapPanel(
+                      key: ValueKey(_wrap.editing ? _wrap.previewId : _wrap.sketchFeature!.id),
+                      title: _wrap.editing ? 'Edit Wrap' : 'Wrap',
+                      tooltip: _wrap.faceRef == null ? 'Tap a curved face' : null,
+                      initialValues: _wrap.values,
+                      hasFace: _wrap.faceRef != null,
+                      error: _wrap.error,
+                      onChanged: _onWrapValuesChanged,
+                      onConfirm: _confirmWrap,
+                      onCancel: _cancelWrap,
                     ),
                   ),
                 if (_sweepActive)

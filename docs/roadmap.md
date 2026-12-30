@@ -351,7 +351,7 @@ Built 30 Dec 2026, in four sessions: the server lays out text itself (real lette
 
 ## Wrap: a sketch laid on a curved face
 
-Raise, engrave, a new body or a surface on a cylinder, cone, sphere or ring, text included. The server's part is built (30 Dec 2026); the app's is next, then drawing on the unrolled face, wrapped curves and VR. `docs/wrap-worker-briefs.md`.
+Raise, engrave, a new body or a surface on a cylinder, cone, sphere or ring, text included. The server's and the app's parts are built (30 Dec 2026); drawing on the unrolled face, wrapped curves and VR are next. `docs/wrap-worker-briefs.md`.
 
 ## Standalone "2D Drawing" tool follow-ups
 

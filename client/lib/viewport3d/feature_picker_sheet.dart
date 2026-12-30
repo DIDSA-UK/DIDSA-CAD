@@ -73,6 +73,8 @@ enum FeaturePickerAction {
   // Shell: body-first face-picking Direct Edit tool - opens the Shell panel
   // straight away and the faces to open are picked from inside it.
   shell,
+  // A Sketch laid on a curved face (`part_screen.dart`'s `_wrapSelectedFeature`).
+  wrap,
 }
 
 /// Shows the fly-up bottom sheet listing every feature type the "Add" FAB's
@@ -203,6 +205,7 @@ const List<FeatureGroupSpec> kFeatureGroups = [
     FeatureEntrySpec('Extrude', 'assets/icons/feature/feature_extrude.svg', FeaturePickerAction.extrude),
     FeatureEntrySpec('Revolve', 'assets/icons/feature/feature_revolve.svg', FeaturePickerAction.revolve),
     FeatureEntrySpec('Sweep', 'assets/icons/feature/feature_sweep.svg', FeaturePickerAction.sweep),
+    FeatureEntrySpec('Wrap', 'assets/icons/feature/feature_wrap.svg', FeaturePickerAction.wrap),
     FeatureEntrySpec('Loft', 'assets/icons/feature/feature_loft.svg', FeaturePickerAction.loft),
     FeatureEntrySpec('Helix', 'assets/icons/feature/feature_helix.svg', FeaturePickerAction.helix),
     FeatureEntrySpec('Intersection Curve', 'assets/icons/feature/feature_intersection_curve.svg', FeaturePickerAction.intersectionCurve),
