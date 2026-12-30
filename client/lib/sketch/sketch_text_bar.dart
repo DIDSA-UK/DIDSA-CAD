@@ -224,10 +224,13 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
     // Counted from what the panel shows, not from what is saved by now: an edit still running is not to be put back.
     final changes = _draft().changesFrom(_shown);
     setState(() => _saving = true);
-    final saved = changes.isEmpty || await widget.controller.setTextFields(widget.textId, changes);
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (saved) _close();
+    var saved = false;
+    try {
+      saved = changes.isEmpty || await widget.controller.setTextFields(widget.textId, changes);
+    } finally {
+      if (mounted) setState(() => _saving = false); // whatever happened, the panel can still be closed
+    }
+    if (saved && mounted) _close();
   }
 
   void _close() {

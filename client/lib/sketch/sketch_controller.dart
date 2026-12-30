@@ -3644,7 +3644,7 @@ class SketchController extends ChangeNotifier {
     final anchor = text == null ? null : points[text.anchorPointId];
     if (_sketchId == null || draft == null || text == null || anchor == null) return;
     // The server places the outline at its own anchor, which is not the one here while a drag or an edit is moving it: ask after.
-    if (_busy || isEntityGrabbed) {
+    if (_busy || _draggingPointId != null || _draggingLineId != null) {
       _textDraftTimer = Timer(textPreviewDelay, () => unawaited(_askTextPreview()));
       return;
     }
@@ -9140,27 +9140,19 @@ class SketchController extends ChangeNotifier {
     return true;
   }
 
-  /// Sets [_resizeLiveScale] from how far along the line from the anchor to the handle the cursor is, relative to where it
-  /// started. Where the handle is at or near the anchor itself (right aligned, anchored at the top) there is no such line, so the
-  /// cursor's movement along the box's diagonal is taken instead: outwards is bigger. No request is made, so this can run on every
-  /// pointer move.
+  /// Sets [_resizeLiveScale] from how far the cursor has moved along the line from the anchor to the handle, in lengths of that
+  /// line, so that where exactly the handle was grabbed does not matter. Where the handle is at or near the anchor itself (right
+  /// aligned, anchored at the top) there is no such line, and the box's diagonal is taken instead: outwards is bigger. No request
+  /// is made, so this can run on every pointer move.
   void updateTextResizeDrag(double x, double y) {
     final outline = _resizeBaseOutline;
-    final anchor = points[texts[_draggingTextResizeId]?.anchorPointId];
-    if (outline == null || anchor == null) return;
+    if (outline == null) return;
     final corner = Offset(outline.box[2].$1, outline.box[2].$2);
     final diagonal = corner - Offset(outline.box[0].$1, outline.box[0].$2);
-    if (diagonal.distance < 1e-9) return;
-    final from = Offset(_resizeOriginCursorX! - anchor.x, _resizeOriginCursorY! - anchor.y);
-    final to = Offset(x - anchor.x, y - anchor.y);
-    final double scale;
-    final startedAt = from.dx * corner.dx + from.dy * corner.dy;
-    if (corner.distance >= diagonal.distance / 4 && startedAt > 1e-9) {
-      scale = (to.dx * corner.dx + to.dy * corner.dy) / startedAt;
-    } else {
-      final moved = to - from;
-      scale = 1 + (moved.dx * diagonal.dx + moved.dy * diagonal.dy) / diagonal.distanceSquared;
-    }
+    final along = corner.distance >= diagonal.distance / 4 ? corner : diagonal;
+    if (along.distance < 1e-9) return;
+    final moved = Offset(x - _resizeOriginCursorX!, y - _resizeOriginCursorY!);
+    final scale = 1 + (moved.dx * along.dx + moved.dy * along.dy) / along.distanceSquared;
     final base = _resizeBaseSize!;
     _resizeLiveScale = scale.clamp(
       math.max(_minTextResizeScale, _minTextSize / base),

@@ -9577,6 +9577,12 @@ void main() {
       expect(controller.textResizeLiveScale, closeTo(0.5, 1e-9));
       controller.updateTextResizeDrag(-12, 10); // sideways along the top edge
       expect(controller.textResizeLiveScale, closeTo(1.0, 1e-9));
+      await controller.dropGrabbedEntity();
+
+      // Grabbed well off to one side of the handle: only the movement from there counts.
+      expect(controller.beginTextResizeDrag(textId, 8, 0.5), isTrue);
+      controller.updateTextResizeDrag(8, 5.5);
+      expect(controller.textResizeLiveScale, closeTo(1.5, 1e-9));
     });
 
     test('a negligible resize drag (dropped back where it started) is a no-op - no PATCH, no undo '
