@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import math
-from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Sequence
@@ -38,6 +37,7 @@ from OCC.Core.TopLoc import TopLoc_Location
 from OCC.Core.TopoDS import TopoDS_Shape
 from OCC.Core.TopTools import TopTools_ListOfShape
 
+from app.fabrication.cache import Cache
 from app.fabrication.joints import BentCope, Cope, Cut, Plane, starts_at, starts_at_cope, wall_points
 from app.fabrication.layout import Joint, JointChoice, Layout, Note, PieceSpec, bend_tangent, lay_out
 from app.fabrication.placement import NEAR, Frame, MemberLine, carried
@@ -131,8 +131,6 @@ def _end_of(spec: PieceSpec, made: _Placed, side: str) -> End:
         cuts = _flattened(cuts)
     copes = [cut for cut in cuts if not isinstance(cut, Plane)]
     planes = [cut for cut in cuts if isinstance(cut, Plane)]
-    if not copes and len(planes) > 1:
-        planes = [plane for plane in planes if plane.role != "middle"] or planes
     leaning = []
     for plane in planes:
         x, y, z = frame.turned_into(plane.normal)
@@ -168,7 +166,7 @@ def _fell_back(layout: Layout, joint: int, spec: PieceSpec) -> None:
 
 # --- Whether they touch --------------------------------------------------------------------------------------------------------------------
 
-_distances: OrderedDict[tuple, float] = OrderedDict()
+_distances = Cache(4 * _MOST_PIECES)
 
 
 def _look_at_contacts(layout: Layout, made: list[_Placed]) -> None:
@@ -207,7 +205,7 @@ def _distance(one: _Placed, other: _Placed) -> float:
     key = (one.key, other.key, tuple(_r(beside)), tuple(_r((axes @ other.frame.axes.T).ravel(), 6)))
     known = _distances.get(key)
     if known is None:
-        known = _remember(_distances, key, BRepExtrema_DistShapeShape(one.shape, other.shape).Value(), 4 * _MOST_PIECES)
+        known = _distances.put(key, BRepExtrema_DistShapeShape(one.shape, other.shape).Value())
     return known
 
 
@@ -273,15 +271,8 @@ class _Placed:
         return self.piece.solid.Moved(TopLoc_Location(_trsf(self.frame)))
 
 
-_pieces: OrderedDict[tuple, Piece] = OrderedDict()
-_ways: OrderedDict[tuple, tuple[tuple, np.ndarray, np.ndarray, bool]] = OrderedDict()
-
-
-def _remember(cache: OrderedDict, key: tuple, value, most: int):
-    cache[key] = value
-    while len(cache) > most:
-        cache.popitem(last=False)
-    return value
+_pieces = Cache(_MOST_PIECES)
+_ways = Cache(4 * _MOST_PIECES)
 
 
 def _placed(spec: PieceSpec, flat: frozenset[str] = frozenset()) -> _Placed:
@@ -299,22 +290,21 @@ def _placed(spec: PieceSpec, flat: frozenset[str] = frozenset()) -> _Placed:
         key, frame, turned_round = _canonical(spec)
         # Kept as it lies in the frame of the member's start, so that it serves for every member like this one.
         axes, at = frame.axes @ base.axes.T, base.axes @ (np.array(frame.at) - np.array(base.at))
-        way = _remember(_ways, raw, (key, axes, at, turned_round), 4 * _MOST_PIECES)
+        way = _ways.put(raw, (key, axes, at, turned_round))
     key, axes, at, turned_round = way
     x, y, z = (tuple(float(c) for c in row) for row in axes @ base.axes)
     frame = Frame(add(base.at, tuple(float(c) for c in at @ base.axes)), x, y, z)
     piece = _pieces.get(key)
     if piece is None:
-        piece = _remember(_pieces, key, _built(_piece_in(spec, frame, turned_round)), _MOST_PIECES)
-    else:
-        _pieces.move_to_end(key)
+        piece = _pieces.put(key, _built(_piece_in(spec, frame, turned_round)))
     return _Placed(piece, key, frame, turned_round)
 
 
 def _flattened(cuts: tuple[Cut, ...]) -> tuple[Cut, ...]:
-    """Every cope replaced by the flat cut that stands in for it, and what is left of the cope gone."""
-    planes = [cut for cut in cuts if isinstance(cut, Plane) and cut.role != "middle"]
-    return tuple(planes + [cut.instead for cut in cuts if not isinstance(cut, Plane) and cut.instead is not None])
+    """Every cope replaced by the flat cut that stands in for it, and what is left of the cope gone, unless nothing else is left."""
+    planes = [cut for cut in cuts if isinstance(cut, Plane)]
+    flat = [plane for plane in planes if plane.role != "middle"]
+    return tuple(flat + [cut.instead for cut in cuts if not isinstance(cut, Plane) and cut.instead is not None]) or tuple(planes)
 
 
 # --- The build key
@@ -487,7 +477,7 @@ def _solid_of(piece: Piece, backwards: bool = False) -> TopoDS_Shape:
     solid = _kept(solid, piece, True)
     if not BRepCheck_Analyzer(solid).IsValid():
         raise _Failed("not a sound solid")
-    if copes and any(not _shows(solid, cut) and _is_in(solid, point) for cut, point in _should_be_gone(piece)):
+    if copes and any(_is_in(solid, point) for cut, point in _should_be_gone(piece) if not _shows(solid, cut, [other for other, _ in copes])):
         raise _Failed("a cut took nothing off")
     return solid
 
@@ -514,9 +504,11 @@ def _should_be_gone(piece: Piece) -> list[tuple[Cope, Vec]]:
     return found
 
 
-def _shows(solid: TopoDS_Shape, cut: Cope) -> bool:
-    """Whether a round cope has left its surface on the solid: that takes no time, and `_is_in` some 10 to 30 ms on round faces."""
-    if not cut.outline.is_round:
+def _shows(solid: TopoDS_Shape, cut: Cope, copes: list[Cut]) -> bool:
+    """Whether a round cope has left its surface on the solid: that takes no time, and `_is_in` some 10 to 30 ms on round faces. Not certain
+    if another of `copes` has the same surface (the two halves of one tube)."""
+    along = lambda other: abs(dot(other.frame.z, cut.frame.z)) > 1 - 1e-6 and math.hypot(*cut.frame.local(other.frame.at)[:2]) < 0.01
+    if not cut.outline.is_round or sum(isinstance(other, Cope) and along(other) for other in copes) > 1:
         return False
     explorer = TopExp_Explorer(solid, TopAbs_FACE)
     while explorer.More():
@@ -742,9 +734,8 @@ def _length(piece: Piece) -> float:
         length += radius * _turn(before, after) - 2 * bend_tangent(radius, before.z, after.z)
     if piece.is_ring:
         return length
-    for cuts, frame, at in ((piece.start_cuts, piece.frames[0], piece.start), (piece.end_cuts, piece.frames[-1], piece.end)):
-        length += tip(piece.outline, replace(frame, at=at), cuts, at == piece.start)
-    return length
+    length += tip(piece.outline, replace(piece.frames[0], at=piece.start), piece.start_cuts, True)
+    return length + tip(piece.outline, replace(piece.frames[-1], at=piece.end), piece.end_cuts, False)
 
 
 def _at(shape: TopoDS_Shape, frame: Frame) -> TopoDS_Shape:

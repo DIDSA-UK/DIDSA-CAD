@@ -127,7 +127,7 @@ Several endless half spaces in one cut leave nothing at all: blocks of a sensibl
 
 - **Round onto round is a little over the goal.** One such cope takes the kernel about 50 ms, whatever the size, place or order of the tool; everything around it is a small part. The times vary by a third from run to run.
 - **The Pi is not measured.** On the Pi, in the folder of `docker-compose.yml`, once the server is up to date: `docker compose exec -T cad-backend python - < docs/fabrications-trials/speed.py`
-- Some 400 random corners of 2 to 5 members and typical angles, of all eight kinds of section, mixed, in an order, mitred or by themselves: all valid, no overlap. Faults found that way were mended first. The kernel now and then leaves a cope out without a word, so each is checked, and tried again in another order.
+- Some 400 random corners of 2 to 5 members at typical angles, and 460 crossings of two members at any angle, some with a third ending there, of all eight kinds of section, mixed, in an order, mitred or by themselves: all valid, no overlap. Faults found that way were mended first. The kernel now and then leaves a cope out without a word, so each is checked, and tried again in another order.
 - Bent members of open section come out sound, with the exact volume.
 
 Not tried: the feature itself; the Pi.

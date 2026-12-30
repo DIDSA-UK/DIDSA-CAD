@@ -16,13 +16,13 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 import numpy as np
 
-from app.fabrication.placement import NEAR, Frame, unit
+from app.fabrication.cache import Cache
+from app.fabrication.placement import NEAR, Frame, carried, unit
 from app.fabrication.section_shape import Outline, falls_on
 from app.sketch3d.models import Vec, add, dot, sub, times
 
@@ -50,7 +50,7 @@ class Plane:
 @dataclass(frozen=True)
 class Cope:
     """Takes off the inside of `outline` along the z of `frame` from `low` to `high`, less what its own `planes` take off. `instead`: the flat
-    cut to use if the kernel fails."""
+    cut to use if the kernel fails. `lands`: the line of the member runs into it, so that where its own ends are makes no difference."""
 
     outline: Outline
     frame: Frame
@@ -58,6 +58,7 @@ class Cope:
     high: float
     planes: tuple[Plane, ...] = ()
     instead: Plane | None = None
+    lands: bool = True
 
     def moved(self, by: Vec) -> Cope:
         instead = self.instead.moved(by) if self.instead else None
@@ -301,7 +302,19 @@ def _has(x: _Work, point: Vec, into: Vec) -> bool:
     return True
 
 
-def _cope(e: Body, x: _Work, gap: float, instead: Plane | None) -> Cope:
+def _parted(one: Body, other: Body, x: Body) -> tuple[Plane, Plane]:
+    """For the two halves of a member that `x` cuts in two: the end of each, in the middle of what it runs into there. They come from both
+    sides, and what one leaves the other must not fill as well."""
+    found = [_landings(half, x) for half in (one, other)]
+    k = next((k for k, pair in enumerate(zip(*found)) if pair[0].flat or pair[1].flat), 0)
+    first, last = (landings[k] if landings else _facing(half, x) for half, landings in zip((one, other), found))
+    at = first.middle, last.middle
+    if dot(sub(at[1], at[0]), first.way) < 0:
+        at = (times(add(*at), 0.5),) * 2
+    return Plane(at[0], first.way, "middle"), Plane(at[1], last.way, "middle")
+
+
+def _cope(e: Body, x: _Work, gap: float, instead: Plane, lands: bool) -> Cope:
     """The tool is as long as `e` is wide where it goes through, and ends where `x` ends only if that is within reach."""
     body = x.body
     _, size = _way_across(e, body)
@@ -322,7 +335,17 @@ def _cope(e: Body, x: _Work, gap: float, instead: Plane | None) -> Cope:
         for plane in x.planes:
             if starts_at(body.out, plane, points).max() > nearest:
                 planes.append(replace(plane, point=add(plane.point, times(plane.normal, gap))))
-    return Cope(body.outline.grown(gap), body.frame, low, high, tuple(planes), instead)
+    return Cope(body.outline.grown(gap), body.frame, low, high, tuple(planes), instead, lands)
+
+
+def _to_centre(cut: BentCope) -> Vec:
+    return unit(sub(unit(sub(cut.finish, cut.turn_at)), cut.frame.z))
+
+
+def _short_cut(cut: BentCope) -> float:
+    """How far a bend passes its sharp corner by."""
+    turn = math.acos(max(-1.0, min(1.0, dot(cut.frame.z, unit(sub(cut.finish, cut.turn_at))))))
+    return cut.radius * (1 / math.cos(turn / 2) - 1)
 
 
 def _cut_back(e: _Work, x: _Work, gap: float, want: str | None, sharp: set) -> str | None:
@@ -330,7 +353,8 @@ def _cut_back(e: _Work, x: _Work, gap: float, want: str | None, sharp: set) -> s
     if x.body.bend is not None:
         cut = replace(x.body.bend, outline=x.body.bend.outline.grown(gap))
         if cut not in e.cuts:  # both ends of the bent piece are here
-            e.cuts.append(cut)
+            level = add(cut.turn_at, times(_to_centre(cut), _short_cut(cut)))
+            e.cuts += [Plane(times(e.body.out, dot(level, e.body.out)), times(e.body.out, -1), "middle"), cut]
         return "cope"
     if along_each_other(e.body, x.body):
         if x.body.ended and dot(e.body.out, x.body.out) < 0 and _reaches(e, x, gap):
@@ -346,15 +370,15 @@ def _cut_back(e: _Work, x: _Work, gap: float, want: str | None, sharp: set) -> s
     if (angle if x.body.ended else abs(angle)) > math.cos(math.radians(SHARP)):
         sharp.add(e.name)
     landing = _landing(e.body, x.body)
-    if landing is not None and x.body.ended and not _has(x, landing.point, times(landing.normal, -1)):
-        e.cuts.append(_cope(e.body, x, gap, None))  # it runs into the side of its end: nothing to land on
-        return "cope"
     kind, plane = _by_rule(e.body, x.body, landing, want, gap)
+    if landing is not None and x.body.ended and not _has(x, landing.point, times(landing.normal, -1)):
+        e.cuts.append(_cope(e.body, x, gap, plane, False))  # it runs into the side of its end: nothing to land on
+        return "cope"
     if kind == "flat":
         e.cuts.append(plane)
         return kind
     landing = landing or _facing(e.body, x.body)
-    e.cuts += [Plane(landing.middle, landing.way, "middle"), _cope(e.body, x, gap, plane)]
+    e.cuts += [Plane(landing.middle, landing.way, "middle"), _cope(e.body, x, gap, plane, True)]
     return kind
 
 
@@ -428,7 +452,7 @@ def _pruned(work: _Work) -> tuple[Cut, ...]:
         others = np.max([nowhere, *stands_in[:i], *stands_in[i + 1 :]], axis=0)
         if (starts[i] - others).max() <= -0.2:
             del cuts[i], starts[i], stands_in[i], without_end[i]
-        elif cuts[i].instead is not None and (without_end[i] - np.maximum(others, stands_in[i])).max() <= 1e-6:
+        elif cuts[i].lands and (without_end[i] - np.maximum(others, stands_in[i])).max() <= 1e-6:
             cuts[i] = replace(cuts[i], planes=())
     return (*cuts, *(cut for cut in work.cuts if isinstance(cut, BentCope)))
 
@@ -480,8 +504,36 @@ def through_cope(out: Vec, cut: Cope, points: np.ndarray) -> tuple[np.ndarray, n
     return np.where(missed, -np.inf, first), np.where(missed, -np.inf, last)
 
 
-def starts_at_cope(out: Vec, cut: Cope, points: np.ndarray) -> np.ndarray:
+def starts_at_cope(out: Vec, cut: Cope | BentCope, points: np.ndarray) -> np.ndarray:
+    if isinstance(cut, BentCope):
+        return np.max([through_cope(out, part, points)[0] for part in _straightened(cut)], axis=0)
     return through_cope(out, cut, points)[0]
+
+
+@lru_cache(maxsize=256)
+def _straightened(cut: BentCope) -> list[Cope]:
+    """As straight pieces, mitred, so many that the bend is out by no more than 0.005 mm."""
+    after = unit(sub(cut.finish, cut.turn_at))
+    turn = math.acos(max(-1.0, min(1.0, dot(cut.frame.z, after))))
+    x0, y0, x1, y1 = cut.outline.box
+    outside = cut.radius + math.hypot(x1 - x0, y1 - y0)
+    count = math.ceil(turn / (2 * math.acos(outside / (outside + 0.005))))
+    step = turn / count
+    across = unit(sub(after, times(cut.frame.z, dot(after, cut.frame.z))))
+    side = 2 * cut.radius * math.tan(step / 2)
+    corner = add(cut.turn_at, times(cut.frame.z, side / 2 - cut.radius * math.tan(turn / 2)))
+    parts, frame, begins = [], cut.frame, ()
+    for k in range(count + 1):
+        if k == count:
+            parts.append(Cope(cut.outline, frame, 0, 0, begins))
+            break
+        angle = step * (k + 1)
+        way = add(times(cut.frame.z, math.cos(angle)), times(across, math.sin(angle)))
+        both = unit(add(frame.z, way))
+        parts.append(Cope(cut.outline, frame, 0, 0, (*begins, Plane(corner, both, "mitre"))))
+        frame, begins = carried(frame, corner, way), (Plane(corner, times(both, -1), "mitre"),)
+        corner = add(corner, times(way, side))
+    return parts
 
 
 # --- Whether they touch --------------------------------------------------------------------------------------------------------------------
@@ -584,8 +636,7 @@ def _possible(kind: str, ends: list[Body], passing: list[Body], one_piece: bool)
 # --- One meeting ---------------------------------------------------------------------------------------------------------------------------
 
 
-_settled: OrderedDict[tuple, Settled] = OrderedDict()
-_MOST_SETTLED = 4096
+_settled = Cache(4096)
 
 
 def settle(
@@ -602,9 +653,7 @@ def settle(
     key = (tuple(b.key for b in ends), tuple(b.key for b in passing), usual, bigger, asked, round(gap, 6), one_piece)
     known = _settled.get(key)
     if known is None:
-        known = _settled[key] = _settle(ends, passing, usual, bigger, asked, gap, one_piece)
-        while len(_settled) > _MOST_SETTLED:
-            _settled.popitem(last=False)
+        known = _settled.put(key, _settle(ends, passing, usual, bigger, asked, gap, one_piece))
     return known
 
 
@@ -705,6 +754,10 @@ class _Meeting:
         z = whole.body.frame.z
         pieces = tuple(_Work(replace(whole.body, out=out, ended=True), ("on", i, k)) for k, out in enumerate((times(z, -1), z)))
         before = list(self.finished)
+        for x in in_the_way:
+            if x.body.bend is None:
+                for piece, plane in zip(pieces, _parted(*(piece.body for piece in pieces), x.body)):
+                    piece.cuts.append(plane)
         for piece in pieces:
             for x in before:
                 _cut_back(piece, x, self.gap, None, self.sharp)

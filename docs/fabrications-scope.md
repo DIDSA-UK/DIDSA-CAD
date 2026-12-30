@@ -56,8 +56,11 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **A member that passes beside another is not cut.** With an anchor or a shift, two members can meet at a point and never touch.
 - **Two members in one line** (within 5 degrees) are kind `mitre`, cut square at the point. Two that leave a point within 5 degrees of each other can only be `open`.
 - **A bend with no radius** in the choice or the sketch gets 3 times the depth of the section, less where the lines are short. The radius is that of the middle of the section, wherever the line runs in it.
+- **A bend is not made where another member meets the curve** (`bend_too_tight`): the corner goes by its default. A bend without a radius is made smaller first.
 - **Mirror** turns over the section with its anchor and shift; `shift` and `anchor` are in the section's own axes.
 - **A bottom rail of tees has its flange up,** as every level member does, so it is not mitred to the posts; the eaves and the apex are.
+- **`shape_key` is worked out from where the fibres of the piece begin and end,** not from the corners of the solid as the brief had it: the kernel puts corners where the seam of a round face lies.
+- **An option that names only some of the ends** (`joint_options`) comes first when it is the one in force. `ends` says which; none means that no single choice gives what the usual rules do.
 - **An end on several members** at one place reports the kind of its first cut.
 
 ## 5. What could go wrong

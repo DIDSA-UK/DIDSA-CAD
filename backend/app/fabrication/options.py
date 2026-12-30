@@ -9,7 +9,7 @@ from OCC.Core.TopoDS import TopoDS_Shape
 
 from app.fabrication.build import built_shapes
 from app.fabrication.joints import Plane
-from app.fabrication.layout import Joint, JointChoice, Layout, Note, PieceSpec, bend_tangent, lay_out
+from app.fabrication.layout import Joint, JointChoice, Layout, Note, PieceSpec, bend_tangent, choice_for, lay_out
 from app.fabrication.placement import MemberLine
 from app.fabrication.shape_key import fibres
 from app.sketch3d.models import Vec, add, dot, norm, sub, times
@@ -17,8 +17,10 @@ from app.sketch3d.models import Vec, add, dot, norm, sub, times
 
 @dataclass(frozen=True)
 class Option:
-    """`in_force`: this is how the corner is made now, chosen or not. `bodies`: (member id, shape), in place."""
+    """`ends`: those the choice names, none if it is made by the usual rules and no one choice comes to the same. `in_force`: this is how the
+    corner is made now, chosen or not. `bodies`: (member id, shape), in place."""
 
+    ends: tuple[str, ...]
     kind: str
     order: tuple[str, ...] | None
     radius: float | None
@@ -31,12 +33,15 @@ def joint_options(
     lines: Sequence[MemberLine], choices: Sequence[JointChoice], gap: float, ends: Sequence[str]
 ) -> list[Option]:
     """`ends`: those of a joint in the answer for the same lines and choices. None if there is no such joint any more. Where two members can
-    run through, both ways round are given; where more can, the order in force or else the usual one."""
+    run through, both ways round are given; where more can, the order in force or else the usual one. All of these name every end that is
+    there; if the corner is now made in a way that none of them gives (a choice for some of its ends), that way comes first."""
     named = {end.rsplit(":", 1)[0] for end in ends}
     here = [line for line in lines if line.id in named]
-    now = _joint(lay_out(here, choices, gap), ends)
+    present = lay_out(here, choices, gap)
+    now = _joint(present, ends)
     if now is None:
         return []
+    cuts_now = _cuts(present, present.joints.index(now))
     options = []
     for kind in now.possible:
         orders: list[tuple[str, ...] | None] = [None]
@@ -48,10 +53,26 @@ def joint_options(
             radius = now.radius if kind == now.kind else None
             layout = lay_out(here, [JointChoice(now.ends, kind, order, radius, now.gap)], gap)
             made = _joint(layout, ends)
-            in_force = made.kind == now.kind and made.order == now.order
-            bodies, notes = _corner(layout, layout.joints.index(made))
-            options.append(Option(made.kind, made.order, made.radius, in_force, notes, bodies))
+            place = layout.joints.index(made)
+            in_force = made.kind == now.kind and made.radius == now.radius and _cuts(layout, place) == cuts_now
+            bodies, notes = _corner(layout, place)
+            options.append(Option(made.ends, made.kind, made.order, made.radius, in_force, notes, bodies))
+    if not any(option.in_force for option in options):
+        choice = choice_for(set(now.ends), choices) if now.chosen else None
+        named_ends = tuple(end for end in now.ends if choice and end in choice.ends)
+        bodies, notes = _corner(present, present.joints.index(now))
+        options.insert(0, Option(named_ends, now.kind, now.order, now.radius, True, notes, bodies))
     return options
+
+
+def _cuts(layout: Layout, joint: int) -> set:
+    """How the pieces at a joint are cut there."""
+    found = set()
+    for (place, side), index in layout.joint_at.items():
+        if index == joint:
+            spec = layout.pieces[place]
+            found.add((side, spec.start_cuts if side == "start" else spec.end_cuts))
+    return found
 
 
 def _joint(layout: Layout, ends: Sequence[str]) -> Joint | None:
@@ -69,7 +90,7 @@ def _corner(layout: Layout, joint: int) -> tuple[list[tuple[str, TopoDS_Shape]],
             kept.append(place)
             sides.append(mine)
     more = 2 * max(max(layout.pieces[k].outline.width, layout.pieces[k].outline.height) for k in kept)
-    small = Layout(joints=layout.joints, notes=[note for note in layout.notes if set(note.ends) == set(layout.joints[joint].ends)])
+    small = Layout(joints=layout.joints, notes=[note for note in layout.notes if note.ends and set(note.ends) <= set(layout.joints[joint].ends)])
     where = {}
     for place, mine in zip(kept, sides):
         spec = _cut_off(layout.pieces[place], mine, at, more)

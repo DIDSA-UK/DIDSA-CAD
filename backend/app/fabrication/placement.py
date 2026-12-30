@@ -141,7 +141,7 @@ def frame_of(line: MemberLine, up: Vec) -> Frame:
     x = cross(y, z)
     turn = line.turn % 360
     if turn % 90 == 0:
-        c, s = ((1, 0), (0, 1), (-1, 0), (0, -1))[int(turn // 90)]
+        c, s = ((1, 0), (0, 1), (-1, 0), (0, -1))[int(turn // 90) % 4]
     else:
         c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
     x, y = add(times(x, c), times(y, s)), add(times(x, -s), times(y, c))

@@ -1,8 +1,9 @@
 """Which finished pieces are the same, for the cut list: the same shape to 0.1 mm, whichever way round they lie in the frame.
 
-The key is made from the corners of the solid, the middles of its edges and its volume, in the piece's own frame: the least of what they give
-for every way the section can lie on itself and for both ways round. A round section has no corners and can be turned by any angle, so there
-the places where its fibres begin and end are used, turned so that something the piece has (a cut that leans, a bend) points along x.
+The key is made from where the fibres of the piece begin and end, at places all along the sides of its section, from where it bends, and from
+its volume, all in the piece's own frame: the least of what they give for every way the section can lie on itself and for both ways round.
+A round section can be turned by any angle, so it is turned so that something the piece has (a cut that leans, a bend) points along x.
+Not from the corners of the solid: the kernel puts corners where the seam of a round face happens to lie.
 
 A left hand and a right hand piece differ; the key of a piece's mirror image can be asked for."""
 
@@ -10,20 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterable, Sequence
 
 import numpy as np
-from OCC.Core.BRep import BRep_Tool
-from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
-from OCC.Core.GeomAbs import GeomAbs_Circle, GeomAbs_Ellipse, GeomAbs_Line
-from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
-from OCC.Core.TopExp import topexp
-from OCC.Core.TopoDS import topods
-from OCC.Core.TopTools import TopTools_IndexedMapOfShape
 
 from app.fabrication.joints import BentCope, Cut, Plane, starts_at, starts_at_cope
 from app.fabrication.placement import Frame
-from app.fabrication.section_shape import Circle, Outline
+from app.fabrication.section_shape import Outline
+from app.sketch3d.models import sub
 
 if TYPE_CHECKING:
     from app.fabrication.build import Piece
@@ -37,10 +33,13 @@ def leans(first: Frame, last: Frame, start_cuts: Iterable[Cut], end_cuts: Iterab
     found = []
     for frame, cuts in ((first, start_cuts), (last, end_cuts)):
         for cut in cuts:
-            way = frame.turned_into(cut.normal if isinstance(cut, Plane) else cut.frame.z)
-            if math.hypot(way[0], way[1]) > 1e-6:
-                angle = math.atan2(way[1], way[0])
-                found += [angle, angle + math.pi]
+            ways = [cut.normal if isinstance(cut, Plane) else cut.frame.z]
+            if isinstance(cut, BentCope):
+                ways.append(sub(cut.finish, cut.turn_at))
+            for way in map(frame.turned_into, ways):
+                if math.hypot(way[0], way[1]) > 1e-6:
+                    angle = math.atan2(way[1], way[0])
+                    found += [angle, angle + math.pi]
     for before, after in zip(frames, frames[1:]):
         way = before.turned_into(after.z)
         if math.hypot(way[0], way[1]) > 1e-6:
@@ -53,7 +52,7 @@ def fibres(frame: Frame, cuts: Iterable[Cut], points: np.ndarray, at_start: bool
     sign = 1 if at_start else -1
     out = tuple(sign * c for c in frame.z)
     there = frame.points(points)
-    starts = [starts_at(out, cut, there) if isinstance(cut, Plane) else starts_at_cope(out, cut, there) for cut in cuts if not isinstance(cut, BentCope)]
+    starts = [starts_at(out, cut, there) if isinstance(cut, Plane) else starts_at_cope(out, cut, there) for cut in cuts]
     return sign * np.max(starts, axis=0)
 
 
@@ -69,44 +68,77 @@ def tip(outline: Outline, frame: Frame, cuts: Sequence[Cut], at_start: bool) -> 
 
 def shape_key(piece: Piece, mirrored: bool) -> str:
     outline = piece.outline
+    keys = []
     if outline.is_round:
-        angles = leans(piece.frames[0], piece.frames[-1], piece.start_cuts, piece.end_cuts, piece.frames)
-        keys = []
-        for angle in angles:
-            points = _round_points(piece, angle)
+        for angle in leans(piece.frames[0], piece.frames[-1], piece.start_cuts, piece.end_cuts, piece.frames):
+            # Fibres evenly to both sides of what points that way.
             c, s = math.cos(angle), math.sin(angle)
-            back = np.array([[c, s], [-s, c]])
+            back, half = np.array([[c, s], [-s, c]]), math.radians(7.5)
+            flat = outline.key_points @ np.array([[math.cos(half), math.sin(half)], [-math.sin(half), math.cos(half)]])
+            ends = None if piece.is_ring else _ends(piece, flat @ back)
             for matrix in (back, np.diag([1.0, -1.0]) @ back):
-                keys += _keys(piece, points, matrix, np.zeros(2), mirrored)
+                keys += _keys(piece, ends, matrix, np.zeros(2), mirrored)
     else:
-        points = _path(piece) if piece.is_ring else _corner_points(piece)
-        keys = [key for matrix, shift in outline.symmetries for key in _keys(piece, points, matrix, shift, mirrored)]
+        ends = None if piece.is_ring else _ends(piece, outline.key_points)
+        keys = [key for matrix, shift in outline.symmetries for key in _keys(piece, ends, matrix, shift, mirrored)]
     least = min(keys, key=lambda key: key.tolist())
-    size = math.floor((piece.volume / outline.area + _ASIDE) / _STEP)
+    size = math.floor(piece.volume / outline.area + _ASIDE)  # to 1 mm of length: only for what the fibres do not show
     radii = sorted(round(r, 1) for r in piece.radii)
     return hashlib.sha1(least.tobytes() + repr((size, radii)).encode()).hexdigest()[:20]
 
 
-def _keys(piece: Piece, points: np.ndarray, matrix: np.ndarray, shift: np.ndarray, mirrored: bool) -> list[np.ndarray]:
-    """The points as they lie when the section is laid on itself by `matrix`. A mirror image of the section is the same piece turned end for
-    end; for the mirror image of the piece it is the other way about."""
+@dataclass
+class _Ends:
+    """For each end the tip, as a height in the frame of the straight part there, and for the fibre through each of the points `flat` how far
+    from the tip it begins. So pieces a hair longer than each other differ in one number, not in all."""
+
+    flat: np.ndarray
+    behind: tuple[np.ndarray, np.ndarray]
+    tips: tuple[float, float]
+
+
+def _ends(piece: Piece, flat: np.ndarray) -> _Ends:
+    starts = fibres(piece.frames[0], piece.start_cuts, flat, True)
+    ends = fibres(piece.frames[-1], piece.end_cuts, flat, False)
+    there = np.ones(len(flat), dtype=bool)
+    if not piece.corners and (starts < ends).any():  # of a short piece some fibres may be cut off altogether
+        there = starts < ends
+    low, high = float(starts[there].min()), float(ends[there].max())
+    return _Ends(flat[there], (starts[there] - low, high - ends[there]), (low, high))
+
+
+def _keys(piece: Piece, ends: _Ends | None, matrix: np.ndarray, shift: np.ndarray, mirrored: bool) -> list[np.ndarray]:
+    """The piece as it lies when its section is laid on itself by `matrix`. A mirror image of the section is the same piece turned end for end;
+    for the mirror image of the piece it is the other way about."""
     turned_round = (np.linalg.det(matrix) < 0) != mirrored
+    order = (1, 0) if turned_round else (0, 1)
+    rows = []
+    if ends is not None:
+        if piece.corners:  # from the bends to the tips
+            z = [frame.local(corner)[2] for frame, corner in ((piece.frames[0], piece.corners[0]), (piece.frames[-1], piece.corners[-1]))]
+            lengths = (z[0] - ends.tips[0], ends.tips[1] - z[1])
+        else:
+            lengths = (ends.tips[1] - ends.tips[0],) * 2
+        rows.append([[-1.0, lengths[order[0]], lengths[order[1]], 0.0]])
+        flat = ends.flat @ matrix.T + shift
+        for place, k in enumerate(order):
+            rows.append(np.column_stack([np.full(len(flat), float(place)), flat, ends.behind[k]]))
     found = []
     for frame in _bases(piece, turned_round):
-        local = (points - np.array(frame.at)) @ frame.axes.T
-        z = -local[:, 2] if turned_round else local[:, 2]
-        if not piece.corners:
-            z = z - z.min()
-        laid = np.column_stack([local[:, :2] @ matrix.T + shift, z])
-        steps = np.floor((laid + _ASIDE) / _STEP).astype(np.int64)
+        laid = list(rows)
+        if frame is not None:
+            local = (np.array(piece.corners) - np.array(frame.at)) @ frame.axes.T
+            z = -local[:, 2] if turned_round else local[:, 2]
+            laid.append(np.column_stack([np.full(len(z), 2.0), local[:, :2] @ matrix.T + shift, z]))
+        steps = np.floor((np.vstack(laid) + _ASIDE) / _STEP).astype(np.int64)
         found.append(steps[np.lexsort(steps.T[::-1])])
     return found
 
 
-def _bases(piece: Piece, turned_round: bool) -> list[Frame]:
-    """Frames that every piece like this one has in the same places."""
+def _bases(piece: Piece, turned_round: bool) -> list[Frame | None]:
+    """Frames that every piece bent like this one has in the same places."""
     if not piece.corners:
-        return [piece.frames[0]]
+        return [None]
     if piece.is_ring:  # it could have begun with any of its straight parts
         found = []
         corners = [np.array(p) for p in piece.corners]
@@ -115,41 +147,4 @@ def _bases(piece: Piece, turned_round: bool) -> list[Frame]:
             found.append(Frame(tuple(float(c) for c in middle), frame.x, frame.y, frame.z))
         return found
     first, last = piece.frames[0], piece.frames[-1]
-    return [last if turned_round else Frame(piece.corners[0], first.x, first.y, first.z)]
-
-
-def _path(piece: Piece) -> np.ndarray:
-    return np.array(piece.corners)
-
-
-def _corner_points(piece: Piece) -> np.ndarray:
-    """Corners, and the middles of straight and round edges. Where two round faces meet, the edge is only as exact as the kernel's
-    approximation of it, and its ends say enough."""
-    points = []
-    found = TopTools_IndexedMapOfShape()
-    topexp.MapShapes(piece.solid, TopAbs_VERTEX, found)
-    for i in range(1, found.Size() + 1):
-        points.append(BRep_Tool.Pnt(topods.Vertex(found.FindKey(i))))
-    edges = TopTools_IndexedMapOfShape()
-    topexp.MapShapes(piece.solid, TopAbs_EDGE, edges)
-    for i in range(1, edges.Size() + 1):
-        edge = topods.Edge(edges.FindKey(i))
-        if BRep_Tool.Degenerated(edge):
-            continue
-        curve = BRepAdaptor_Curve(edge)
-        if curve.GetType() in (GeomAbs_Line, GeomAbs_Circle, GeomAbs_Ellipse):
-            points.append(curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2))
-    return np.array([(p.X(), p.Y(), p.Z()) for p in points])
-
-
-def _round_points(piece: Piece, angle: float) -> np.ndarray:
-    """Where the fibres of a round section begin and end, at angles that lie evenly to both sides of `angle`; and where it is bent."""
-    found = [np.array(piece.corners)] if piece.corners else []
-    if not piece.is_ring:
-        turns = angle + math.radians(7.5) + np.arange(24) * math.radians(15)
-        circles = [loop for loop in piece.outline.loops if isinstance(loop, Circle)]
-        flat = np.vstack([np.column_stack([np.cos(turns), np.sin(turns)]) * circle.d / 2 for circle in circles])
-        for frame, cuts, at_start in ((piece.frames[0], piece.start_cuts, True), (piece.frames[-1], piece.end_cuts, False)):
-            z = fibres(frame, cuts, flat, at_start)
-            found.append(frame.points(flat) + z[:, None] * frame.axes[2])
-    return np.vstack(found)
+    return [Frame(piece.corners[-1], last.x, last.y, last.z) if turned_round else Frame(piece.corners[0], first.x, first.y, first.z)]

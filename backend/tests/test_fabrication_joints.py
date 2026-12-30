@@ -38,6 +38,7 @@ from tests.fabrication_support import (
 from app.fabrication.build import build_frame
 from app.fabrication.layout import JointChoice
 from app.fabrication.options import joint_options
+from app.fabrication.section_shape import outline
 
 O = (0, 0, 0)
 RAILS = {"SHS": SHS40, "IPE": IPE100, "UPN": UPN80, "L": L50, "CHS": CHS48}
@@ -598,3 +599,188 @@ def test_options_beside_a_bend_and_at_a_crossing():
     crossing = joint_options(lines, choices, 0, ("one:on", "post:on"))
     assert [option.kind for option in crossing] == ["through", "through", "open"]
     assert sorted(len(option.bodies) for option in crossing) == [2, 3, 3]
+
+
+# --- What the review of this code found
+
+
+def test_a_member_cut_in_two_on_the_skew_has_halves_that_keep_apart():
+    way60 = (math.cos(math.radians(45)) * math.cos(math.radians(60)), math.sin(math.radians(45)), math.cos(math.radians(45)) * math.sin(math.radians(60)))
+    for post, rail in ((UPN80, UPN80), (UPN80, IPE100), (UPN200, UPN200), (L80, L50)):
+        lines = [
+            member("p", (-500, 0, 0), (500, 0, 0), post),
+            member("q", tuple(-500 * c for c in way60), tuple(500 * c for c in way60), rail),
+        ]
+        built(lines)
+
+
+def test_a_bend_that_another_member_meets_is_not_made():
+    points = {"A": O, "B": (1000, 0, 0), "C": (1000, 0, 800), "D": (920, 0, 0), "E": (920, 400, 0), "F": (600, 0, 0), "G": (600, 400, 0)}
+    corner = [bent(250)]
+    near = built(sketch(points, {"one": "AB", "two": "BC", "leg": "DE"}, SHS50), corner)
+    assert codes(near) == ["bend_too_tight", "joint_fell_back"] and joint(near, "one", "two").kind == "mitre"
+    clear = built(sketch(points, {"one": "AB", "two": "BC", "leg": "FG"}, SHS50), corner)
+    assert not clear.notes and joint(clear, "one", "two").kind == "bend"
+    crossing = [member("post", (920, -400, 0), (920, 400, 0), RHS)]
+    assert "bend_too_tight" in codes(built(sketch(points, {"one": "AB", "two": "BC"}, SHS50) + crossing, corner))
+
+
+@pytest.mark.parametrize("rail", [SHS40, CHS48, FLAT])
+def test_a_rail_in_the_plane_of_a_face_is_as_long_whichever_way_the_corner_stands(rail):
+    lengths = set()
+    for degrees in range(0, 360, 5):
+        c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+        turned = lambda x, y, z: (x * c - z * s, y, x * s + z * c)
+        post = member("post", turned(0, -300, 0), turned(0, 300, 0), SHS50, up=turned(0, 0, 1), anchor=2)
+        frame = build_frame([post, member("rail", O, turned(800, 0, 0), rail)])
+        lengths.add(round(by_id(frame)["rail"].length, 3))
+    assert len(lengths) == 1
+
+
+def test_a_groove_that_the_gap_closes():
+    half = 20
+    side = lambda a, b, mid=None: {"start": a, "end": b, "mid": mid}
+    shallow = [
+        side((-half, -half), (half, -half)),
+        side((half, -half), (half, half)),
+        side((half, half), (2, half)),
+        side((2, half), (-2, half), (0, half - 2)),
+        side((-2, half), (-half, half)),
+        side((-half, half), (-half, -half)),
+    ]
+    deep = shallow[:3] + [side((2, half), (2, 5)), side((2, 5), (-2, 5), (0, 3)), side((-2, 5), (-2, half))] + shallow[4:]
+    flat = shallow[:3] + [side((1, half), (1, 5)), side((1, 5), (-1, 5)), side((-1, 5), (-1, half))] + shallow[4:]
+    flat[2], flat[-2] = side((half, half), (1, half)), side((-1, half), (-half, half))
+    for loop in (shallow, deep, flat):
+        own = outline("own", {}, {"loops": [loop], "origin": (0, 0)})
+        assert own.grown(2.5).area == approx(45 * 45)
+        frame = built([member("post", (0, -300, 0), (0, 300, 0), own), member("rail", O, (0, 0, 500), CHS48)], gap=2.5, touching=False)
+        assert len(frame.members) == 2 and not frame.notes
+
+
+def test_a_cope_that_the_kernel_cannot_make_becomes_a_flat_cut(monkeypatch):
+    """Among them ends whose only cuts are copes and the middles those go with."""
+    from app.fabrication import build
+    from app.fabrication.joints import Cope
+
+    def fails(cut):
+        raise RuntimeError("the kernel")
+
+    lines = [
+        member("a", O, (700, 300, 0), square(60, 4)),
+        member("b", O, (0, 500, 500), SHS50),
+        member("c", (-500, 0, 200), (500, 0, -200), SHS50),
+        member("d", O, (-300, -500, 100), IPE200),
+        member("e", O, (-200, 100, 600), CHS48),
+    ]
+    build._pieces.clear()
+    monkeypatch.setattr(build, "_tool", fails)
+    try:
+        frame = build_frame(lines)
+    finally:
+        build._pieces.clear()
+    assert "joint_fell_back" in codes(frame) and all(one.volume > 1000 for one in frame.members)
+    assert not any(isinstance(cut, Cope) for one in frame.members for cut in one.piece.start_cuts + one.piece.end_cuts)
+
+
+def test_a_coped_piece_is_known_wherever_the_seam_of_the_round_post_lies():
+    lines = [
+        member("post", (0, -300, 0), (0, 300, 0), CHS60),
+        member("right", O, (600, 0, 0), SHS40),
+        member("left", O, (-600.01, 0, 0), SHS40),
+    ]
+    made = by_id(built(lines))
+    assert made["left"].shape_key == made["right"].shape_key
+    for turn in (0, 23, 71, 133, 200):
+        pair = []
+        for sign in (1, -1):
+            lines = [member("post", (0, -300, 0), (0, 300, 0), CHS60, turn=turn), member("brace", O, (500, 350, sign * 200), SHS40)]
+            pair.append(by_id(build_frame(lines))["brace"])
+        assert pair[0].mirror_key == pair[1].shape_key
+
+
+def test_an_end_at_the_corner_of_a_bent_tube():
+    """Its length, and which hand it has: measured on the solid."""
+    lines = sketch({"A": O, "B": (1000, 0, 0), "C": (1000, 0, 800), "D": (1500, 300, -300)}, {"one": "AB", "two": "BC", "leg": "DB"}, CHS48)
+    leg = by_id(built(lines, [bent(100)]))["leg"]
+    size = math.dist((1000, 0, 0), (1500, 300, -300))
+    way = [c / size for c in (500, 300, -300)]
+    from OCC.Core.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
+    from OCC.Core.TopLoc import TopLoc_Location
+
+    along = gp_Trsf()
+    along.SetTransformation(gp_Ax3(gp_Pnt(1000, 0, 0), gp_Dir(*way)))
+    x = box(leg.shape.Moved(TopLoc_Location(along)))
+    assert leg.length == pytest.approx(x[5] - x[2], abs=0.02) and x[2] < -10
+
+    keys = []
+    for sign in (1, -1):
+        points = {"A": O, "B": (1000, 0, 0), "C": (1000, 0, 800), "D": (1400, sign * 300, -200)}
+        lines = sketch(points, {"one": "AB", "two": "BC", "leg": "DB"}, CHS48)
+        lines.append(member("wall", (1400, sign * 300, -600), (1400, sign * 300, 300), square(60, 4)))
+        one = by_id(built(lines, [bent(100)]))["leg"]
+        keys.append((one.shape_key, one.mirror_key))
+    assert keys[0] == keys[1][::-1] and keys[0][0] != keys[0][1]
+
+
+def test_a_second_bent_tube_at_a_bent_corner_has_its_true_length():
+    points = {"A": O, "B": (1000, 0, 0), "C": (1000, 0, 800), "D": (1500, 0, -500), "E": (1500, 600, -500)}
+    lines = sketch(points, {"one": "AB", "two": "BC", "three": "BD", "four": "DE"}, CHS48)
+    frame = built(lines, [bent(100), JointChoice(("three:b", "four:a"), "bend", radius=150)])
+    piece = by_id(frame)["three"]
+    drawn = math.dist(points["B"], points["D"]) + 600 - 2 * 150 + 150 * math.pi / 2
+    assert drawn + 5 < piece.length < drawn + 80  # it runs on into the inside of the bend
+
+
+@pytest.mark.parametrize("anchor", [4, 5, 6])
+def test_a_ring_opened_at_a_crossing_has_its_true_length(anchor):
+    points = {"A": O, "B": (900, 0, 0), "C": (900, 0, 600), "D": (0, 0, 600)}
+    lines = sketch(points, {"s1": "AB", "s2": "BC", "s3": "CD", "s4": "DA"}, CHS48)
+    names = ("s1", "s2", "s3", "s4")
+    corners = [JointChoice((f"{p}:b", f"{q}:a"), "bend", radius=100) for p, q in zip(names, names[1:] + names[:1])]
+    post = member("post", (300, -300, 0), (300, 300, 0), CHS60, anchor=anchor)
+    ring = by_id(built([*lines, post], corners))["s1"]
+    round_it = 3000 - 800 + 200 * math.pi
+    assert ring.length == approx(round_it - 2 * math.sqrt((60.3 / 2) ** 2 - 24.15**2))
+
+
+def test_a_leg_that_stands_on_a_ring_touches_it():
+    points = {"A": O, "B": (900, 0, 0), "C": (900, 0, 600), "D": (0, 0, 600)}
+    lines = sketch(points, {"s1": "AB", "s2": "BC", "s3": "CD", "s4": "DA"}, SHS50)
+    names = ("s1", "s2", "s3", "s4")
+    corners = [JointChoice((f"{p}:b", f"{q}:a"), "bend", radius=100) for p, q in zip(names, names[1:] + names[:1])]
+    leg = member("leg", (300, 0, 0), (700, 0, -500), SHS50, shift=(0, 50))
+    assert not built([*lines, leg], corners).notes
+
+
+def test_which_bend_gives_way():
+    points = {"A": O, "B": (0, 0, 800), "C": (1000, 0, 800), "D": (1000, 0, 0)}
+    lines = sketch(points, {"one": "AB", "two": "BC", "three": "CD"}, SHS50)
+    first, second = (lambda r: JointChoice(("one:b", "two:a"), "bend", radius=r)), JointChoice(("two:b", "three:a"), "bend", radius=100)
+    frame = built(lines, [first(1200), second])
+    assert joint(frame, "one", "two").kind == "mitre" and joint(frame, "two", "three").kind == "bend"
+    assert [note.ends for note in frame.notes if note.code == "bend_too_tight"] == [("one:b", "two:a")]
+    points |= {"C": (280, 0, 800), "D": (280, 0, 0)}
+    for anchor in (4, 5, 6):  # inside the line, on it, outside it: with no radius given, there is always one that fits
+        lines = sketch(points, {"one": "AB", "two": "BC", "three": "CD"}, SHS50, anchor=anchor)
+        frame = built(lines, [first(None), JointChoice(("two:b", "three:a"), "bend")], touching=False)
+        assert {j.kind for j in frame.joints} == {"bend"} and not frame.notes
+
+
+def test_a_turn_that_is_nearly_none():
+    plain, other = (build_frame([member("m", O, (500, 0, 0), RHS, turn=turn)]).members[0] for turn in (0, -1e-15))
+    assert box(plain.shape) == pytest.approx(box(other.shape))
+
+
+def test_the_option_in_force_is_how_the_corner_is_made():
+    points = {"A": O, "B": (1000, 0, 0), "C": (1000, 0, 800), "D": (1000, -700, 0)}
+    lines = sketch(points, {"one": "AB", "two": "BC", "leg": "DB"}, SHS50)
+    for choice in (mitre("one:b", "two:a"), through("one:b", "two:a")):
+        options = joint_options(lines, [choice], 0, ("one:b", "two:a", "leg:b"))
+        (now,) = (option for option in options if option.in_force)
+        assert now.kind == choice.kind and all(len(option.ends) == 3 for option in options[1:])
+        if choice.kind == "mitre":  # of the three no two are mitred by a choice for all of them
+            assert options[0] is now and set(now.ends) == set(choice.ends)
+    sharp = sketch({"A": (600, 0, 0), "B": O, "C": (600 * math.cos(0.26), 0, 600 * math.sin(0.26))}, {"one": "AB", "two": "BC"}, SHS50)
+    (now,) = (option for option in joint_options(sharp, [], 0, ("one:b", "two:a")) if option.in_force)
+    assert {note.code for note in now.notes} == {"sharp_corner"}

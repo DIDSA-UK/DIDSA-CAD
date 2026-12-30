@@ -29,6 +29,8 @@ AnchorKey = int | str  # 1 to 9 as on a phone keypad, "centroid", or "origin" (a
 
 STEEL_G_CM3 = 7.85
 _TINY = 1e-6
+_INSIDE = 0.05  # mm
+_TOUCH = 0.01  # mm: a line no deeper than this in an arc only touches it, and whether rounding calls that a crossing must not matter
 _JOINED = 0.01  # a drawn outline whose ends are this near each other is closed
 
 DIMS = {
@@ -85,6 +87,15 @@ class Seg:
         x, y = self.end if at_end else self.start
         x, y = _unit2(x - cx, y - cy)
         return (-y, x) if angle > 0 else (y, -x)
+
+    def at(self, part: float) -> tuple[Point, Point]:
+        """The point that far along it (0 to 1), and the way it runs there."""
+        if self.mid is None:
+            (x0, y0), (x1, y1) = self.start, self.end
+            return (x0 + (x1 - x0) * part, y0 + (y1 - y0) * part), self.tangent(False)
+        centre, _, angle = self.arc
+        tangent = self.tangent(False)
+        return _turned(self.start, centre, angle * part), _turned(tangent, (0.0, 0.0), angle * part)
 
     def points(self, step: float) -> list[Point]:
         """From the start up to, but not, the end; an arc in steps of at most `step` radians."""
@@ -227,8 +238,15 @@ class Outline:
         return self if len(self.loops) == 1 else Outline(self.loops[:1], self.origin)
 
     def grown(self, by: float) -> Outline:
-        """The outside only, moved out by `by`."""
-        return Outline((_grown(self.loops[0], by),)) if by > _TINY else self.filled
+        """The outside only, moved out by `by`; the box of that if it cannot be done (a shape that closes up on itself)."""
+        if by <= _TINY:
+            return self.filled
+        try:
+            return Outline((_grown(self.loops[0], by),))
+        except InvalidSection:
+            x0, y0, x1, y1 = self.box
+            corners = [(x0 - by, y0 - by), (x1 + by, y0 - by), (x1 + by, y1 + by), (x0 - by, y1 + by)]
+            return Outline((tuple(Seg(p, q) for p, q in zip(corners, corners[1:] + corners[:1])),))
 
     # --- For the joints: no kernel needed
 
@@ -236,6 +254,23 @@ class Outline:
     def samples(self) -> np.ndarray:
         """Points all along the loops, corners and the furthest points of arcs among them."""
         return np.array([p for loop in self.loops for p in _dense(loop)])
+
+    @cached_property
+    def key_points(self) -> np.ndarray:
+        """A few points of every side, a hair inside the material: the same ones however the outline is laid on itself. (Not on the edge: there
+        a cut that runs flush with a side would be hit or missed by chance.)"""
+        points = []
+        for index, loop in enumerate(self.loops):
+            if isinstance(loop, Circle):
+                r = loop.d / 2 + (-_INSIDE if index == 0 else _INSIDE)
+                points += [_turned((loop.centre[0] + r, loop.centre[1]), loop.centre, math.pi / 12 * k) for k in range(24)]
+                continue
+            for side in loop:
+                for part in (1 / 16, 1 / 4, 1 / 2, 3 / 4, 15 / 16):
+                    (x, y), (tx, ty) = side.at(part)
+                    inwards = _INSIDE if index == 0 else -_INSIDE
+                    points.append((x - ty * inwards, y + tx * inwards))
+        return np.array(points)
 
     def support(self, x: float, y: float) -> float:
         """How far the outside reaches along (x, y), which need not be a unit vector."""
@@ -320,7 +355,7 @@ class Outline:
         found = []
         loop = self.loops[0]
         if isinstance(loop, Circle):
-            for t in _line_circle(start, way, loop.centre, loop.d / 2):
+            for t in _line_circle(start, way, loop.centre, loop.d / 2, _TOUCH):
                 x, y = start[0] + t * way[0] - loop.centre[0], start[1] + t * way[1] - loop.centre[1]
                 found.append(Crossing(t, _unit2(x, y), False))
             return found
@@ -651,7 +686,8 @@ def falls_on(one: Outline, matrix: np.ndarray, shift: np.ndarray, other: Outline
 
 
 def _grown(loop: Loop, by: float) -> Loop:
-    """Moved out: arcs keep their centres, corners between straight sides stay sharp. An inner arc smaller than `by` closes up."""
+    """Moved out: arcs keep their centres, corners between straight sides stay sharp. An inner arc smaller than `by` closes up, and with it the
+    groove it is the bottom of."""
     if isinstance(loop, Circle):
         return Circle(loop.centre, loop.d + 2 * by)
     sides = [side for side in loop if side.mid is None or side.arc[2] > 0 or side.arc[1] > by + _TINY]
@@ -666,9 +702,14 @@ def _grown(loop: Loop, by: float) -> Loop:
         a, b = side.tangent(True), after.tangent(False)
         if side.mid is None and after.mid is None:
             across = a[0] * b[1] - a[1] * b[0]
-            if abs(across) < 1e-9:
-                raise InvalidSection("crosses_itself")
             x, y = after.start[0] - side.start[0], after.start[1] - side.start[1]
+            if abs(across) < 1e-9:
+                if a[0] * b[0] + a[1] * b[1] < 0 and n > 4:  # the two walls of a groove that has closed up
+                    return _grown(tuple(s for k, s in enumerate(sides) if k not in (i, (i + 1) % n)), by)
+                if abs(x * a[1] - y * a[0]) > _TINY:
+                    raise InvalidSection("crosses_itself")
+                corners.append((side.end, side.end, None))  # one side, that the groove had cut in two
+                continue
             t = (x * b[1] - y * b[0]) / across
             meet = (side.start[0] + a[0] * t, side.start[1] + a[1] * t)
             corners.append((meet, meet, None))
@@ -681,6 +722,10 @@ def _grown(loop: Loop, by: float) -> Loop:
     out: list[Seg] = []
     for i, side in enumerate(moved):
         start, (end, following, middle) = corners[i - 1][1], corners[i]
+        if side.mid is None and math.dist(start, end) > _TINY:
+            (ax, ay), (bx, by_) = side.tangent(False), _unit2(end[0] - start[0], end[1] - start[1])
+            if ax * bx + ay * by_ < 0:  # the narrow bottom of a groove: its walls have passed each other
+                raise InvalidSection("crosses_itself")
         out.append(_trimmed(side, start, end))
         if middle is not None:
             out.append(Seg(end, following, middle))
@@ -732,11 +777,11 @@ def _meet(side: Seg, after: Seg, near: Point) -> Point:
 # --- A line across a loop ------------------------------------------------------------------------------------------------------------------
 
 
-def _line_circle(start: Point, way: Point, centre: Point, r: float) -> list[float]:
-    """`way` is a unit vector."""
+def _line_circle(start: Point, way: Point, centre: Point, r: float, least: float = 0.0) -> list[float]:
+    """`way` is a unit vector. `least`: how deep it must go in to count."""
     x, y = centre[0] - start[0], centre[1] - start[1]
     middle, off = x * way[0] + y * way[1], x * way[1] - y * way[0]
-    if abs(off) >= r:
+    if abs(off) >= r - least:
         return []
     half = math.sqrt(r * r - off * off)
     return [middle - half, middle + half]
@@ -759,7 +804,7 @@ def _cross_arc(side: Seg, start: Point, way: Point) -> list[Crossing]:
     (cx, cy), r, angle = side.arc
     begin = math.atan2(side.start[1] - cy, side.start[0] - cx)
     found = []
-    for t in _line_circle(start, way, (cx, cy), r):
+    for t in _line_circle(start, way, (cx, cy), r, _TOUCH):
         x, y = start[0] + t * way[0] - cx, start[1] + t * way[1] - cy
         turned = (math.atan2(y, x) - begin) * (1 if angle > 0 else -1) % (2 * math.pi)
         if turned <= abs(angle) + 1e-9 or turned >= 2 * math.pi - 1e-9:

@@ -9,6 +9,8 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Sequence
 
+import numpy as np
+
 from app.fabrication.joints import KINDS, Asked, BentCope, Body, Cut, Plane, Settled, can_bend, settle
 from app.fabrication.meetings import Meeting, find_meetings
 from app.fabrication.placement import NEAR, Frame, MemberLine, carried, frame_of, resolve_up, unit
@@ -111,8 +113,12 @@ class _Run:
     first: int
     legs: list[_Leg]
     corners: list[Vec]
-    radii: list[float]
+    bends: list[_Bend]  # at the corners
     is_ring: bool
+
+    @property
+    def radii(self) -> list[float]:
+        return [bend.radius for bend in self.bends]
 
 
 @dataclass
@@ -120,6 +126,8 @@ class _Bend:
     meeting: int
     ends: tuple[tuple[int, str], tuple[int, str]]
     radius: float
+    least: float  # it has to be more than this
+    is_free: bool  # nobody gave a radius, so it can be made smaller
 
 
 @dataclass
@@ -151,6 +159,7 @@ class _LayingOut:
                 self._note("turned_over", "The line runs along the way this member stood up, so it stands the usual way", [line.id])
             self.frames.append(frame_of(line, up))
         self.usual, self.bigger = _orders(self.lines)
+        self._passing: dict[int, list[int]] | None = None
         self.places = [self._place(meeting, choices, gap) for meeting in find_meetings(self.lines)]
 
     def _note(self, code: str, message: str, member_ids, ends=()) -> None:
@@ -158,14 +167,13 @@ class _LayingOut:
 
     def _place(self, meeting: Meeting, choices: Sequence[JointChoice], gap: float) -> _Place:
         tokens = [f"{self.lines[i].id}:{end}" for i, end in meeting.ends] + [f"{self.lines[i].id}:on" for i, _ in meeting.through]
-        choice = _choice_for(set(tokens), choices)
+        choice = choice_for(set(tokens), choices)
         return _Place(meeting, tuple(tokens), choice, choice.gap if choice and choice.gap is not None else gap)
 
     def run(self) -> Layout:
         self._find_bends()
         runs = self._runs()
-        while (tight := self._without_room(runs)) is not None:
-            self.places[tight].bend, self.places[tight].too_tight = None, True
+        while self._make_room(runs):
             runs = self._runs()
         leg_of = {leg.line: (r, k) for r, run in enumerate(runs) for k, leg in enumerate(run.legs)}
         end_cuts: dict[tuple[int, str], tuple[int, tuple[Cut, ...]]] = {}
@@ -205,14 +213,16 @@ class _LayingOut:
             if not self._one_piece(ends) or not can_bend(*bodies):
                 continue
             radius = place.choice.radius if asked and place.choice.radius else drawn
-            if radius is None:
+            is_free = radius is None
+            if is_free:
                 radius = USUAL_BEND * _depth(*bodies)
                 room = min(self.lines[i].length for i, _ in ends) / 2  # the other half is for a bend at the other end
                 radius = min(radius, room / bend_tangent(1, times(bodies[0].out, -1), bodies[1].out))
-            if radius <= _tightest(*bodies):
+            least = _tightest(*bodies)
+            if radius <= least:
                 place.too_tight = True
             else:
-                place.bend = _Bend(index, tuple(ends), radius)
+                place.bend = _Bend(index, tuple(ends), radius, least, is_free)
 
     def _one_piece(self, ends) -> bool:
         one, other = (self.lines[i] for i, _ in ends)
@@ -242,7 +252,7 @@ class _LayingOut:
                     if line in seen:  # back at the start: a ring
                         run.is_ring = True
                         run.corners.append(corner)
-                        run.radii.append(place.bend.radius)
+                        run.bends.append(place.bend)
                         break
                     seen.add(line)
                     # Going on, the next line starts at the corner; going back, it ends there.
@@ -250,7 +260,7 @@ class _LayingOut:
                     at = len(run.legs) if onwards else 0
                     run.legs.insert(at, new)
                     run.corners.insert(len(run.corners) if onwards else 0, corner)
-                    run.radii.insert(len(run.radii) if onwards else 0, place.bend.radius)
+                    run.bends.insert(len(run.bends) if onwards else 0, place.bend)
                 if run.is_ring:
                     break
             runs.append(run)
@@ -266,26 +276,71 @@ class _LayingOut:
         corner = add(middle, times(out, dot(sub(at, middle), n) / dot(out, n)))
         return corner, carried(leg.frame, corner, z)
 
-    def _without_room(self, runs: list[_Run]) -> int | None:
-        """The last meeting at which a bend runs into another, or past the end of its line."""
+    def _make_room(self, runs: list[_Run]) -> bool:
+        """Whether a bend had to change because it runs into another one, into a member that meets the line there, or past the end of its line.
+        One without a given radius is made smaller; else it goes. First those that do not fit by themselves, so that a bend with much too
+        large a radius does not cost its neighbour its own."""
+        leg_of = {leg.line: (run, leg) for run in runs for leg in run.legs}
+        shared = []
         for run in runs:
             if not run.corners:
                 continue
-            ends = self._run_ends(run)
-            used = [bend_tangent(r, run.legs[k].frame.z, run.legs[(k + 1) % len(run.legs)].frame.z) for k, r in enumerate(run.radii)]
+            ends, count = self._run_ends(run), len(run.legs)
+            each = [bend_tangent(1, run.legs[k].frame.z, run.legs[(k + 1) % count].frame.z) for k in range(len(run.bends))]  # per mm of radius
             for k, leg in enumerate(run.legs):
-                before = k - 1 if k > 0 or run.is_ring else None
+                before = (k - 1) % count if k > 0 or run.is_ring else None
                 after = k if k < len(run.corners) else None
                 start = run.corners[before] if before is not None else ends[0]
                 finish = run.corners[after] if after is not None else ends[1]
                 room = dot(sub(finish, start), leg.frame.z)
-                if room + 1e-6 < sum(used[c] for c in (before, after) if c is not None):
-                    return max(
-                        i
-                        for i, place in enumerate(self.places)
-                        if place.bend and leg.line in (place.bend.ends[0][0], place.bend.ends[1][0])
-                    )
-        return None
+                here = [(c, sign) for c, sign in ((before, 1), (after, -1)) if c is not None]
+                for c, sign in here:
+                    alone = min(room, self._clear_from(leg_of, leg, run.corners[c], sign))
+                    if run.bends[c].radius * each[c] > alone + 1e-6:
+                        self._tighten(run.bends[c], alone / each[c])
+                        return True
+                if len(here) == 2:
+                    shared.append((room, [(run.bends[c], each[c]) for c, _ in here]))
+        for room, bends in shared:
+            used = [bend.radius * each for bend, each in bends]
+            if sum(used) <= room + 1e-6:
+                continue
+            free = [k for k in (0, 1) if bends[k][0].is_free]
+            k = max(free or (0, 1), key=lambda k: (round(used[k], 6), bends[k][0].meeting))
+            left = max(room - used[1 - k], room / 2 if len(free) == 2 else 0)
+            self._tighten(bends[k][0], left / bends[k][1])
+            return True
+        return False
+
+    def _tighten(self, bend: _Bend, radius: float) -> None:
+        if bend.is_free and radius > bend.least:
+            bend.radius = radius
+        else:
+            self.places[bend.meeting].bend, self.places[bend.meeting].too_tight = None, True
+
+    def _clear_from(self, leg_of, leg: _Leg, corner: Vec, sign: int) -> float:
+        """How far from a corner along a leg (`sign`: 1 if the leg starts there, -1 if it ends there) the first member begins that meets it on
+        the way: to those a bent part would be neither flat nor where they look for it."""
+        nearest, z = math.inf, leg.frame.z
+        own = self.lines[leg_of[leg.line][0].first].outline
+        half = math.hypot(own.width, own.height) / 2
+        for place in self.places:
+            if not any(line == leg.line for line, _ in place.meeting.through):
+                continue
+            middle = _beside(leg.frame, place.meeting.at)
+            for line, _ in place.meeting.ends + place.meeting.through:
+                run, other = leg_of[line]
+                way = other.frame.z
+                across = sub(way, times(z, dot(way, z)))
+                size = math.sqrt(dot(across, across))
+                if line == leg.line or size < 0.05:
+                    continue
+                # Its section, moved along it to beside the middle of the leg; and what its slope adds within the depth of the leg.
+                points = replace(other.frame, at=_beside(other.frame, place.meeting.at)).points(self.lines[run.first].profile.samples)
+                far = (np.array(middle) - points) @ np.array(across) / (size * size)
+                along = sign * ((points + far[:, None] * np.array(way) - np.array(corner)) @ np.array(z))
+                nearest = min(nearest, float(along.min()) - half * abs(dot(way, z)) / size)
+        return nearest
 
     def _run_ends(self, run: _Run) -> tuple[Vec, Vec]:
         """The middle line beside the free ends of its first and last line."""
@@ -418,7 +473,7 @@ class _LayingOut:
                 for leg in legs:
                     for index in self._passes(leg.line):
                         p = _beside(leg.frame, self.places[index].meeting.at)
-                        if (leg is not legs[0] or dot(sub(p, start[2]), leg.frame.z) > NEAR) and (
+                        if (run.is_ring and not stops) or (leg is not legs[0] or dot(sub(p, start[2]), leg.frame.z) > NEAR) and (
                             leg is not legs[-1] or dot(sub(end[2], p), leg.frame.z) > NEAR
                         ):
                             here.setdefault((index, leg.line), []).append((place, ""))
@@ -426,8 +481,8 @@ class _LayingOut:
 
     def _passes(self, line: int) -> list[int]:
         """The meetings along the line, and those where it is bent."""
-        if not hasattr(self, "_passing"):
-            self._passing: dict[int, list[int]] = {}
+        if self._passing is None:
+            self._passing = {}
             for index, place in enumerate(self.places):
                 bent = place.bend.ends if place.bend else ()
                 for i, _ in (*place.meeting.through, *bent):
@@ -460,7 +515,7 @@ class _LayingOut:
         self.out.joints.append(Joint(place.tokens, meeting.at, done.kind, order, radius, place.gap, chosen, possible))
         ids = tuple(dict.fromkeys(token.rsplit(":", 1)[0] for token in place.tokens))
         if place.too_tight:
-            self._note("bend_too_tight", "There is no room for this bend, or the section is too deep for it", ids, place.tokens)
+            self._note("bend_too_tight", "There is no room for this bend: a line is too short, another member meets it where it curves, or the section is too deep", ids, place.tokens)
         if fell_back:
             self._note("joint_fell_back", f"A {place.choice.kind} joint is not possible here any more", ids, place.tokens)
         for role, i, *_ in sorted(done.sharp):
@@ -482,7 +537,7 @@ class _LayingOut:
 # --- Small things --------------------------------------------------------------------------------------------------------------------------
 
 
-def _choice_for(here: set[str], choices: Sequence[JointChoice]) -> JointChoice | None:
+def choice_for(here: set[str], choices: Sequence[JointChoice]) -> JointChoice | None:
     """The one with the most of its ends here, two at least; then the larger share of its own ends; then the earlier."""
     best, best_rank = None, (1, 0.0)
     for choice in choices:
