@@ -28,18 +28,20 @@ from OCC.Core.BRepBuilderAPI import (
 )
 from OCC.Core.BRepCheck import BRepCheck_Analyzer
 from OCC.Core.BRepGProp import brepgprop
+from OCC.Core.BRepLib import breplib
 from OCC.Core.BRepOffsetAPI import BRepOffsetAPI_DraftAngle
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCC.Core.Geom import Geom_BezierCurve
 from OCC.Core.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_Circle, GeomAbs_Ellipse
 from OCC.Core.gp import gp_Ax1, gp_Ax2, gp_Circ, gp_Dir, gp_Elips, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCC.Core.GProp import GProp_GProps
+from OCC.Core.ShapeAnalysis import ShapeAnalysis_Edge
 from OCC.Core.ShapeUpgrade import ShapeUpgrade_ShapeConvertToBezier, ShapeUpgrade_UnifySameDomain
 from OCC.Core.TColgp import TColgp_Array1OfPnt
 from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
 from OCC.Core.TopExp import TopExp_Explorer, topexp
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex, TopoDS_Wire, topods
-from OCC.Core.TopTools import TopTools_IndexedMapOfShape, TopTools_ListOfShape
+from OCC.Core.TopTools import TopTools_IndexedDataMapOfShapeListOfShape, TopTools_IndexedMapOfShape, TopTools_ListOfShape
 
 from app.document import body_cache, reference_history
 from app.document.extrude_end import UpToFaceMisses, far_distance, trim_to_face
@@ -101,6 +103,8 @@ from app.document.models import (
     RackFeature,
     Sketch3DFeature,
     SpringFeature,
+    WrapFeature,
+    WrapOutput,
     RackType,
     ResolvedPlane,
     RevolveFeature,
@@ -780,6 +784,19 @@ _OWN_FAILURES = frozenset(
 )
 # The same for a Sweep.
 _SWEEP_FAILURES = frozenset({"invalid_path_ref", "disconnected_path", "sweep_failed", "thin_sweep_failed", "invalid_profile_ref"})
+# And for a Wrap (`app.document.wrap`).
+_WRAP_FAILURES = frozenset(
+    {
+        "wrap_face_not_supported",
+        "wrap_sketch_not_along_axis",
+        "wrap_overlaps_itself",
+        "wrap_too_deep",
+        "wrap_past_the_end",
+        "wrap_misses_face",
+        "wrap_failed",
+        "invalid_profile_ref",
+    }
+)
 _LEFT_OUT_BECAUSE = {
     "no_usable_profile": "Its sketch no longer has a closed shape",
     "no_usable_profile_thin": "Its sketch no longer has a closed shape or one single open line",
@@ -793,14 +810,20 @@ _LEFT_OUT_BECAUSE = {
     "invalid_path_ref": "Its path is lost",
     "disconnected_path": "Its path is no longer in one piece",
     "thin_sweep_failed": "Its wall no longer fits",
+    "wrap_face_not_supported": "The face it is on is no longer round",
+    "wrap_sketch_not_along_axis": "Its sketch now faces along the axis of the face",
+    "wrap_overlaps_itself": "It now runs into itself",
+    "wrap_too_deep": "Its height now reaches the middle of the face",
+    "wrap_past_the_end": "It now reaches the tip of the cone or a pole of the sphere",
+    "wrap_misses_face": "Its sketch no longer lands on the face",
 }
 
 
-def _left_out_warning(feature: ExtrudeFeature | SweepFeature, code: str) -> str:
-    """The one warning of an Extrude or Sweep that a rebuild leaves out. `no_usable_profile` is no error: the Sketch has nothing to use."""
-    thin = code == "no_usable_profile" and feature.thickness is not None
+def _left_out_warning(feature: ExtrudeFeature | SweepFeature | WrapFeature, code: str) -> str:
+    """The one warning of an Extrude, Sweep or Wrap that a rebuild leaves out. `no_usable_profile` is no error: the Sketch has nothing to use."""
+    thin = code == "no_usable_profile" and not isinstance(feature, WrapFeature) and feature.thickness is not None
     sentence = _LEFT_OUT_BECAUSE.get(f"{code}_thin" if thin else code, "It can no longer be built")
-    return f"{code}: {sentence}, so this {'Sweep' if isinstance(feature, SweepFeature) else 'Extrude'} is left out."
+    return f"{code}: {sentence}, so this {feature.type.capitalize()} is left out."
 
 
 class OwnReferenceUnresolved(HTTPException):
@@ -1783,7 +1806,42 @@ def _prepare_for_boolean(shape: TopoDS_Shape) -> TopoDS_Shape:
     converter.Perform()
     # The conversion replaces sub-shapes (new TShapes): report it, so a boolean on the converted operand can still be followed back to the caller's own shape.
     reference_history.note_operation(ReShapeHistory(converter.GetContext()))
-    return converter.Result()
+    result = converter.Result()
+    _repair_converted_edges(result, shape)
+    return result
+
+
+def _repair_converted_edges(shape: TopoDS_Shape, original: TopoDS_Shape) -> None:
+    """`ShapeUpgrade_ShapeConvertToBezier` leaves its edges in two kinds of disorder, and every boolean on the converted shape then gives a
+    solid `BRepCheck_Analyzer` calls broken. Mostly only the "same range" and "same parameter" flags are missing, and setting them is all it
+    takes. A few edges run at another pace on the face than in space, with the flags set all the same: only on those is `breplib.SameParameter`
+    used. On the whole shape it would do both, but it re-makes curves that are right, which moves the edges (1.3 parts in a million of a
+    swept body's volume). Edges the conversion took over from `original` are left alone."""
+    taken_over = TopTools_IndexedMapOfShape()
+    topexp.MapShapes(original, TopAbs_EDGE, taken_over)
+    faces_of_edge = TopTools_IndexedDataMapOfShapeListOfShape()
+    topexp.MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces_of_edge)
+    builder, analysis = BRep_Builder(), ShapeAnalysis_Edge()
+
+    def apart(edge: TopoDS_Edge, faces: list[TopoDS_Shape]) -> float:
+        return max((analysis.CheckSameParameter(edge, topods.Face(face))[1] for face in faces), default=0.0)
+
+    for i in range(1, faces_of_edge.Size() + 1):
+        edge = topods.Edge(faces_of_edge.FindKey(i))
+        if BRep_Tool.Degenerated(edge) or taken_over.Contains(edge):
+            continue
+        if not BRep_Tool.SameRange(edge):
+            breplib.SameRange(edge, 1e-7)  # gives the edge's curves one range (a no-op when they have it), then sets the flag
+            builder.SameRange(edge, True)
+        faces = list(faces_of_edge.FindFromIndex(i))
+        if apart(edge, faces) > BRep_Tool.Tolerance(edge):
+            builder.SameParameter(edge, False)
+            breplib.SameParameter(edge, 1e-6)
+            builder.UpdateEdge(edge, apart(edge, faces))  # only ever widens it
+            for vertex in (topexp.FirstVertex(edge), topexp.LastVertex(edge)):
+                if not vertex.IsNull():
+                    builder.UpdateVertex(vertex, BRep_Tool.Tolerance(edge))  # a vertex may not be tighter than its edges
+        builder.SameParameter(edge, True)
 
 
 def _safe_fuse(
@@ -2163,6 +2221,18 @@ def resolve_feature_tool_shape(
         from app.document.spring import resolve_spring_from_bodies
 
         return resolve_spring_from_bodies(feature, part, bodies, excluded_feature_ids), [], False
+
+    if isinstance(feature, WrapFeature):
+        from app.document.wrap import resolve_wrap_tool_from_bodies
+
+        sketch_feature = part.get_feature(feature.sketch_feature_id)
+        if not isinstance(sketch_feature, SketchFeature):
+            logger.warning("Tool feature %s: referenced sketch feature %s not found", feature_id, feature.sketch_feature_id)
+            return None
+        solid = resolve_wrap_tool_from_bodies(feature, sketch_feature, part, bodies, excluded_feature_ids)
+        if solid is None:
+            return None
+        return solid, [] if feature.output == WrapOutput.BODY else [feature.face_ref.body_id], feature.output == WrapOutput.ENGRAVE
 
     return None
 
@@ -3118,6 +3188,36 @@ def _apply_feature_to_bodies_impl(
             return
         solid, target_body_ids, is_cut = result
         _apply_boss_or_cut(bodies, feature.id, feature_index, is_cut, target_body_ids, solid)
+        return
+
+    if isinstance(feature, WrapFeature):
+        from app.document.wrap import resolve_wrap_from_bodies
+
+        sketch_feature = part.get_feature(feature.sketch_feature_id)
+        if not isinstance(sketch_feature, SketchFeature):
+            logger.warning("Skipping WrapFeature %s: referenced sketch feature %s not found", feature.id, feature.sketch_feature_id)
+            return
+        try:
+            shape = resolve_wrap_from_bodies(feature, sketch_feature, part, bodies, excluded_feature_ids)
+        except HTTPException as exc:
+            # As for a Sweep: only what this Wrap itself has lost. A lost plane of its sketch still fails the request.
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            if detail.get("type") not in _WRAP_FAILURES and not isinstance(exc, OwnReferenceUnresolved):
+                raise
+            logger.warning("Skipping WrapFeature %s: could not be resolved", feature.id)
+            _record_feature_warnings(part, feature.id, [_left_out_warning(feature, detail.get("type", "missing_reference"))], excluded_feature_ids)
+            return
+        left_out = [_left_out_warning(feature, "no_usable_profile")] if shape is None else []
+        _record_feature_warnings(part, feature.id, left_out, excluded_feature_ids)
+        if shape is None:
+            return
+        if feature.output == WrapOutput.SURFACE:
+            bodies[feature.id] = shape
+        elif feature.output == WrapOutput.BODY:
+            _register_solids(bodies, feature.id, shape)
+        else:
+            del bodies[feature.face_ref.body_id]
+            _register_solids(bodies, feature.face_ref.body_id, shape)
         return
 
     if isinstance(feature, SpringFeature):

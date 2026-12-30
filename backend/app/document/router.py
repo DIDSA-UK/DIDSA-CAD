@@ -264,6 +264,7 @@ from app.document.models import (
     Sketch3DEntityType,
     Sketch3DFeature,
     SpringFeature,
+    WrapFeature,
     RevolveMode,
     RevolveSurfaceFeature,
     RigidTransform,
@@ -462,6 +463,7 @@ from app.document.schemas import (
     RackFeatureResponse,
     RevolveFeatureCreate,
     SpringFeatureResponse,
+    WrapFeatureResponse,
     RevolveFeatureResponse,
     RevolveFeatureUpdate,
     RevolveSurfaceFeatureCreate,
@@ -1668,6 +1670,21 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
         return _bevel_gear_feature_response(part, feature)
     if isinstance(feature, BevelPairFeature):
         return _bevel_pair_feature_response(part, feature)
+    if isinstance(feature, WrapFeature):
+        return WrapFeatureResponse(
+            id=feature.id,
+            sketch_feature_id=feature.sketch_feature_id,
+            profile_refs=[_sketch_entity_ref_to_schema(ref) for ref in feature.profile_refs],
+            face_ref=_subshape_ref_to_schema(feature.face_ref),
+            output=feature.output,
+            height=feature.height,
+            other_side=feature.other_side,
+            turn_degrees=feature.turn_degrees,
+            mirrored=feature.mirrored,
+            locked=part.is_locked(feature.id),
+            warnings=_left_out_warnings(part, feature),
+            produces=feature.produces,
+        )
     if isinstance(feature, LoftFeature):
         return _loft_feature_response(part, feature)
     if isinstance(feature, LoftSurfaceFeature):
@@ -2157,6 +2174,7 @@ def _validate_target_body_ids(part: Part, is_cut: bool, target_body_ids: list[st
                 GearFeature,
                 RackFeature,
                 SpringFeature,
+                WrapFeature,
                 LoftFeature,
                 GearChainFeature,
                 PlanetaryGearFeature,
@@ -2167,7 +2185,7 @@ def _validate_target_body_ids(part: Part, is_cut: bool, target_body_ids: list[st
             raise HTTPException(
                 status_code=400,
                 detail=f"target_body_ids entry {target_id!r} does not refer to an ExtrudeFeature, "
-                "RevolveFeature, SweepFeature, ImportFeature, GearFeature, RackFeature, SpringFeature, LoftFeature, "
+                "RevolveFeature, SweepFeature, ImportFeature, GearFeature, RackFeature, SpringFeature, WrapFeature, LoftFeature, "
                 "GearChainFeature, PlanetaryGearFeature, BevelGearFeature, or BevelPairFeature in this Part",
             )
 
@@ -2514,6 +2532,7 @@ _PATTERN_MIRROR_SOURCE_FEATURE_TYPES = (
     GearFeature,
     RackFeature,
     SpringFeature,
+    WrapFeature,
     LoftFeature,
     GearChainFeature,
     PlanetaryGearFeature,
@@ -2532,7 +2551,7 @@ _PATTERN_MIRROR_SOURCE_FEATURE_TYPES = (
 )
 _PATTERN_MIRROR_SOURCE_FEATURE_TYPES_DESCRIPTION = (
     "ExtrudeFeature, RevolveFeature, SweepFeature, ImportFeature, MirrorFeature, PatternFeature, "
-    "GearFeature, RackFeature, SpringFeature, LoftFeature, GearChainFeature, PlanetaryGearFeature, BevelGearFeature, "
+    "GearFeature, RackFeature, SpringFeature, WrapFeature, LoftFeature, GearChainFeature, PlanetaryGearFeature, BevelGearFeature, "
     "BevelPairFeature, SurfaceFeature, PlanarSurfaceFeature, RevolveSurfaceFeature, "
     "SweptSurfaceFeature, LoftSurfaceFeature, RuledSurfaceFeature, KnitSurfaceFeature, "
     "OffsetSurfaceFeature, ThickenFeature, or SolidFromSurfacesFeature"
@@ -7200,7 +7219,7 @@ def _sketch_still_fits(part: Part, feature: ExtrudeFeature) -> bool:
     return len(profiles) == 1 or (len(profiles) > 1 and feature.draft_angle is None)
 
 
-def _left_out_warnings(part: Part, feature: ExtrudeFeature | SweepFeature) -> list[str]:
+def _left_out_warnings(part: Part, feature: ExtrudeFeature | SweepFeature | WrapFeature) -> list[str]:
     """What the rebuild of the Part as it is now says about `feature`."""
     try:
         compute_part_bodies(part)
@@ -11541,11 +11560,13 @@ from app.document.gears_routes import gear_router  # noqa: E402
 from app.document.sketch_3d_routes import sketch_3d_feature_response, sketch_3d_router  # noqa: E402
 from app.document.slicer_models import slicer_models_router  # noqa: E402
 from app.document.spring_routes import spring_router  # noqa: E402
+from app.document.wrap_routes import wrap_router  # noqa: E402
 
 router.include_router(gear_router)
 router.include_router(sketch_3d_router)
 router.include_router(slicer_models_router)
 router.include_router(spring_router)
+router.include_router(wrap_router)
 router.include_router(appearance_router)
 router.include_router(scenes_router)
 router.include_router(tree_folders_router)

@@ -71,6 +71,8 @@ from app.document.models import (
     Sketch3DFeature,
     Sketch3DPartRef,
     SpringFeature,
+    WrapFeature,
+    WrapOutput,
     RevolveFeature,
     RevolveMode,
     RevolveSurfaceFeature,
@@ -284,6 +286,8 @@ def tool_feature_qualifies(feature: Feature | None) -> bool:
         return feature.mode == SweepMode.CUT or bool(feature.target_body_ids)
     if isinstance(feature, LoftFeature):
         return feature.mode == LoftMode.CUT or bool(feature.target_body_ids)
+    if isinstance(feature, WrapFeature):
+        return feature.output in (WrapOutput.RAISE, WrapOutput.ENGRAVE)
     return False
 
 
@@ -773,6 +777,8 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
             depends_on = _rack_dependencies(feature)
         elif isinstance(feature, SpringFeature):
             depends_on = _plane_ref_only_dependencies(feature.plane_ref)
+        elif isinstance(feature, WrapFeature):
+            depends_on = tuple({feature.sketch_feature_id, base_feature_id(feature.face_ref.body_id)})
         elif isinstance(feature, BevelGearFeature):
             depends_on = _bevel_gear_dependencies(feature)
         elif isinstance(feature, LoftFeature):

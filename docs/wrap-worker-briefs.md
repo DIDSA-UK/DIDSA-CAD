@@ -6,7 +6,7 @@ Method: `docs/how-we-build.md`. Base commit, which the line ranges are for: DIDS
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
-| **A** | The Wrap feature on the server | Strongest, high | New geometry with quiet ways to go wrong; the construction is proven (below) | DIDSA-CAD | The text tool's A merged | Not started |
+| **A** | The Wrap feature on the server | Strongest, high | New geometry with quiet ways to go wrong; the construction is proven (below) | DIDSA-CAD | The text tool's A merged | Built, PR #PRNUM |
 | **B** | The app's Wrap tool | Mid-tier, high | Follows Revolve's pattern in a very large file | DIDSA-CAD | A merged, and the text tool's B | Not started |
 | **C** | Drawing on the unrolled face | Strongest, medium | A new way of working; needs the owner's view after B | DIDSA-CAD | B used by the owner | No brief yet |
 | **D** | Wrapped curves (cam grooves), and VR | Mid-tier, high | | both | B merged | No brief yet |
@@ -68,6 +68,14 @@ A trial outside the app, on the kernel we ship:
   1. **Our fuse helper marks solids as broken.** `_prepare_for_boolean` (`extrude.py` 1768) turns freeform faces into patches and leaves edge flags unset. This is so today for every swept body.
   2. **Shapes that touch or overlap must be joined before they are used.** Otherwise walls with no thickness are left inside, while the volume is right **and the kernel calls the solid valid**. Only asking whether points are inside shows it.
   3. **Overlapping letters**: Marcellus "&g". Wrong on flat plates today too (0.08%, invalid result); the text tool's brief A fixes that side.
+
+### As built (session A)
+
+- The edges a fuse's conversion makes get their flags set; `breplib.SameParameter` is used only on the few whose curves really disagree, so the sweep test stands as it was.
+- A raised shape that was trimmed (a slanted end, a cross hole) starts on the face itself, not 0.2 mm inside: what goes below would stick out into the hole. Everything else goes 0.2 mm in, as planned.
+- `height` may be left out (1 mm). The unrolled route also takes `rollback_excluded_feature_ids`, for the app while an earlier Feature is edited.
+- Pattern and Mirror take a Wrap (raise, engrave), as they do a Revolve. Thicken takes a surface in several pieces, one piece at a time; Offset Surface still refuses it.
+- Engraving: a part of the sketch off the face is left out whole when there is material over any of it.
 
 ## Reading as little as possible
 

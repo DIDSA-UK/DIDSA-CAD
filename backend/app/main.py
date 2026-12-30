@@ -122,6 +122,8 @@ API_FEATURES = [
     "slicer.files",
     "slicer.join",  # "Added by S2": `/slicer/join` makes one model of several solids, joined where they touch
     "plane.extent",  # a Create Plane has an `extent`, the size it is drawn and picked at; PATCH takes it, or `fit_extent`
+    # docs/wrap-worker-briefs.md: `/wrap-features` (a sketch laid on a cylinder, cone, sphere or ring), and the face unrolled for a sketch.
+    "sketch.wrap",
     "visibility.bodies",  # PATCH visibility takes `body_ids`: one Body of a Feature that made several; `hidden_body_ids` in the answers
 ]
 

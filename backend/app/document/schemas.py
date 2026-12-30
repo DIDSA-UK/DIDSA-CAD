@@ -28,6 +28,7 @@ from app.document.models import (
     SubShapeType,
     SweepMode,
     ThicknessDirection,
+    WrapOutput,
 )
 from app.sketch.models import Plane, SketchEntityType
 from app.sketch.schemas import ArcResponse, CircleResponse, EllipseArcResponse, EllipseResponse, LineResponse, PointResponse, SplineResponse
@@ -1434,6 +1435,56 @@ class RevolveFeatureResponse(FeatureResponseBase):
     # B1: see SketchFeatureResponse.produces above - always BODY for a
     # RevolveFeature (Boss and Cut alike, mirroring ExtrudeFeature).
     produces: Produces
+
+
+class WrapFeatureCreate(BaseModel):
+    """A sketch laid on a round face: see `app.document.models.WrapFeature`. An empty `profile_refs` is every shape of the sketch."""
+
+    sketch_feature_id: str
+    profile_refs: list[SketchEntityRefSchema] = []
+    face_ref: SubShapeRefSchema
+    output: WrapOutput
+    height: float = Field(1.0, gt=0, allow_inf_nan=False)
+    other_side: bool = False
+    turn_degrees: float = Field(0.0, allow_inf_nan=False)
+    mirrored: bool = False
+
+
+class WrapFeatureUpdate(BaseModel):
+    """Omitted fields keep their values. The sketch cannot be changed."""
+
+    profile_refs: list[SketchEntityRefSchema] | None = None
+    face_ref: SubShapeRefSchema | None = None
+    output: WrapOutput | None = None
+    height: float | None = Field(None, gt=0, allow_inf_nan=False)
+    other_side: bool | None = None
+    turn_degrees: float | None = Field(None, allow_inf_nan=False)
+    mirrored: bool | None = None
+
+
+class WrapFeatureResponse(FeatureResponseBase):
+    type: Literal["wrap"] = "wrap"
+    id: str
+    sketch_feature_id: str
+    profile_refs: list[SketchEntityRefSchema] = []
+    face_ref: SubShapeRefSchema
+    output: WrapOutput
+    height: float
+    other_side: bool = False
+    turn_degrees: float = 0.0
+    mirrored: bool = False
+    locked: bool
+    # Why the last rebuild left this Wrap out, as `SweepFeatureResponse.warnings`.
+    warnings: list[str] = []
+    produces: Produces
+
+
+class UnrolledFaceResponse(BaseModel):
+    """A round face laid flat in a sketch's own coordinates, mm: its edges as closed runs of points, and once round, null for a face that
+    does not go all the way round."""
+
+    outline: list[list[tuple[float, float]]]
+    period: float | None = None
 
 
 class SweepFeatureCreate(BaseModel):
@@ -3438,6 +3489,7 @@ FeatureResponse = Union[
     GearFeatureResponse,
     RackFeatureResponse,
     SpringFeatureResponse,
+    WrapFeatureResponse,
     LoftFeatureResponse,
     BevelGearFeatureResponse,
     BevelPairFeatureResponse,
