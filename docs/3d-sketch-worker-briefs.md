@@ -648,11 +648,11 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **26 Dec 2026, manager.** Every session is merged, G4 and G5 (which the owner asked for on 26 Dec: their words are in the briefs) included, and the lost second Undo (#578). Before each merge the manager ran the PR's tests against a real server where it had any. **In flight:** nothing. The whole-plan review is done and its fixes are merged (29 Dec: DIDSA-CAD PR #586, DIDSA-VR PR #146).
 **The owner decided on 26 Dec:** guests in a live session may see sketch lines (`docs/live-sessions-scope.md`, section 7).
-**The owner owes,** and nothing waits for it: a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer it waits for Fabrications. Points from a CSV file: yes (29 Dec), built in the app. What they say after trying the app and the headset goes to a small PR. **Next:** the owner tries it ("What the owner is asked to check", below). Fabrications waits for the owner to say that the 3D sketch works.
+**The owner owes** nothing more (a plane square to a sloping line is built, #593; the owner wants it anywhere along the line too, 30 Dec: Fabrications, session P). Points from a CSV file: yes (29 Dec), built in the app. What they say after trying the app and the headset goes to a small PR. **Next:** the owner tries it ("What the owner is asked to check", below). Fabrications waits for the owner to say that the 3D sketch works.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
 
 **To settle later:**
-- There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
+- **Settled 30 Dec 2026:** a plane square to a 3D line at its end is built (#593). At any place along the line: session P of `docs/fabrications-worker-briefs.md`.
 
 ## Whole-plan review
 

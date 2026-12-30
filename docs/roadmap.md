@@ -16,7 +16,7 @@ All nine findings are built and merged (30 Dec); the owner tries them on devices
 
 ## 3D sketches and Fabrications
 
-**3D sketch: built and merged 29 Dec 2026, in the app and VR; the owner is testing it and is "generally happy" (29 Dec):** `docs/3d-sketch-scope.md`, `docs/3d-sketch-worker-briefs.md`. **Then Fabrications** (weldments), only after the owner has tried the 3D sketch on devices: `docs/fabrications-scope.md`,
+**3D sketch: built and merged 29 Dec 2026, in the app and VR,** with points and lines from a CSV file: `docs/3d-sketch-scope.md`, `docs/3d-sketch-worker-briefs.md`. **Next: Fabrications** (weldments), planned in full 30 Dec 2026, nothing built: `docs/fabrications-scope.md`,
 `docs/fabrications-worker-briefs.md`. What others do, the trials and the owner's decisions: `docs/fabrications-investigation.md`.
 
 Later, not in either plan:
