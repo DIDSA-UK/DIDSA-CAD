@@ -126,6 +126,7 @@ API_FEATURES = [
     # docs/wrap-worker-briefs.md: `/wrap-features` (a sketch laid on a cylinder, cone, sphere or ring), and the face unrolled for a sketch.
     "sketch.wrap",
     "visibility.bodies",  # PATCH visibility takes `body_ids`: one Body of a Feature that made several; `hidden_body_ids` in the answers
+    "mesh.changed",  # POST /parts/{id}/mesh: only the meshes whose `mesh_key` is not in `known`
 ]
 
 

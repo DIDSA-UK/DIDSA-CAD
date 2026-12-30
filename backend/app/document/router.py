@@ -8,6 +8,7 @@ import uuid
 from typing import Callable, Iterable, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import TypeAdapter
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCC.Core.TopAbs import TopAbs_FACE
 from OCC.Core.TopExp import TopExp_Explorer
@@ -187,6 +188,7 @@ from app.document.graph import (
 )
 from app.document.import_geometry import extract_step_metadata, resolve_import, shape_has_solid
 from app.document.mesh import DEFAULT_MESH_QUALITY, MeshData, mesh_quality_from_slider, tessellate_shape
+from app.document.mesh_cache import keyed_mesh, mesh_vertex_data as _mesh_vertex_data
 from app.document.mesh_data import BodyTopology, MeshQuality, Triangle
 from app.document.mesh_export import AssemblyGlbInstance, encode_assembly_glb, encode_glb, encode_obj, encode_stl, sketch_extras
 from app.document.mirror import resolve_mirror
@@ -342,6 +344,7 @@ from app.document.schemas import (
     OccurrenceTransformUpdate,
     RigidTransformResponse,
     BodyMeshResponse,
+    KeyedBodyMeshResponse,
     BooleanFeatureCreate,
     BooleanFeatureResponse,
     BooleanFeatureUpdate,
@@ -448,6 +451,7 @@ from app.document.schemas import (
     OffsetSurfaceFeatureResponse,
     OffsetSurfaceFeatureUpdate,
     PartCreate,
+    PartMeshRequest,
     PartResponse,
     PartUpdate,
     PartVisibilityResponse,
@@ -2091,23 +2095,6 @@ def _gear_chain_feature_response(
         locked=part.is_locked(feature.id),
         produces=feature.produces,
         warnings=warnings,
-    )
-
-
-def _mesh_vertex_data(mesh_data: MeshData) -> MeshVertexData:
-    return MeshVertexData(
-        vertices=mesh_data.vertices,
-        normals=mesh_data.normals,
-        triangle_indices=[(t.a, t.b, t.c) for t in mesh_data.triangles],
-        edges=mesh_data.edges,
-        face_ids=mesh_data.face_ids,
-        edge_ids=mesh_data.edge_ids,
-        topology_vertices=mesh_data.topology_vertices,
-        topology_vertex_ids=mesh_data.topology_vertex_ids,
-        face_edge_ids=mesh_data.face_edge_ids,
-        face_is_planar=mesh_data.face_is_planar,
-        edge_ref_indices=mesh_data.edge_ref_indices,
-        edge_kinds=mesh_data.edge_kinds,
     )
 
 
@@ -10403,14 +10390,14 @@ def validate_ai_plan(part_id: str, payload: PlanValidateRequest) -> PlanValidate
     return PlanValidateResponse(results=results)
 
 
-@router.get("/parts/{part_id}/mesh", response_model=list[BodyMeshResponse])
+@router.get("/parts/{part_id}/mesh", response_model=list[KeyedBodyMeshResponse])
 def get_part_mesh(
     part_id: str,
     hidden_feature_ids: list[str] = Query(default=[]),
     rollback_excluded_feature_ids: list[str] = Query(default=[]),
     quality: float | None = Query(default=None, ge=0.0, le=1.0),
     tier: Literal["full", "coarse"] = Query(default="full"),
-) -> list[BodyMeshResponse]:
+) -> Response:
     """A1: returns an array of Bodies rather than one combined mesh - each
     entry is one independently-tessellated Body, carrying its own stable
     `body_id` (see app.document.models.ExtrudeFeature's docstring) and its
@@ -10501,55 +10488,75 @@ def get_part_mesh(
     left out of a `tier="coarse"` response in that specific case. The
     common case (an empty `target_body_ids` - a gear/bevel gear that mints
     its own standalone Body) is unaffected."""
+    return _part_mesh_response(
+        part_id,
+        PartMeshRequest(
+            hidden_feature_ids=hidden_feature_ids,
+            rollback_excluded_feature_ids=rollback_excluded_feature_ids,
+            quality=quality,
+            tier=tier,
+        ),
+    )
+
+
+@router.post("/parts/{part_id}/mesh", response_model=list[KeyedBodyMeshResponse])
+def post_part_mesh(part_id: str, payload: PartMeshRequest) -> Response:
+    """`get_part_mesh`'s answer, without the meshes that the client says it holds: a Body whose `mesh_key` is in `known` comes with `mesh: null`.
+    It changes nothing in the document (`app.session_hooks._NON_MUTATING`); it is a POST for the length of `known`."""
+    return _part_mesh_response(part_id, payload)
+
+
+_PART_MESH = TypeAdapter(list[KeyedBodyMeshResponse])
+
+
+def _part_mesh_response(part_id: str, asked: PartMeshRequest) -> Response:
+    # Written here and not by FastAPI, which would copy every number twice first (22 MB for 200 tubes). `warnings`: the cache gives lists for tuples.
+    return Response(_PART_MESH.dump_json(_part_mesh(part_id, asked), warnings=False), media_type="application/json")
+
+
+def _part_mesh(part_id: str, asked: PartMeshRequest) -> list[KeyedBodyMeshResponse]:
     part = get_part_or_404(part_id)
-    mesh_quality = DEFAULT_MESH_QUALITY if quality is None else mesh_quality_from_slider(quality)
+    mesh_quality = DEFAULT_MESH_QUALITY if asked.quality is None else mesh_quality_from_slider(asked.quality)
+    known = frozenset(asked.known)
+
+    def answer(body_id: str, source: str, shape: TopoDS_Shape, **rest: bool) -> KeyedBodyMeshResponse:
+        mesh_key, mesh = keyed_mesh(shape, mesh_quality, known)
+        return KeyedBodyMeshResponse(body_id=body_id, source=source, mesh_key=mesh_key, mesh=mesh, **rest)
 
     if not part.produces_displayable_geometry:
-        box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape()
-        mesh_data = tessellate_shape(box, mesh_quality)
-        return [
-            BodyMeshResponse(
-                body_id=_PLACEHOLDER_BODY_ID, source="placeholder", mesh=_mesh_vertex_data(mesh_data)
-            )
-        ]
+        return [answer(_PLACEHOLDER_BODY_ID, "placeholder", BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape())]
 
-    # The query parameter older clients still send, on top of the Part's saved Hide / Show state.
-    also_hidden = frozenset(hidden_feature_ids)
+    # What older clients still send, on top of the Part's saved Hide / Show state.
+    also_hidden = frozenset(asked.hidden_feature_ids)
+    rollback_excluded = frozenset(asked.rollback_excluded_feature_ids)
 
-    if tier == "coarse":
-        rollback_excluded = frozenset(rollback_excluded_feature_ids)
+    if asked.tier == "coarse":
         coarse_eligible = coarse_eligible_feature_ids(part)
         bodies = compute_part_bodies_coarse(part, rollback_excluded)
         return [
-            BodyMeshResponse(
-                body_id=body_id,
-                source="coarse",
-                mesh=_mesh_vertex_data(tessellate_shape(shape, mesh_quality)),
-                hidden=body_is_hidden(part, body_id, also_hidden),
-            )
+            answer(body_id, "coarse", shape, hidden=body_is_hidden(part, body_id, also_hidden))
             for body_id, shape in bodies.items()
             if base_feature_id(body_id) in coarse_eligible
         ]
 
-    bodies = compute_part_bodies(part, frozenset(rollback_excluded_feature_ids))
+    bodies = compute_part_bodies(part, rollback_excluded)
     responses = []
     for body_id, shape in bodies.items():
         owning_feature = part.get_feature(base_feature_id(body_id))
+        # Bug fix: owning_feature.produces alone is always BODY for a
+        # MirrorFeature/PatternFeature regardless of source - resolve
+        # through the actual sources instead, so a Mirror/Pattern of
+        # a Surface is correctly grouped under Surfaces in the client
+        # Build Tree - see resolve_feature_produces's own doc comment.
+        produces = None if owning_feature is None else resolve_feature_produces(owning_feature, part)
         responses.append(
-            BodyMeshResponse(
-                body_id=body_id,
-                source="computed",
-                mesh=_mesh_vertex_data(tessellate_shape(shape, mesh_quality)),
+            answer(
+                body_id,
+                "computed",
+                shape,
                 hidden=body_is_hidden(part, body_id, also_hidden),
-                # Bug fix: owning_feature.produces alone is always BODY for a
-                # MirrorFeature/PatternFeature regardless of source - resolve
-                # through the actual sources instead, so a Mirror/Pattern of
-                # a Surface is correctly grouped under Surfaces in the client
-                # Build Tree - see resolve_feature_produces's own doc comment.
-                is_surface=owning_feature is not None
-                and resolve_feature_produces(owning_feature, part) == Produces.SURFACE,
-                is_curve=owning_feature is not None
-                and resolve_feature_produces(owning_feature, part) == Produces.CURVE,
+                is_surface=produces == Produces.SURFACE,
+                is_curve=produces == Produces.CURVE,
             )
         )
     return responses
