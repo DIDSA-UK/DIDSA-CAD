@@ -7,6 +7,7 @@ import math
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import groupby
 from pathlib import Path
 
 import uharfbuzz as hb
@@ -27,8 +28,9 @@ _FEATURES = {"kern": True, "liga": False, "clig": False}
 # The same drawing under two codes. Fonts often have only one of the two, and keyboards type the other.
 _LOOKALIKES = {"\u03a9": "\u2126", "\u2126": "\u03a9", "\u03bc": "\u00b5", "\u00b5": "\u03bc", "\u0394": "\u2206", "\u2206": "\u0394"}
 
-# Capitals this high, in millimetres. Far smaller, and the shortest lines of a letter are points to OCCT.
-MIN_SIZE, MAX_SIZE = 0.01, 10_000.0
+# Capitals this high, in millimetres. Much smaller, and the shortest lines of a letter are points to OCCT. Wide enough that no real text, and
+# no drag of one, meets them.
+MIN_SIZE, MAX_SIZE = 0.001, 100_000.0
 
 _ALIGN = {"left": 0.0, "center": 0.5, "right": 1.0}
 
@@ -149,10 +151,44 @@ def _draws_nothing(character: str) -> bool:
     return unicodedata.category(character) in ("Zs", "Cf") or "\ufe00" <= character <= "\ufe0f"
 
 
-def _runs(line: str, font: _Font, symbols: _Font, missing: dict[str, None]) -> list[tuple[_Font, str]]:
-    """`line` cut into stretches of one font each. A character neither font has goes to `missing` instead."""
-    runs: list[tuple[_Font, str]] = []
-    for character in line:
+def _directions(line: str) -> tuple[list[bool], bool]:
+    """Whether each character of `line` reads right to left, and whether the line as a whole does, which its first letter decides. The parts of
+    the Unicode rules (UAX 9) that a label needs: numbers read left to right, with the signs beside them, and what has no direction of its own
+    takes that of the letters on both sides of it, or else the line's."""
+    kinds = [unicodedata.bidirectional(character) for character in line]
+    whole = next((kind != "L" for kind in kinds if kind in ("L", "R", "AL")), False)
+    ways: list[bool | None] = []
+    for i, kind in enumerate(kinds):
+        if kind == "NSM" and ways:  # an accent goes with its letter
+            ways.append(ways[-1])
+        elif kind in ("L", "EN", "AN") or (kind == "ET" and "EN" in kinds[max(i - 1, 0) : i + 2]):
+            ways.append(False)
+        else:
+            ways.append(True if kind in ("R", "AL") else None)
+    settled: list[bool] = []
+    for i, way in enumerate(ways):
+        if way is None:
+            before = settled[-1] if settled else whole
+            after = next((later for later in ways[i:] if later is not None), whole)
+            way = before if before == after else whole
+        settled.append(way)
+    return settled, whole
+
+
+@dataclass(frozen=True)
+class _Run:
+    """A stretch of a line in one font and one direction."""
+
+    font: _Font
+    right_to_left: bool
+    text: str
+
+
+def _runs(line: str, font: _Font, symbols: _Font, missing: dict[str, None]) -> list[_Run]:
+    """`line` cut into runs, from left to right as they are set. A character neither font has goes to `missing` instead."""
+    runs: list[_Run] = []
+    directions, whole = _directions(line)
+    for character, right_to_left in zip(line, directions):
         drawn, chosen = character, None
         for candidate in (character, _LOOKALIKES.get(character)):
             found = candidate and next((f for f in (font, symbols) if ord(candidate) in f.characters), None)
@@ -163,37 +199,16 @@ def _runs(line: str, font: _Font, symbols: _Font, missing: dict[str, None]) -> l
             if not _draws_nothing(character):
                 missing[character] = None
                 continue
-            chosen = runs[-1][0] if runs else font
-        if runs and runs[-1][0] is chosen:
-            runs[-1] = (chosen, runs[-1][1] + drawn)
+            chosen = runs[-1].font if runs else font
+        if runs and (runs[-1].font, runs[-1].right_to_left) == (chosen, right_to_left):
+            runs[-1] = _Run(chosen, right_to_left, runs[-1].text + drawn)
         else:
-            runs.append((chosen, drawn))
-    return runs
+            runs.append(_Run(chosen, right_to_left, drawn))
 
-
-def _one_way(text: str) -> list[tuple[str, bool]]:
-    """`text` cut where the direction of reading changes, and whether each stretch reads right to left. The stretches themselves are set left
-    to right, so this is not how a wholly right-to-left line should look, but it keeps numbers and Latin words beside Hebrew the right way
-    round. A space or mark goes with the letter before it, but between the two directions it reads left to right."""
-    stretches: list[tuple[str, bool]] = []
-    undecided = ""
-    for character in text:
-        kind = unicodedata.bidirectional(character)
-        if kind not in ("L", "R", "AL", "EN", "AN") and not (kind == "NSM" and not undecided and stretches):
-            undecided += character
-            continue
-        right_to_left = stretches[-1][1] if kind == "NSM" else kind in ("R", "AL")
-        for piece, way in ((undecided, right_to_left and bool(stretches) and stretches[-1][1]), (character, right_to_left)):
-            if piece and stretches and stretches[-1][1] == way:
-                stretches[-1] = (stretches[-1][0] + piece, way)
-            elif piece:
-                stretches.append((piece, way))
-        undecided = ""
-    if undecided and stretches and not stretches[-1][1]:
-        stretches[-1] = (stretches[-1][0] + undecided, False)
-    elif undecided:
-        stretches.append((undecided, False))
-    return stretches
+    stretches = [list(same) for _, same in groupby(runs, key=lambda run: run.right_to_left)]
+    if whole:
+        stretches.reverse()
+    return [run for stretch in stretches for run in (reversed(stretch) if stretch[0].right_to_left else stretch)]
 
 
 @dataclass(frozen=True)
@@ -215,17 +230,18 @@ class _Line:
     right: float
 
 
-def _lay_out_line(runs: list[tuple[_Font, str]], style: TextStyle) -> _Line:
+def _lay_out_line(runs: list[_Run], style: TextStyle) -> _Line:
     gap = style.letter_spacing / 100 * style.size
     glyphs: list[_PlacedGlyph] = []
     x = left = right = 0.0
     first = True
-    for font, text, right_to_left in ((font, text, way) for font, run in runs for text, way in _one_way(run)):
+    for run in runs:
+        font = run.font
         scale = style.size / font.capital_height
         buffer = hb.Buffer()
-        buffer.add_str(text)
+        buffer.add_str(run.text)
         buffer.guess_segment_properties()
-        buffer.direction = "rtl" if right_to_left else "ltr"
+        buffer.direction = "rtl" if run.right_to_left else "ltr"
         hb.shape(font.font, buffer, _FEATURES)
         cluster = None
         for info, position in zip(buffer.glyph_infos, buffer.glyph_positions):

@@ -110,7 +110,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 | `content` | 1 to 500 characters, at least one not a space or line break | `\n` starts a new line; other control characters are refused |
 | `font` | a name from `GET /sketch/text-fonts`, "Open Sans" | |
 | `bold`, `italic` | false | 422 if the font has no such cut |
-| `size` | 0.01 to 10,000, 10 | mm, **height of a capital letter** |
+| `size` | 0.001 to 100,000, 10 | mm, **height of a capital letter** |
 | `align` | `left`, `center`, `right`; `left` | which end of the box the anchor is at, and how lines line up with each other |
 | `vertical_align` | `baseline`, `top`, `middle`, `bottom`; `baseline` | where the anchor is up the box: the first line's baseline, the top of its capitals, half way, or the last line's baseline |
 | `letter_spacing` | -50 to 500, 0 | extra room after each letter, in % of `size`; none after the last |

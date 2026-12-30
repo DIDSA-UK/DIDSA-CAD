@@ -166,21 +166,39 @@ def test_spaces_and_marks_that_draw_nothing_are_not_missing():
     assert lay_out(_style("1\u202f000\u00a0mm\u200d\ufe0f\u2009x", "Michroma")).missing == ()
 
 
-def test_a_number_beside_hebrew_letters_reads_the_right_way():
-    def outlines(content: str, count: int) -> list:
-        """The last `count` letters, moved to start where the first of them does."""
-        letters = lay_out(_style(content)).letters[-count:]
-        start = min(point[0] for outline in letters[0] for segment in outline for point in segment)
-        return [round(x - start, 6) for letter in letters for outline in letter for segment in outline for x, _ in segment]
-
-    assert outlines("אב 10", 2) == outlines("10", 2)
-    assert outlines("אב M8", 2) == outlines("M8", 2)
-    words, alone = lay_out(_style("אב")).letters, [lay_out(_style(letter)).letters[0] for letter in "בא"]
-    assert [len(letter) for letter in words] == [len(letter) for letter in alone]
-    assert words[0] == alone[0]  # the letters themselves still read right to left
+def _as_set(content: str) -> list:
+    """The letters from left to right, each as its outlines moved to start at 0: the same for the same letter, wherever it is."""
+    moved = []
+    for letter in lay_out(_style(content)).letters:
+        points = [point for outline in letter for segment in outline for point in segment]
+        start = min(x for x, _ in points)
+        moved.append((start, [(round(x - start, 6), round(y, 6)) for x, y in points]))
+    assert moved == sorted(moved, key=lambda letter: letter[0])
+    return [points for _, points in moved]
 
 
-@pytest.mark.parametrize("size", [0.01, 10_000])
+@pytest.mark.parametrize(
+    "content, left_to_right",
+    [
+        ("אב", "ב|א"),
+        ("אב 10", "1|0|ב|א"),  # the line reads right to left, its number does not
+        ("א M8 ב", "ב|M|8|א"),
+        ("אב!", "!|ב|א"),
+        ("א (ב)", "(|ב|)|א"),
+        ("א ±1.5", "±|1|.|5|א"),
+        ("א ⌀5", "5|⌀|א"),
+        ("M8 אב", "M|8|ב|א"),
+        ("(א) 10", "1|0|(|א|)"),
+        ("a (b) 10%", "a|(|b|)|1|0|%"),
+    ],
+)
+def test_hebrew_and_numbers_each_read_their_own_way(content, left_to_right):
+    expected = [_as_set(character)[0] for character in left_to_right.split("|")]
+
+    assert _as_set(content) == expected
+
+
+@pytest.mark.parametrize("size", [0.001, 100_000])
 def test_the_smallest_and_largest_text_have_the_right_shape(size):
     assert _area(_style("B&g8", "Lato", size)) / size**2 == pytest.approx(_area(_style("B&g8", "Lato")) / SIZE**2, rel=0.001)
 
@@ -252,8 +270,8 @@ def test_every_field_is_kept_and_can_be_changed():
         ("content", "a" * 501),
         ("font", "Comic Sans"),
         ("size", 0),
-        ("size", 0.009),
-        ("size", 10001),
+        ("size", 0.0009),
+        ("size", 100_001),
         ("align", "justify"),
         ("vertical_align", "up"),
         ("letter_spacing", -51),
