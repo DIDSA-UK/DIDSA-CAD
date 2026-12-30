@@ -3516,6 +3516,7 @@ def _apply_feature_to_bodies(
     this call" from "this key already existed, untouched, from an earlier
     step" without needing to understand any one branch's own internals."""
     from app.document.sketch_3d import Sketch3DEntityLost
+    from app.document.square_to_line import SquarePlaneLost
 
     before = dict(bodies)
     reference_history.begin_step(feature.id, bodies)
@@ -3525,6 +3526,9 @@ def _apply_feature_to_bodies(
     except Sketch3DEntityLost:
         # Whatever the Feature is: a line or a point deleted from a 3D sketch is this Feature's lost reference, never a failure of the Part.
         logger.warning("Skipping %s %s: a line or point of a 3D sketch it uses is gone", feature.type, feature.id)
+    except SquarePlaneLost:
+        # Also whatever the Feature is: the plane square to a line that it stands on cannot be made any more.
+        logger.warning("Skipping %s %s: a plane it uses cannot be made", feature.type, feature.id)
     finally:
         _coarse_pass.reset(coarse)
     if unify:
@@ -3698,6 +3702,7 @@ def compute_part_bodies_coarse(
     from app.document.pattern import resolve_pattern_coarse_from_bodies
     from app.document.planetary_gear import resolve_planetary_coarse_from_bodies
     from app.document.sketch_3d import Sketch3DEntityLost
+    from app.document.square_to_line import SquarePlaneLost
 
     feature_index = {feature.id: i for i, feature in enumerate(part.features)}
     order = topological_order(build_feature_graph(part))
@@ -3835,6 +3840,8 @@ def compute_part_bodies_coarse(
             apply(part.get_feature(feature_id))
         except Sketch3DEntityLost:  # see `_apply_feature_to_bodies`
             logger.warning("Skipping coarse feature %s: a line or point of a 3D sketch it uses is gone", feature_id)
+        except SquarePlaneLost:
+            logger.warning("Skipping coarse feature %s: a plane it uses cannot be made", feature_id)
 
     return bodies
 

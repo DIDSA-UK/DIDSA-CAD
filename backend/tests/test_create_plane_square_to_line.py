@@ -110,6 +110,7 @@ def test_a_distance_off_the_line_is_refused_with_the_lines_length(distance):
     part_id, sketch = a_slope()
     detail = refused(post(part_id, {"along": along_3d(sketch), "at_distance": distance}))
     assert detail["type"] == "outside_line" and detail["length"] == pytest.approx(130)
+    assert detail["detail"].startswith("The line is 130 mm long")  # what the app shows
 
 
 def test_the_payload_is_checked():
@@ -377,6 +378,28 @@ def test_a_deleted_2d_line_is_lost_and_only_what_is_on_the_plane_is_left_out():
     other = line(sketch_again, point(sketch_again, 0, 0), point(sketch_again, 0, 50))
     again = ok(patch(part_id, plane, {"along": other}), 200)
     assert not again["has_lost_reference"] and again["origin"] == pytest.approx((0, 25, 0))
+
+
+@pytest.mark.parametrize(
+    "tool, extra", [("surface-features", {"start_distance": 0.0, "end_distance": 5.0}), ("planar-surface-features", {})]
+)
+def test_any_tool_on_a_plane_that_is_lost_is_left_out_and_the_rest_of_the_part_stays(tool, extra):
+    part_id, sketch, ref = a_line()
+    keep = chain_sketch(part_id, [(0, 20), (10, 20), (10, 30), (0, 30)], closed=True)
+    kept = ok(post_extrude(part_id, keep))
+    plane = ok(post(part_id, {"along": ref, "at_fraction": 0.5}))
+    flat = chain_sketch(part_id, [(-2, -2), (2, -2), (2, 2), (-2, 2)], closed=True, plane=None, plane_feature_id=plane["id"])
+    surface = ok(client.post(f"/document/parts/{part_id}/{tool}", json={"sketch_feature_id": flat["id"], **extra}))
+    assert surface["id"] in bodies(part_id)
+    assert client.delete(f"/sketch/sketches/{sketch['sketch_id']}/lines/{ref['entity_id']}").status_code in (200, 204)
+    assert list(bodies(part_id)) == [kept["id"]]
+
+
+def test_restore_is_only_for_a_plane_square_to_a_line():
+    part_id = new_part()
+    plane = ok(client.post(f"/document/parts/{part_id}/create-plane-features", json={"plane_type": "offset_face", "face_refs": [{"fixed_plane": "XY"}], "offset": 5}))
+    gone = {"face_ref": {"body_id": "no-such-body", "shape_type": "face", "index": 0}}
+    refused(patch(part_id, plane, {"face_refs": [gone], "restore": True}))
 
 
 # --- The file and the graph -----------------------------------------------------------------------------------------------------------

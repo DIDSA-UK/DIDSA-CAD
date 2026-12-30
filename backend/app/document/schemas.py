@@ -1025,7 +1025,7 @@ class CreatePlaneFeatureUpdate(BaseModel):
     at_fraction: float | None = None
     at_distance: float | None = None
     from_end: bool | None = None
-    # Puts back values the plane had (Cancel): nothing is asked of them, since the line may have got shorter, or gone, since they were saved.
+    # On a plane square to a line, puts back values it had (Cancel): nothing is asked of them, since the line may have got shorter, or gone, since they were saved.
     restore: bool = False
     # Its drawn size (see `CreatePlaneFeatureCreate.extent`), or `fit_extent` to have the server pick one again. An update with nothing else
     # in it changes only the size, and so also works on a plane whose reference is lost.

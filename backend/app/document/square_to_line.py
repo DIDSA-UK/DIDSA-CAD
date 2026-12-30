@@ -113,8 +113,12 @@ class SquarePlane:
     warnings: list[str] = field(default_factory=list)
 
 
+def _unusable_detail(reason: str) -> dict[str, str]:
+    return {"type": "unusable_line", "detail": f"A plane cannot be made square to this line: {reason}", "reason": reason}
+
+
 def _unusable(reason: str) -> HTTPException:
-    return HTTPException(status_code=422, detail={"type": "unusable_line", "reason": reason})
+    return HTTPException(status_code=422, detail=_unusable_detail(reason))
 
 
 def _length(edge: TopoDS_Edge) -> float:
@@ -202,7 +206,8 @@ def _through(run: _Run, point: gp_Pnt, curve_name: dict) -> float:
     # Where an arc or a spline starts again at its own start, or two places are as near (a point on a circle's axis), one that is square.
     square = [s for s, d in zip(places, distances) if d <= shortest + SAME_PLACE and _off_square(run, s, point) <= _SQUARE_ENOUGH]
     if not square:
-        raise HTTPException(status_code=422, detail={"type": "point_not_square_to_curve", **curve_name})
+        sentence = "No place on the curve is square to that point: the nearest is one of its ends"
+        raise HTTPException(status_code=422, detail={"type": "point_not_square_to_curve", "detail": sentence, **curve_name})
     return min(square)
 
 
@@ -231,17 +236,19 @@ def _solve(part: Part, feature: CreatePlaneFeature, bodies: dict[str, TopoDS_Sha
     return SquarePlane(plane=plane, length=length, fraction=distance / length, distance=distance, warnings=warnings)
 
 
+class SquarePlaneLost(OwnReferenceUnresolved):
+    """The plane cannot be made any more: a rebuild leaves out whatever is built on it (`extrude._apply_feature_to_bodies`)."""
+
+
 def resolve_square_to_line(
     part: Part, feature: CreatePlaneFeature, bodies: dict[str, TopoDS_Shape], excluded: frozenset[str] = frozenset()
 ) -> SquarePlane:
     try:
         return _solve(part, feature, bodies, excluded)
-    except OwnReferenceUnresolved:
-        raise
     except HTTPException as error:
-        raise OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
+        raise SquarePlaneLost(status_code=error.status_code, detail=error.detail) from None
     except RuntimeError:  # OCCT
-        raise OwnReferenceUnresolved(status_code=422, detail={"type": "unusable_line", "reason": "the line cannot be measured"}) from None
+        raise SquarePlaneLost(status_code=422, detail=_unusable_detail("the line cannot be measured")) from None
 
 
 def refuse_outside_line(part: Part, feature: CreatePlaneFeature, bodies: dict[str, TopoDS_Shape], excluded: frozenset[str]) -> None:
@@ -250,7 +257,8 @@ def refuse_outside_line(part: Part, feature: CreatePlaneFeature, bodies: dict[st
         return
     length = resolve_square_to_line(part, feature, bodies, excluded).length
     if not -_LENGTH_SLACK <= feature.at_distance <= length + _LENGTH_SLACK:
-        raise HTTPException(status_code=422, detail={"type": "outside_line", "length": length, "distance": feature.at_distance})
+        sentence = f"The line is {round(length, 2):g} mm long, so a plane cannot be {feature.at_distance:g} mm along it"
+        raise HTTPException(status_code=422, detail={"type": "outside_line", "detail": sentence, "length": length, "distance": feature.at_distance})
 
 
 def lost_line_references(part: Part, feature: CreatePlaneFeature) -> dict[str, str]:

@@ -23471,6 +23471,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _createPlaneCurveParameter = 0.5;
       }
     });
+    final squareAsked = _createPlaneSquare;
     await _runGuarded(() async {
       final FeatureDto feature;
       if (mode == CreatePlaneMode.squareToLine) {
@@ -23575,6 +23576,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _previewCreatePlaneFeatureId = feature.id;
       await _refreshFeatures();
     });
+    // The panel could be used before there was a feature to send its choice to.
+    if (mode == CreatePlaneMode.squareToLine && !identical(_createPlaneSquare, squareAsked)) _sendSquarePlane();
     if (_previewCreatePlaneFeatureId == null && mounted) {
       // Creation failed (e.g. non_planar_reference/point_not_on_line/
       // faces_not_parallel - _errorMessage is already set by _runGuarded) -
@@ -23714,19 +23717,23 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         refused = true;
         final choice = send.choice;
         final through = choice.throughPoint ? send.through : null;
+        // A distance the line no longer reaches is refused when named: one that has not changed is left unsaid.
+        final stored = _featureById(send.featureId);
+        final kept = through == null && choice.inMillimetres && stored?.through == null && stored?.atDistance == choice.value;
         await _api.updateCreatePlaneFeature(
           send.partId,
           send.featureId,
           through: through,
           atFraction: through == null && !choice.inMillimetres ? choice.value : null,
-          atDistance: through == null && choice.inMillimetres ? choice.value : null,
+          atDistance: through == null && choice.inMillimetres && !kept ? choice.value : null,
           fromEnd: choice.fromEnd,
         );
         refused = false;
         await _refreshFeatures();
       });
-      // The panel says what the plane is, not what was asked of it.
-      final stored = refused && mounted && _previewCreatePlaneFeatureId == send.featureId ? _featureById(send.featureId) : null;
+      // The panel says what the plane is, not what was asked of it; unless it has been asked for something newer since.
+      final newer = _squarePlaneToSend != null || (_createPlaneDebounce?.isActive ?? false);
+      final stored = refused && !newer && mounted && _previewCreatePlaneFeatureId == send.featureId ? _featureById(send.featureId) : null;
       if (stored != null) {
         setState(() {
           _createPlaneSquare = SquarePlaneChoice(

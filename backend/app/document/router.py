@@ -8410,7 +8410,7 @@ def update_create_plane_feature(
         from_end=new_from_end,
     )
     refuse_loop(part, candidate)
-    if payload.restore:
+    if payload.restore and candidate.plane_type == PlaneType.SQUARE_TO_LINE:
         pass
     elif candidate.plane_type == PlaneType.SQUARE_TO_LINE:
         excluded = excluded_feature_ids_after(part, feature.id)  # what the response resolves it against

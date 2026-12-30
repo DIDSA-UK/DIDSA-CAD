@@ -18976,8 +18976,9 @@ void main() {
 
           /// Picks [picks] in the view, with a server that lists [features].
           Future<_FakeDocumentBackend> pick(WidgetTester tester, List<SelectionEntityRef> picks,
-              {List<String> features = const ['plane.square_to_line']}) async {
-            final backend = await openPart(tester, openTree: false, configure: (b) => b.healthFeatures = features);
+              {List<String> features = const ['plane.square_to_line'], Future<void> Function(http.Request request)? around}) async {
+            final backend =
+                await openPart(tester, openTree: false, around: around, configure: (b) => b.healthFeatures = features);
             await toggleSelectionMode(tester);
             picks.forEach(viewport(tester).onSelectionToggle!);
             await settle(tester);
@@ -19008,7 +19009,7 @@ void main() {
             expect(backend.planePatches.last, {'at_distance': 50.0, 'from_end': false});
             await tester.tap(find.text('From the other end'));
             await sent(tester);
-            expect(backend.planePatches.last, {'at_distance': 50.0, 'from_end': true});
+            expect(backend.planePatches.last, {'from_end': true}); // the distance has not changed
             // Typed just before Confirm: it goes all the same.
             await tester.enterText(find.byKey(const ValueKey('square-place')), '12.5');
             await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
@@ -19075,6 +19076,49 @@ void main() {
             await sent(tester);
             expect(backend.planePatches.last,
                 {'face_refs': <dynamic>[], 'point_refs': <dynamic>[], 'along': edgeJson, 'at_distance': 25.0, 'from_end': true, 'restore': true});
+            expect(tester.takeException(), isNull);
+          });
+
+          testWidgets('moved before the server has answered: the move is sent after', (tester) async {
+            final answer = Completer<void>();
+            final backend = await pick(tester, [edge], around: (request) async {
+              if (request.method == 'POST' && request.url.path.endsWith('/create-plane-features')) await answer.future;
+            });
+            await tester.tap(find.text('Create Plane'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 100));
+            await tester.tap(find.text('End'));
+            await tester.pump(const Duration(milliseconds: 300));
+            expect(backend.planePatches, isEmpty);
+            answer.complete();
+            await sent(tester);
+            expect(backend.planePatches.last, {'at_fraction': 1.0, 'from_end': false});
+            expect(tester.takeException(), isNull);
+          });
+
+          testWidgets('on a line that got shorter, "From the other end" does not send the distance again', (tester) async {
+            final backend = await openPart(tester, features: [
+              partFeatures[0],
+              partFeatures[1],
+              {
+                ...partFeatures[2],
+                'plane_type': 'square_to_line',
+                'along': edgeJson,
+                'at_distance': 60.0,
+                'from_end': false,
+                'line_length': 30.0,
+                'fraction_in_use': 1.0,
+                'distance_in_use': 30.0,
+                'warnings': ['line_too_short'],
+              },
+            ], configure: (b) => b.healthFeatures = const ['plane.square_to_line']);
+            await _tapTreeRow(tester, 'Plane 1');
+            await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+            await settle(tester);
+            await settle(tester);
+            await tester.tap(find.text('From the other end'));
+            await sent(tester);
+            expect(backend.planePatches.last, {'from_end': true});
             expect(tester.takeException(), isNull);
           });
 
