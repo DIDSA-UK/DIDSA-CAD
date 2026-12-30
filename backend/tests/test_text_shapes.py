@@ -483,3 +483,24 @@ def test_a_text_moved_onto_a_plate_picked_with_it_is_built_as_part_of_the_plate(
 
     alone = client.post(url, json={**body, "profile_refs": refs[1:]})
     assert alone.status_code == 422 and alone.json()["detail"]["type"] == "invalid_profile_ref"  # the plate was not picked
+
+
+def test_a_text_moved_over_two_plates_needs_both_picked():
+    """With one of them the letters on the other would be missing, and nothing would say so."""
+    part = new_part()
+    sketch = SketchMaker(part, "XY")
+    left, right = (sketch.rectangle(x, 0, x + 20, 20)[0] for x in (0, 21))
+    text = post(f"{sketch.url}/texts", {"content": "I    I", "size": 10, "anchor_point_id": sketch.point(14, 5)})["id"]
+    sketch_id = sketch.url.rsplit("/", 1)[1]
+
+    def tried(*lines: str):
+        refs = [{"sketch_id": sketch_id, "entity_type": "line", "entity_id": line} for line in lines]
+        refs.append({"sketch_id": sketch_id, "entity_type": "text", "entity_id": text})
+        body = {"sketch_feature_id": sketch.id, "extrude_type": "boss", "start_distance": 0, "end_distance": 2, "target_body_ids": []}
+        return client.post(f"/document/parts/{part}/extrude-features", json={**body, "profile_refs": refs})
+
+    refused = tried(left)
+    assert refused.status_code == 422 and refused.json()["detail"]["type"] == "invalid_profile_ref", refused.text
+    assert tried(left, right).status_code == 201
+    made = sorted(map(volume, bodies(part).values()))
+    assert len(made) == 2 and made[0] == pytest.approx(made[1], rel=1e-6) and made[0] < 800

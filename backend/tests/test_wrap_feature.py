@@ -960,6 +960,23 @@ def test_a_wrapped_surface_is_no_target(kind):
     assert surface in bodies(part)
 
 
+@pytest.mark.parametrize("use", ["merge", "tool", "split"])
+def test_a_wrapped_body_that_is_joined_or_split_cannot_become_a_surface(use):
+    part = new_part()
+    body = shaft(part, R, 60)
+    sketch = SketchMaker(part, "XZ")
+    sketch.circle(0, 0, 4)
+    made = wrap(part, sketch, round_face(part, body), "body")["id"]
+    kind, fields = {
+        "merge": ("merge", {"body_ids": [body, made]}),
+        "tool": ("boolean", {"operation": "subtract", "target_body_ids": [body], "tool_body_ids": [made]}),
+        "split": ("split", {"target_body_id": made, "tool": {"plane_ref": {"fixed_plane": "XY"}}}),
+    }[use]
+    post(f"/document/parts/{part}/{kind}-features", fields)
+    changed = client.patch(f"/document/parts/{part}/wrap-features/{made}", json={"output": "surface"})
+    assert refusal(changed) == "wrap_solid_in_use"
+
+
 def test_a_wrapped_body_that_is_cut_cannot_become_a_surface():
     part = new_part()
     body = shaft(part, R, 60)

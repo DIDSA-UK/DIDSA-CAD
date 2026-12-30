@@ -1372,9 +1372,9 @@ def select_profiles(candidates: list[Profile], profile_refs: list[SketchEntityRe
         selected_indices.update(matched_indices)
 
     # A Text moved into a shape since it was picked is part of that shape now, and built with it if the shape is picked too. The shape is not
-    # taken because of the Text alone: nobody picked it.
+    # taken because of the Text alone: nobody picked it. Over two shapes both have to be, or some of its letters would be missing unsaid.
     for ref, around in texts_inside:
-        if not around & selected_indices:
+        if not around <= selected_indices:
             raise invalid_profile_ref(ref)
 
     return [candidates[i] for i in sorted(selected_indices)]

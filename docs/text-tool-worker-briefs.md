@@ -268,10 +268,10 @@ Nothing. What was left out is under "Later, not in this plan".
 
 Together with Wrap's, from DIDSA-CAD `85d3cfb` and DIDSA-VR `5b7708d` to `main` (`587f9f7`, `878404e`).
 
-**A. The code as one change: done 30 Dec 2026** (`/code-review high`). Five found, all fixed:
+**A. The code as one change: done 30 Dec 2026** (`/code-review high`, and `medium` on the fixes). Five found, all fixed:
 - A trimmed curve (circle, ellipse, a line cut in two) left the text that followed it straight: only the app moved the text to the new curve, so not in VR. Now the server does (`text_path.follow_trimmed`).
 - VR did not draw a text again when its curve changed, nor a straight one after its anchor was dragged.
-- A Cut or a join took a Wrap made as a surface, and the surface was gone. It is refused, and so is making a wrapped body a surface while something cuts it or adds to it (`wrap_solid_in_use`).
+- A Cut or a join took a Wrap made as a surface, and the surface was gone. It is refused, and so is making a wrapped body a surface while something cuts, joins or splits it (`wrap_solid_in_use`).
 - A text moved onto a plate that was picked with it made the feature fail. It is now part of the plate. A text picked alone is still refused there: the plate was not picked.
 - Done in the Text panel did nothing when the Rotation field was left empty and the text then put on a curve.
 
