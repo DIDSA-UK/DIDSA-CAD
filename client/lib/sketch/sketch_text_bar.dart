@@ -19,12 +19,15 @@ import '../viewport3d/keyboard_shortcuts.dart';
 /// this isn't tied to a dedicated [SketchMode], since Text editing happens
 /// entirely within ordinary Select mode.
 ///
-/// Every field here applies immediately on submit (one [SketchController.
-/// setTextProperties] PATCH per field), the same "no separate staged/
-/// confirm step" shape the corner resize-handle's own drop-to-commit
-/// already has - the height field and the resize handle are two different
-/// ways to set the same `size`, deliberately allowed to "overwrite each
-/// other" (the task's own words) rather than needing to be reconciled.
+/// Every field applies on submit (Enter), when a font is picked, and on
+/// Done - each time everything typed so far, in one [SketchController.
+/// setTextProperties] PATCH. A phone's keyboard makes it easy to go from one
+/// field to the next, or to Done, without submitting. Esc closes the panel
+/// and leaves out what was not yet applied.
+///
+/// The Text can also change behind the panel (the resize handle sets the
+/// same `size` as the height field; undo). A field the user has not touched
+/// follows it, and is never sent.
 class TextValueBar extends StatelessWidget {
   final SketchController controller;
 
@@ -75,17 +78,35 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
   late String _font;
   bool _fontExpanded = false;
   String? _heightError;
+  String? _rotationError;
 
-  SketchTextView get _text => widget.controller.texts[widget.textId]!;
+  /// The Text as the fields last took it over: one that still says this has not been touched.
+  late SketchTextView _shown;
 
   @override
   void initState() {
     super.initState();
-    final text = _text;
-    _contentText = TextEditingController(text: text.content);
-    _heightText = TextEditingController(text: text.size.toString());
-    _rotationText = TextEditingController(text: text.rotationDegrees.toString());
-    _font = textFontOptions.contains(text.font) ? text.font : textFontOptions.first;
+    _shown = widget.controller.texts[widget.textId]!;
+    _contentText = TextEditingController(text: _shown.content);
+    _heightText = TextEditingController(text: _shown.size.toString());
+    _rotationText = TextEditingController(text: _shown.rotationDegrees.toString());
+    _font = _shown.font;
+  }
+
+  /// Runs on every change of the controller (see [TextValueBar.build]).
+  @override
+  void didUpdateWidget(_TextValueBarContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final text = widget.controller.texts[widget.textId]!;
+    void follow(TextEditingController field, String was, String now) {
+      if (field.text == was && was != now) field.text = now;
+    }
+
+    follow(_contentText, _shown.content, text.content);
+    follow(_heightText, _shown.size.toString(), text.size.toString());
+    follow(_rotationText, _shown.rotationDegrees.toString(), text.rotationDegrees.toString());
+    if (_font == _shown.font) _font = text.font;
+    _shown = text;
   }
 
   @override
@@ -96,9 +117,26 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
     super.dispose();
   }
 
-  void _submitContent(String value) {
-    if (value.isEmpty || value == _text.content) return;
-    unawaited(widget.controller.setTextProperties(widget.textId, content: value));
+  /// Applies every field the user has changed, all in one edit. False (and nothing sent) if a number cannot be read.
+  /// Emptied content is left out: a Text always has some.
+  bool _apply() {
+    final size = double.tryParse(_heightText.text);
+    final rotation = double.tryParse(_rotationText.text);
+    final sizeOk = size != null && size.isFinite && size > 0;
+    final rotationOk = rotation != null && rotation.isFinite;
+    setState(() {
+      _heightError = sizeOk ? null : 'Enter a positive number';
+      _rotationError = rotationOk ? null : 'Enter a number';
+    });
+    if (!sizeOk || !rotationOk) return false;
+    unawaited(widget.controller.setTextProperties(
+      widget.textId,
+      content: _contentText.text.isEmpty || _contentText.text == _shown.content ? null : _contentText.text,
+      font: _font == _shown.font ? null : _font,
+      size: size == _shown.size ? null : size,
+      rotationDegrees: rotation == _shown.rotationDegrees ? null : rotation,
+    ));
+    return true;
   }
 
   void _selectFont(String font) {
@@ -106,21 +144,11 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
       _font = font;
       _fontExpanded = false;
     });
-    if (font == _text.font) return;
-    unawaited(widget.controller.setTextProperties(widget.textId, font: font));
+    _apply();
   }
 
-  void _submitHeight(String value) {
-    final size = double.tryParse(value);
-    setState(() => _heightError = size == null || size <= 0 ? 'Enter a positive number' : null);
-    if (size == null || size <= 0 || size == _text.size) return;
-    unawaited(widget.controller.setTextProperties(widget.textId, size: size));
-  }
-
-  void _submitRotation(String value) {
-    final rotation = double.tryParse(value);
-    if (rotation == null || rotation == _text.rotationDegrees) return;
-    unawaited(widget.controller.setTextProperties(widget.textId, rotationDegrees: rotation));
+  void _done() {
+    if (_apply()) _close();
   }
 
   void _close() {
@@ -144,10 +172,10 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextField(
+            key: const Key('textValueBarContentField'),
             controller: _contentText,
             decoration: const InputDecoration(labelText: 'Text', border: OutlineInputBorder()),
-            onSubmitted: _submitContent,
-            onEditingComplete: () => _submitContent(_contentText.text),
+            onEditingComplete: _apply,
           ),
           const SizedBox(height: 12),
           _fontPicker(),
@@ -165,18 +193,22 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
                     errorText: _heightError,
                     border: const OutlineInputBorder(),
                   ),
-                  onSubmitted: _submitHeight,
-                  onEditingComplete: () => _submitHeight(_heightText.text),
+                  onEditingComplete: _apply,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: TextField(
+                  key: const Key('textValueBarRotationField'),
                   controller: _rotationText,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                  decoration: const InputDecoration(labelText: 'Rotation', suffixText: '°', border: OutlineInputBorder()),
-                  onSubmitted: _submitRotation,
-                  onEditingComplete: () => _submitRotation(_rotationText.text),
+                  decoration: InputDecoration(
+                    labelText: 'Rotation',
+                    suffixText: '°',
+                    errorText: _rotationError,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onEditingComplete: _apply,
                 ),
               ),
             ],
@@ -185,8 +217,8 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              ToolPanelKeys(onConfirm: _close, onCancel: _close),
-              FilledButton(onPressed: _close, child: const Text('Done')),
+              ToolPanelKeys(onConfirm: _done, onCancel: _close),
+              FilledButton(onPressed: _done, child: const Text('Done')),
             ],
           ),
         ],

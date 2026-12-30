@@ -24,25 +24,34 @@ one real OCCT touchpoint import-clean.
 # (Fira Sans), a serif (IBM Plex Serif), two monospace options for
 # tabular/dimension-style labeling (IBM Plex Mono, Space Mono), a
 # condensed technical/display face (Rajdhani), and Roboto itself (the
-# de facto default modern UI sans, included both for its own sake and
-# because it's the one non-static variable font here - see the comment on
-# its own dict entry below - so it doubles as a smoke test that OCCT's
-# font-to-BRep path handles a variable font's default/Regular named
-# instance correctly, not just single-weight static files like every
-# other entry).
+# de facto default modern UI sans).
+#
+# **A font's outlines must not overlap, or touch themselves.** Variable
+# fonts are drawn from overlapping pieces (Roboto's "A" was three), which a
+# screen fills as one shape but OCCT makes several Faces of: letters came
+# out in fragments, with their holes filled. So Roboto here is its Regular
+# instance with the pieces merged; Open Sans, Michroma and Space Mono had
+# the same done for a few accented letters. How (fontTools and skia-pathops,
+# on a developer's machine only):
+#   font = instantiateVariableFont(font, {"wght": 400, "wdth": 100})  # Roboto
+#   removeOverlaps(font)
+# `tools/text_fonts/check_font.py` does this, and checks a font before it is added.
+# Rajdhani's "*" and Michroma's "m" each came to a point of no width, which
+# OCCT cannot cut or raise; a dot 1% of the em or less now fills it.
+# Changing a font file is allowed only where its licence reserves no font
+# name, so these stay wrong: Arvo's "§" and "Å", Audiowide's "³", "¼", "¾".
+# `tests/test_text_shapes.py` measures every font.
 #
 # 3D-viewport Text tool round (`docs/text-tool-3d-viewport-scope.md` §2.2):
 # widened from 8 to 20, adding "simple," "technical," and "decorative"
 # registers a nameplate/enclosure-label/engraving use case would
 # reasonably want, beyond the original mechanical-drawing-label set above.
-# Every new entry is a genuinely static single-weight font file (unlike
-# Roboto above, current upstream `google/fonts` now ships several
-# once-static families - Inter, Work Sans, Oswald, Cinzel, Playfair
-# Display among them - as variable-only, with no `static/` fallback
-# folder any more; those were deliberately passed over here rather than
-# adding more variable-font surface than the one Roboto already
-# exercises as its own smoke test) - confirmed per-file via direct
-# `google/fonts` `METADATA.pb` inspection before fetching, not assumed
+# Every new entry is a genuinely static single-weight font file (current
+# upstream `google/fonts` now ships several once-static families - Inter,
+# Work Sans, Oswald, Cinzel, Playfair Display among them - as variable-
+# only, with no `static/` fallback folder any more; those were deliberately
+# passed over here rather than adding more variable fonts) - confirmed
+# per-file via direct `google/fonts` `METADATA.pb` inspection, not assumed
 # from the family name alone. All twelve are SIL OFL 1.1 licensed, same
 # terms as the original eight, each with its own copyright-notice-
 # specific `fonts/OFL-<name>.txt` copy (see the module-level comment
@@ -57,19 +66,6 @@ one real OCCT touchpoint import-clean.
 # for what OCCT's `text_to_brep` has actually been confirmed to produce
 # (one correctly-holed Face per glyph) for every font tested so far, all
 # of them well-behaved sans/serif/slab/display faces.
-#
-# Important caveat, carried over rather than silently assumed away: this
-# project's sandbox has never had `pythonocc-core` installed (confirmed
-# again for this round - `import OCC` still fails here), so none of the
-# twelve new entries below have been run through the same direct
-# `text_to_polygons`-then-inspect on-device check the original eight
-# (particularly Roboto, §1's own variable-font smoke test) already had.
-# They were chosen conservatively specifically to minimize that risk
-# (bold/geometric decorative faces over thin/connected ones, verified-
-# static files only), but a real on-device spot-check before this list
-# is fully trusted in production - the same check `docs/sketcher-
-# overhaul-scope.md` §6.2.6 originally ran before any Text work shipped
-# at all - is still a real, not-yet-closed follow-up.
 FONT_ALLOWLIST: dict[str, str] = {
     # Simple / general-purpose
     "Open Sans": "OpenSans-Regular.ttf",

@@ -9,11 +9,13 @@ on-device testing, but the higher-level `Addons` wrapper (`pythonocc-core`'s
 own `src/Addons/Font3d.cpp` convenience layer) is, and produces real,
 correctly-formed geometry: empirically confirmed that a single `text_to_brep`
 call already returns one Face per glyph with its own holes fully punched
-(e.g. "o" -> one Face with 2 wires, an outer ring and its inner counter) -
-OCCT resolves each glyph's own nesting itself, so nothing here needs to
-reimplement point-in-polygon hole detection for a single Text entity's own
-glyphs (see `app.sketch.profile._text_profile`, which only needs that for
-classifying a whole Text entity's loops against *other* sketch geometry).
+(e.g. "o" -> one Face with 2 wires, an outer ring and its inner counter).
+
+Two things that conversion does NOT do, both of which once gave misshapen
+letters: it does not merge outlines that overlap (so the bundled font files
+must have none - see `app.sketch.text_fonts`), and in its "composite curve"
+mode it joins a whole outline into one B-spline with corners in it, which
+OCCT then samples, integrates and cuts wrongly (see `text_to_shape`).
 
 This is the one file in `app.sketch` that imports OCCT at all - see
 `app.sketch.text_fonts`'s own docstring for why the font allowlist itself
@@ -21,15 +23,16 @@ lives in a separate, OCCT-free module instead of here.
 """
 
 import math
+from functools import lru_cache
 from pathlib import Path
 
 from OCC.Core.Addons import Font_FA_Regular, register_font, text_to_brep
 from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
 from OCC.Core.BRepBndLib import brepbndlib
 from OCC.Core.Bnd import Bnd_Box
-from OCC.Core.BRepTools import BRepTools_WireExplorer, breptools
+from OCC.Core.BRepTools import breptools
 from OCC.Core.GCPnts import GCPnts_UniformDeflection
-from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_WIRE
+from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE
 from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopoDS import TopoDS_Face, TopoDS_Shape, TopoDS_Wire, topods
 
@@ -37,15 +40,14 @@ from app.sketch.text_fonts import FONT_ALLOWLIST
 
 _FONTS_DIR = Path(__file__).parent / "fonts"
 
-# GCPnts_UniformDeflection's max chordal deviation, in sketch units - small
-# enough that the tessellated polygon this drives (see `text_to_polygons`)
-# is visually indistinguishable from the real curve at any sketch-editing
-# zoom level, without generating an excessive point count for a typical
-# glyph. Only affects nesting/containment classification and the client's
+# GCPnts_UniformDeflection's max chordal deviation: a share of the text's
+# size, so that small lettering is as smooth as large, and never more than
+# the second value (sketch units). Only affects nesting/containment classification and the client's
 # own preview rendering - never the actual extruded solid's geometry,
 # which `app.document.extrude.wire_for_profile` builds from this module's
 # exact (non-tessellated) wires instead.
-_TESSELLATION_DEFLECTION = 0.05
+_DEFLECTION_PER_SIZE = 0.002
+_MAX_DEFLECTION = 0.05
 
 _registered_fonts: set[str] = set()
 
@@ -86,10 +88,16 @@ def text_to_shape(content: str, font: str, size: float) -> TopoDS_Shape:
     already holed where the glyph needs it - see this module's own
     docstring) OCCT builds for `content` rendered in `font` at `size`
     (sketch units, same convention as every other entity's own
-    coordinates) - regenerated fresh on every call, never cached/
-    persisted, the same recompute-from-parametric-inputs principle every
-    other feature in this app already follows (see `TextEntity`'s own
-    docstring).
+    coordinates) - derived from these inputs alone and never persisted (see
+    `TextEntity`'s own docstring). The last few are kept in memory and
+    SHARED between callers, so never change one in place: transform a copy.
+
+    Each line and curve of an outline is its own Edge (`text_to_brep`'s last
+    argument, `isCompositeCurve`, is False). True made each outline a single
+    B-spline Edge with its corners inside it. OCCT's algorithms expect a
+    smooth curve per Edge, so sampling cut corners off (an "I" lost a fifth
+    of its area), volumes were wrong by up to half, and some Boss / Cut
+    operations failed.
 
     Lies flat in the caller's local XY plane at Z=0, with the first
     glyph's own baseline origin at local (0, 0) - `app.sketch.profile.
@@ -103,29 +111,39 @@ def text_to_shape(content: str, font: str, size: float) -> TopoDS_Shape:
         raise ValueError("Text content cannot be empty")
     if size <= 0:
         raise ValueError("Text size must be positive")
+    return _cached_shape(content, font, size)
+
+
+@lru_cache(maxsize=64)
+def _cached_shape(content: str, font: str, size: float) -> TopoDS_Shape:
+    """Extruding asks for the same text once per outline (`text_contour_wire`), hence the cache."""
     _ensure_registered(font)
-    return text_to_brep(content, font, Font_FA_Regular, size, True)
+    return text_to_brep(content, font, Font_FA_Regular, size, False)
 
 
-def _tessellate_wire(wire: TopoDS_Wire) -> list[tuple[float, float]]:
-    """`wire`'s own edges, in wire order (`BRepTools_WireExplorer`, unlike
-    a generic `TopExp_Explorer`, walks a wire's edges in their actual
-    connectivity order - required here, since the result is a polygon
-    boundary, not just an unordered point set), each discretized to within
-    `_TESSELLATION_DEFLECTION` via `GCPnts_UniformDeflection` - more points
-    where the curve bends, fewer along straight stretches. Z is always 0
-    for this module's own shapes (see `text_to_shape`'s docstring), so
-    only (x, y) is kept."""
+def _tessellate_wire(wire: TopoDS_Wire, size: float) -> list[tuple[float, float]]:
+    """`wire` as a polygon: each of its edges discretized to within a
+    deflection set by `size` via `GCPnts_UniformDeflection` - more points
+    where the curve bends, fewer along straight stretches.
+
+    The edges are taken in the order the wire holds them, each along its own
+    curve: that is the order the font draws them in, end to start, all the
+    way round (checked for every character of every bundled font). Not
+    `BRepTools_WireExplorer`, the usual way to walk a wire: it stops at the
+    first point the outline comes back to, which left one arm of Rajdhani's
+    "*". Z is always 0 for this module's own shapes (see `text_to_shape`'s
+    docstring), so only (x, y) is kept."""
+    deflection = min(_MAX_DEFLECTION, size * _DEFLECTION_PER_SIZE)
     points: list[tuple[float, float]] = []
-    wire_explorer = BRepTools_WireExplorer(wire)
-    while wire_explorer.More():
-        edge = wire_explorer.Current()
-        discretizer = GCPnts_UniformDeflection(BRepAdaptor_Curve(edge), _TESSELLATION_DEFLECTION)
+    edge_explorer = TopExp_Explorer(wire, TopAbs_EDGE)
+    while edge_explorer.More():
+        curve = BRepAdaptor_Curve(topods.Edge(edge_explorer.Current()))
+        discretizer = GCPnts_UniformDeflection(curve, deflection)
         if discretizer.IsDone():
-            for i in range(1, discretizer.NbPoints() + 1):
+            for i in range(1, discretizer.NbPoints()):  # not the last point: it is the next edge's first
                 point = discretizer.Value(i)
                 points.append((point.X(), point.Y()))
-        wire_explorer.Next()
+        edge_explorer.Next()
     return points
 
 
@@ -186,8 +204,8 @@ def text_to_polygons(
     contours: list[tuple[list[tuple[float, float]], list[list[tuple[float, float]]]]] = []
     for face in _ordered_faces(shape):
         outer_wire = breptools.OuterWire(face)
-        outer = _tessellate_wire(outer_wire)
-        holes = [_tessellate_wire(wire) for wire in _ordered_hole_wires(face, outer_wire)]
+        outer = _tessellate_wire(outer_wire, size)
+        holes = [_tessellate_wire(wire, size) for wire in _ordered_hole_wires(face, outer_wire)]
         contours.append((outer, holes))
     return contours
 
@@ -197,9 +215,8 @@ def text_contour_wire(
 ) -> TopoDS_Wire:
     """The EXACT (non-tessellated) outer wire of glyph contour
     `contour_index` (`hole_index=None`), or its `hole_index`-th hole wire -
-    re-derives a fresh `text_to_shape` call and walks to the requested
-    Face/wire by index, mirroring `text_to_polygons`'s own face/wire walk
-    exactly so the two can never disagree about ordering (both go through
+    walks `text_to_shape`'s result to the requested Face/wire by index,
+    mirroring `text_to_polygons`'s own face/wire walk exactly so the two can never disagree about ordering (both go through
     `_ordered_faces` / `_ordered_hole_wires`).
     Used by `app.document.extrude.wire_for_profile` to build the actual
     extruded solid's geometry from the real curve - `text_to_polygons`'s
@@ -208,14 +225,6 @@ def text_contour_wire(
     solid itself, so the two must stay independently derivable from the
     same inputs rather than one being reconstructed from the other's
     (lossy) tessellation.
-
-    Recomputes `text_to_shape` from scratch on every call, once per
-    outer/hole wire needed - for a multi-glyph, multi-hole Text entity,
-    this means the underlying font-to-BRep conversion runs more than once
-    per extrude (a known, accepted v1 inefficiency, not a correctness
-    issue - the same "regenerate rather than cache/persist" principle
-    every other derived-geometry function in this codebase already
-    follows, just paid multiple times here instead of once).
     """
     shape = text_to_shape(content, font, size)
     face = _ordered_faces(shape)[contour_index]

@@ -19272,6 +19272,10 @@ class SketchController extends ChangeNotifier {
   /// re-fetches the preview outline (see [_refreshTextPreview]) since any
   /// of those can change the actual glyph geometry. Reversible, the same
   /// PATCH-to-the-old-values undo shape used throughout this file.
+  ///
+  /// Unlike most edits here, one asked for while another is running waits
+  /// its turn instead of being dropped: the text panel's fields follow each
+  /// other quickly, and what the user typed must not vanish.
   Future<void> setTextProperties(
     String textId, {
     String? content,
@@ -19279,9 +19283,18 @@ class SketchController extends ChangeNotifier {
     double? size,
     double? rotationDegrees,
   }) async {
-    if (_busy || _sketchId == null) return;
+    while (_busy) {
+      await _untilFree();
+    }
+    if (_sketchId == null) return;
     final text = texts[textId];
     if (text == null) return;
+    // The edit waited for may already have set some of these.
+    if (content == text.content) content = null;
+    if (font == text.font) font = null;
+    if (size == text.size) size = null;
+    if (rotationDegrees == text.rotationDegrees) rotationDegrees = null;
+    if (content == null && font == null && size == null && rotationDegrees == null) return;
     final oldContent = text.content;
     final oldFont = text.font;
     final oldSize = text.size;
@@ -19304,6 +19317,7 @@ class SketchController extends ChangeNotifier {
         anchorPointId: updated.anchorPointId,
         rotationDegrees: updated.rotationDegrees,
         construction: updated.construction,
+        previewContoursRelative: text.previewContoursRelative, // the old letters stay drawn until the new ones arrive
       );
       _pushUndo(() async {
         final reverted = await _api.updateText(
@@ -20782,6 +20796,19 @@ class SketchController extends ChangeNotifier {
   Future<void> resolve() async {
     if (_busy || _sketchId == null) return;
     await _runGuarded(() => _solveAndTrackDof());
+  }
+
+  /// Completes when the edit now running has finished. Another waiter may have started one since, so check [_busy] again.
+  Future<void> _untilFree() {
+    final free = Completer<void>();
+    late final VoidCallback check;
+    check = () {
+      if (_busy) return;
+      removeListener(check);
+      free.complete();
+    };
+    addListener(check);
+    return free.future;
   }
 
   Future<void> _runGuarded(Future<void> Function() body) async {

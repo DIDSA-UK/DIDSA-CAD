@@ -60,8 +60,9 @@ class Profile:
     identify exactly which glyph/wire `app.document.extrude.
     wire_for_profile` should re-derive the *exact* (non-tessellated)
     curve for. `text_hole_index` is None for a contour's own outer loop,
-    or the index into that contour's own holes for one of its
-    `inner_loops`.
+    or the index into that contour's own holes for one of its holes
+    (which is an outer profile itself when the glyph is a hole: the
+    middle of an "o" cut in a plate).
     """
 
     sketch_id: str
@@ -298,6 +299,11 @@ def _classify_nesting(sketch: Sketch, loops: list[Profile]) -> ProfileDetectionR
     rejected outright as ProfileStatus.INVALID_NESTING - deferred per the
     prompt's explicit scope, and not distinguishable here from genuinely
     self-intersecting/overlapping geometry, so it is treated the same way.
+    **Except where Text is involved**, which nests deeper as a matter of
+    course: the middle of an "o" inside a rectangle, the "c" in "©", the dot
+    in some fonts' zero. There, material and gap alternate with depth - a
+    loop inside an odd number of others is a hole of the smallest of them,
+    one inside an even number is an outer profile of its own (an island).
 
     A loop whose *centroid* lies inside a single larger loop is only a
     valid hole if its *entire* boundary does too (checked by
@@ -311,31 +317,53 @@ def _classify_nesting(sketch: Sketch, loops: list[Profile]) -> ProfileDetectionR
     (some triangles tessellate, some don't) instead of a clean rejection.
     This was caught by real on-device testing, not anticipated up front.
     """
-    centroids = [_loop_centroid(sketch, loop) for loop in loops]
+    # A glyph arrives with its own holes attached. Every one is classified afresh here, along with everything else, or whatever lies inside
+    # it would be taken for a second hole in the glyph.
+    glyph_holes = [hole for loop in loops for hole in loop.inner_loops]
+    for loop in loops:
+        loop.inner_loops = []
+    loops = [*loops, *glyph_holes]
+
+    inside_points = [_point_for_nesting(sketch, loop) for loop in loops]
     areas = [_loop_area(sketch, loop) for loop in loops]
+    bounds = [_text_bounds(loop) for loop in loops]
+    # Smallest container first: the one a loop is directly inside.
     containing_indices = [
-        [
-            j
-            for j, container in enumerate(loops)
-            if j != i and areas[j] > areas[i] and _loop_contains_point(sketch, container, centroid)
-        ]
-        for i, centroid in enumerate(centroids)
+        sorted(
+            (
+                j
+                for j, container in enumerate(loops)
+                if j != i
+                and areas[j] > areas[i]
+                and _in_bounds(bounds[j], point)
+                and _loop_contains_point(sketch, container, point)
+            ),
+            key=lambda j: areas[j],
+        )
+        for i, point in enumerate(inside_points)
     ]
 
-    if any(len(containers) >= 2 for containers in containing_indices):
+    if any(
+        len(containers) >= 2 and not any(_is_text_profile(loops[j]) for j in (i, *containers))
+        for i, containers in enumerate(containing_indices)
+    ):
         return ProfileDetectionResult(
             status=ProfileStatus.INVALID_NESTING,
             detail="A hole nested inside another hole is not supported.",
         )
 
     for loop, containers in zip(loops, containing_indices):
-        if containers and not _loop_fully_contains(sketch, loops[containers[0]], loop):
+        if (
+            containers
+            and not _same_text(loops[containers[0]], loop)  # a font's own outlines are taken as they are
+            and not _loop_fully_contains(sketch, loops[containers[0]], loop)
+        ):
             return ProfileDetectionResult(
                 status=ProfileStatus.OVERLAPPING_LOOPS,
                 detail="An inner loop's boundary is not fully contained within its outer loop.",
             )
 
-    outer_loops = [loop for loop, containers in zip(loops, containing_indices) if not containers]
+    outer_loops = [loop for loop, containers in zip(loops, containing_indices) if len(containers) % 2 == 0]
     if not outer_loops:
         return ProfileDetectionResult(
             status=ProfileStatus.INVALID_NESTING,
@@ -343,7 +371,7 @@ def _classify_nesting(sketch: Sketch, loops: list[Profile]) -> ProfileDetectionR
         )
 
     for loop, containers in zip(loops, containing_indices):
-        if containers:
+        if len(containers) % 2 == 1:
             loops[containers[0]].inner_loops.append(loop)
 
     if len(outer_loops) == 1:
@@ -385,6 +413,32 @@ def _profile_vertices(sketch: Sketch, profile: Profile) -> list[tuple[float, flo
         if isinstance(entity, Arc):
             vertices.extend(_arc_interior_points(sketch, entity, point_id, profile.point_ids[(i + 1) % count]))
     return vertices
+
+
+def _same_text(a: Profile, b: Profile) -> bool:
+    return _is_text_profile(a) and _is_text_profile(b) and a.line_ids == b.line_ids
+
+
+def _point_for_nesting(sketch: Sketch, profile: Profile) -> tuple[float, float]:
+    """The point that stands for `profile` when asking which loops it is inside. A glyph is often hollow or bent ("C", "L"), so the middle of
+    it can lie outside it; one of its own corners cannot."""
+    return profile.text_vertices[0] if _is_text_profile(profile) else _loop_centroid(sketch, profile)
+
+
+Bounds = tuple[float, float, float, float]
+
+
+def _text_bounds(profile: Profile) -> Bounds | None:
+    """A glyph loop's bounding box (None for any other loop): it spares a long text nearly all of its pair-by-pair polygon tests."""
+    if not _is_text_profile(profile):
+        return None
+    xs = [x for x, _y in profile.text_vertices]
+    ys = [y for _x, y in profile.text_vertices]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _in_bounds(bounds: Bounds | None, point: tuple[float, float]) -> bool:
+    return bounds is None or (bounds[0] <= point[0] <= bounds[2] and bounds[1] <= point[1] <= bounds[3])
 
 
 _ARC_SAMPLES_PER_RADIAN = 8
@@ -635,13 +689,10 @@ def _ellipse_profile(sketch: Sketch, ellipse: Ellipse) -> Profile:
 
 def _text_profile(sketch: Sketch, text: TextEntity) -> list[Profile]:
     """Every one of `text`'s own glyph contours, each already a fully-
-    formed outer-loop-with-its-own-holes `Profile` - OCCT's own font-to-
-    BRep conversion resolves each glyph's own nesting itself (confirmed
-    by direct on-device testing: e.g. "o" -> one Face with 2 wires, an
-    outer ring and its own inner counter - see `text_geometry`'s own
-    docstring), so nothing here needs to reimplement point-in-polygon
-    hole detection for a single Text entity's own glyphs the way
-    `_classify_nesting` does for *unrelated* loops. Folded into
+    formed outer-loop-with-its-own-holes `Profile` (OCCT's own font-to-
+    BRep conversion gives e.g. "o" as one Face with 2 wires), which is the
+    whole answer for a lone glyph. With anything else in the sketch,
+    `_classify_nesting` sorts the holes afresh with the rest. Folded into
     `detect_profile`'s top-level loop list exactly like
     `_circle_profile`/`_ellipse_profile`'s single loop each, just
     potentially many per Text entity instead of exactly one - nesting a
