@@ -875,6 +875,8 @@ TextVerticalAlign = Literal["baseline", "top", "middle", "bottom"]
 TextLetterSpacing = Annotated[float, Field(ge=-50, le=500)]
 # Times the font's own line height.
 TextLineSpacing = Annotated[float, Field(ge=0.5, le=5)]
+# The curves the text follows, each joined to the next: Lines, Arcs, Circles, Ellipses, EllipseArcs and Splines of the same sketch.
+TextPathEntityIds = Annotated[list[str], Field(max_length=200)]
 
 
 class TextCreate(_NumberedCreate):
@@ -888,7 +890,12 @@ class TextCreate(_NumberedCreate):
 
     `mirrored` reverses the finished block left to right about the anchor, before `rotation_degrees` turns it; `align` means what it does
     without it. The router also refuses `bold` / `italic` where the font has no such cut, and characters no font has. The latter
-    not with a `number`, which an undo sends: it brings back a text from a file, characters and all."""
+    not with a `number`, which an undo sends: it brings back a text from a file, characters and all.
+
+    With `path_entity_ids` the text follows those curves, from the first to the last (one alone: a Line or a Spline from its start to its
+    end, any other clockwise). It is where they come nearest to the anchor, `align` says which end of it is there, and `rotation_degrees` is
+    not used. `path_reversed`: the other way along, and so on the other side. `path_spread`: the letters evenly over the whole of it. The
+    router refuses curves that are not joined, and with curves also `mirrored` and a line break."""
 
     content: TextContent
     anchor_point_id: str
@@ -903,6 +910,9 @@ class TextCreate(_NumberedCreate):
     letter_spacing: TextLetterSpacing = 0.0
     line_spacing: TextLineSpacing = 1.0
     mirrored: bool = False
+    path_entity_ids: TextPathEntityIds = []
+    path_reversed: bool = False
+    path_spread: bool = False
 
 
 class TextResponse(_NumberedResponse):
@@ -923,6 +933,9 @@ class TextResponse(_NumberedResponse):
     letter_spacing: float = 0.0
     line_spacing: float = 1.0
     mirrored: bool = False
+    path_entity_ids: list[str] = []
+    path_reversed: bool = False
+    path_spread: bool = False
 
 
 class TextUpdate(BaseModel):
@@ -944,6 +957,9 @@ class TextUpdate(BaseModel):
     letter_spacing: TextLetterSpacing | None = None
     line_spacing: TextLineSpacing | None = None
     mirrored: bool | None = None
+    path_entity_ids: TextPathEntityIds | None = None
+    path_reversed: bool | None = None
+    path_spread: bool | None = None
 
 
 class TextFontResponse(BaseModel):
@@ -968,6 +984,14 @@ class TextContourResponse(BaseModel):
     holes: list[list[tuple[float, float]]] = []
 
 
+class TextPathPlaceResponse(BaseModel):
+    """A place on the curve a text follows, and the curve it is on."""
+
+    entity_id: str
+    x: float
+    y: float
+
+
 class TextPreviewResponse(BaseModel):
     """A Text entity's full tessellated outline - one `TextContourResponse`
     per separate piece of a letter, or of letters that overlap (see `app.sketch.profile._text_profile`) - for client
@@ -976,10 +1000,14 @@ class TextPreviewResponse(BaseModel):
     real server-tessellated outline instead of approximating one).
 
     `box`: the corners of the block of text, placed and turned: bottom left, bottom right, top right, top left as the text reads (a mirrored
-    text's "left" is on the right). As wide as the longest line, from the last line's baseline to the top of the first line's capitals."""
+    text's "left" is on the right). As wide as the longest line, from the last line's baseline to the top of the first line's capitals.
+    Null for a text that follows a curve.
+
+    `path_place`: for such a text, where on the curve it is: the place nearest to its anchor. A client can put the anchor there."""
 
     contours: list[TextContourResponse]
-    box: list[tuple[float, float]]
+    box: list[tuple[float, float]] | None
+    path_place: TextPathPlaceResponse | None = None
 
 
 SketchEntityResponse = Union[

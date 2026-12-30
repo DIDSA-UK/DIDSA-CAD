@@ -193,6 +193,7 @@ from app.sketch.schemas import (
     TextContourResponse,
     TextCreate,
     TextFontResponse,
+    TextPathPlaceResponse,
     TextPreviewResponse,
     TextResponse,
     TextUpdate,
@@ -210,6 +211,7 @@ from app.sketch.store import get_sketch_or_404 as _get_sketch_or_404
 from app.sketch.text_fonts import FONT_ALLOWLIST
 from app.sketch.text_geometry import place_local_point, text_to_polygons
 from app.sketch.text_layout import MAX_SIZE, MIN_SIZE, TextStyle, lay_out
+from app.sketch.text_path import path_of, place_on_path, placed_text
 
 # `bind_session_id` (not "default" for every caller) is what keeps this
 # router's Sketch state from being shared across every connection to the
@@ -520,6 +522,9 @@ def _text_response(sketch: Sketch, text: TextEntity) -> TextResponse:
         letter_spacing=text.letter_spacing,
         line_spacing=text.line_spacing,
         mirrored=text.mirrored,
+        path_entity_ids=text.path_entity_ids,
+        path_reversed=text.path_reversed,
+        path_spread=text.path_spread,
     )
 
 
@@ -1735,12 +1740,25 @@ def _refuse_undrawable_text(style: TextStyle, *, allow_missing: bool = False) ->
         raise HTTPException(status_code=422, detail=detail)
 
 
+def _refuse_text_path(sketch: Sketch, text: TextEntity) -> None:
+    """422 for curves that are not joined, or are none, and for what a text on a curve cannot have."""
+    if path_of(sketch, text) is None:
+        detail = {"type": "text_path_not_joined", "message": "A text can only follow curves that are joined end to end."}
+        raise HTTPException(status_code=422, detail=detail)
+    if text.mirrored:
+        raise HTTPException(status_code=422, detail="A text that follows a curve cannot be mirrored")
+    if "\n" in text.content:
+        raise HTTPException(status_code=422, detail="A text that follows a curve has only one line")
+
+
 def _text_from(sketch: Sketch, payload: TextCreate) -> TextEntity:
     """The Text that `payload` describes, not in the sketch yet."""
     if payload.anchor_point_id not in sketch.points:
         raise HTTPException(status_code=404, detail="A point it uses is no longer in the sketch")
     text = TextEntity(id="", **payload.model_dump(exclude={"number"}))
     _refuse_undrawable_text(text.style(), allow_missing=payload.number is not None)
+    if text.path_entity_ids and payload.number is None:  # an undo brings back a text whose curve is gone, too
+        _refuse_text_path(sketch, text)
     return text
 
 
@@ -1771,8 +1789,12 @@ def update_text(sketch_id: str, text_id: str, payload: TextUpdate) -> TextRespon
     text = _get_text_or_404(sketch, text_id)
     changes = payload.model_dump(exclude_none=True)
     # Only when these change: a file may hold a text this server cannot draw all of, which can still be turned or resized.
+    changed = dataclasses.replace(text, **changes)
     if changes.keys() & {"content", "font", "bold", "italic"}:
-        _refuse_undrawable_text(dataclasses.replace(text, **changes).style())
+        _refuse_undrawable_text(changed.style())
+    # A text whose curve has been deleted still names it, and is straight: it may have all that a straight one may.
+    if changes.get("path_entity_ids") or (changes.keys() & {"content", "mirrored"} and path_of(sketch, changed)):
+        _refuse_text_path(sketch, changed)
     for name, value in changes.items():
         setattr(text, name, value)
     return _text_response(sketch, text)
@@ -1787,15 +1809,16 @@ def delete_text(sketch_id: str, text_id: str) -> DeleteEntityResponse:
 
 
 def _text_preview(sketch: Sketch, text: TextEntity) -> TextPreviewResponse:
-    anchor = sketch.points[text.anchor_point_id]
+    where = placed_text(sketch, text)
 
     def placed(local: tuple[float, float]) -> tuple[float, float]:
-        return place_local_point(anchor.x, anchor.y, text.rotation_degrees, local[0], local[1])
+        return place_local_point(where.x, where.y, where.rotation_degrees, local[0], local[1])
 
     try:
-        contours, box = text_to_polygons(text.style()), lay_out(text.style()).box
+        contours, box = text_to_polygons(where.style), lay_out(where.style).box
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    place = place_on_path(sketch, text)
     return TextPreviewResponse(
         contours=[
             TextContourResponse(
@@ -1804,7 +1827,8 @@ def _text_preview(sketch: Sketch, text: TextEntity) -> TextPreviewResponse:
             )
             for outer, holes in contours
         ],
-        box=[placed(corner) for corner in box],
+        box=[placed(corner) for corner in box] if box else None,
+        path_place=TextPathPlaceResponse(entity_id=place[0], x=place[1], y=place[2]) if place else None,
     )
 
 

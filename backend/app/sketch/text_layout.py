@@ -9,10 +9,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import uharfbuzz as hb
 
 from app.sketch.text_fonts import FONT_ALLOWLIST, SYMBOL_FONT_FILE
+
+if TYPE_CHECKING:
+    from app.sketch.text_path import TextPath
 
 _FONTS_DIR = Path(__file__).parent / "fonts"
 
@@ -38,7 +42,10 @@ _ALIGN = {"left": 0.0, "center": 0.5, "right": 1.0}
 @dataclass(frozen=True)
 class TextStyle:
     """Everything that shapes a Text, and nothing that places it (`TextEntity.style`). What each field means, and its limits:
-    `app.sketch.schemas.TextCreate`."""
+    `app.sketch.schemas.TextCreate`.
+
+    `path`: the curve the text follows, seen from its anchor (`app.sketch.text_path.placed_text` fills it in). It is here as it is now, not
+    as the ids of its curves, because everything made of a text is cached by its style."""
 
     content: str
     font: str
@@ -50,6 +57,8 @@ class TextStyle:
     letter_spacing: float = 0.0
     line_spacing: float = 1.0
     mirrored: bool = False
+    path: "TextPath | None" = None
+    path_spread: bool = False
 
 
 @dataclass(frozen=True)
@@ -58,12 +67,12 @@ class TextLayout:
     two run opposite ways round.
 
     `box`: bottom left, bottom right, top right, top left as the text reads, from the last line's baseline to the top of the first line's
-    capitals, and as wide as the longest line.
+    capitals, and as wide as the longest line. None for a text that follows a path.
 
     `missing`: the characters neither the font nor the symbol font has, each once. They are left out."""
 
     letters: tuple[tuple[Outline, ...], ...]
-    box: tuple[Point2, Point2, Point2, Point2]
+    box: tuple[Point2, Point2, Point2, Point2] | None
     missing: tuple[str, ...]
 
 
@@ -213,26 +222,31 @@ def _runs(line: str, font: _Font, symbols: _Font, missing: dict[str, None]) -> l
 
 @dataclass(frozen=True)
 class _PlacedGlyph:
+    """`letter`: which of its line's letters it is part of. An accent can be a glyph of its own."""
+
     file: str
     glyph: int
     scale: float
     x: float
     y: float
+    letter: int
 
 
 @dataclass(frozen=True)
 class _Line:
     """A line of text with its first letter at 0. `left` and `right` are the ends of its letters' widths: 0 and their sum, but letters set
-    closer than they are wide can pass each other."""
+    closer than they are wide can pass each other. `letters`: where each one's width starts and ends, spaces included."""
 
     glyphs: tuple[_PlacedGlyph, ...]
     left: float
     right: float
+    letters: tuple[tuple[float, float], ...]
 
 
 def _lay_out_line(runs: list[_Run], style: TextStyle) -> _Line:
     gap = style.letter_spacing / 100 * style.size
     glyphs: list[_PlacedGlyph] = []
+    letters: list[tuple[float, float]] = []
     x = left = right = 0.0
     first = True
     for run in runs:
@@ -249,11 +263,38 @@ def _lay_out_line(runs: list[_Run], style: TextStyle) -> _Line:
                 if not first:
                     x += gap
                 first, cluster = False, info.cluster
-            glyphs.append(_PlacedGlyph(font.file, info.codepoint, scale, x + position.x_offset * scale, position.y_offset * scale))
+                letters.append((x, x))
+            glyphs.append(
+                _PlacedGlyph(font.file, info.codepoint, scale, x + position.x_offset * scale, position.y_offset * scale, len(letters) - 1)
+            )
             left = min(left, x)
             x += position.x_advance * scale
             right = max(right, x)
-    return _Line(tuple(glyphs), left, right)
+            letters[-1] = (letters[-1][0], x)
+    return _Line(tuple(glyphs), left, right, tuple(letters))
+
+
+def _places_along(line: _Line, style: TextStyle) -> list[tuple[float, float, float]]:
+    """For each letter of `line` the place on `style.path` that the middle of its width goes to, and which way the path runs there. The text
+    is where the path is nearest to the anchor, and `align` says which end of it is there."""
+    path, along = style.path, _ALIGN[style.align]
+    at = path.nearest(0.0, 0.0)
+    if not style.path_spread:
+        start = at - line.left - along * (line.right - line.left)
+        return [path.at(start + (left + right) / 2) for left, right in line.letters]
+    # The room the letters leave, shared out between them: round a closed path also between the last and the first.
+    widths = [right - left for left, right in line.letters]
+    gaps = len(widths) if path.closed else len(widths) - 1
+    gap = (path.length - sum(widths)) / gaps if gaps else 0.0
+    if path.closed:
+        start = at - along * (path.length - gap)
+    else:
+        start = 0.0 if gaps else (path.length - sum(widths)) / 2
+    places = []
+    for width in widths:
+        places.append(path.at(start + width / 2))
+        start += width + gap
+    return places
 
 
 def _font_file(style: TextStyle) -> str:
@@ -294,13 +335,20 @@ def lay_out(style: TextStyle) -> TextLayout:
     for index, line in enumerate(lines):
         shift_x = -line.left - along * (line.right - line.left)
         shift_y = -index * line_height - anchor_y
+        places = _places_along(line, style) if style.path else None
         for placed in line.glyphs:
-            outlines = tuple(
-                _place(outline, placed.scale, placed.x + shift_x, placed.y + shift_y, flip) for outline in _glyph_outlines(placed.file, placed.glyph)
-            )
+            glyph = _glyph_outlines(placed.file, placed.glyph)
+            if places:
+                left, right = line.letters[placed.letter]
+                at = places[placed.letter]
+                outlines = tuple(_place_at(o, placed.scale, placed.x - (left + right) / 2, placed.y + shift_y, at) for o in glyph)
+            else:
+                outlines = tuple(_place(o, placed.scale, placed.x + shift_x, placed.y + shift_y, flip) for o in glyph)
             if outlines:
                 letters.append(outlines)
 
+    if style.path:
+        return TextLayout(tuple(letters), None, tuple(missing))
     width = max(line.right - line.left for line in lines)
     x0, x1 = flip * -along * width, flip * (1 - along) * width
     y0, y1 = last_baseline - anchor_y, style.size - anchor_y
@@ -309,3 +357,12 @@ def lay_out(style: TextStyle) -> TextLayout:
 
 def _place(outline: Outline, scale: float, dx: float, dy: float, flip: float) -> Outline:
     return tuple(tuple((flip * (x * scale + dx), y * scale + dy) for x, y in segment) for segment in outline)
+
+
+def _place_at(outline: Outline, scale: float, dx: float, dy: float, place: tuple[float, float, float]) -> Outline:
+    """As `_place`, then turned to stand on a path at `place`."""
+    x0, y0, direction = place
+    cos, sin = math.cos(direction), math.sin(direction)
+    return tuple(
+        tuple((x0 + u * cos - v * sin, y0 + u * sin + v * cos) for u, v in segment) for segment in _place(outline, scale, dx, dy, 1.0)
+    )

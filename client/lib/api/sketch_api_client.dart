@@ -1037,6 +1037,15 @@ class TextFields {
   final bool mirrored;
   final double rotationDegrees;
 
+  /// The curves the text follows, each joined to the next. Empty: it is straight.
+  final List<String> pathEntityIds;
+
+  /// The other way along the curves, and so on their other side.
+  final bool pathReversed;
+
+  /// The letters evenly over the whole of the curves.
+  final bool pathSpread;
+
   const TextFields({
     required this.content,
     this.font = 'Open Sans',
@@ -1049,6 +1058,9 @@ class TextFields {
     this.lineSpacing = 1,
     this.mirrored = false,
     this.rotationDegrees = 0,
+    this.pathEntityIds = const [],
+    this.pathReversed = false,
+    this.pathSpread = false,
   });
 
   factory TextFields.fromJson(Map<String, dynamic> json) => TextFields(
@@ -1063,6 +1075,9 @@ class TextFields {
         lineSpacing: (json['line_spacing'] as num?)?.toDouble() ?? 1,
         mirrored: json['mirrored'] as bool? ?? false,
         rotationDegrees: (json['rotation_degrees'] as num?)?.toDouble() ?? 0,
+        pathEntityIds: (json['path_entity_ids'] as List?)?.cast<String>() ?? const [],
+        pathReversed: json['path_reversed'] as bool? ?? false,
+        pathSpread: json['path_spread'] as bool? ?? false,
       );
 
   Map<String, Object> toJson() => {
@@ -1077,6 +1092,9 @@ class TextFields {
         'line_spacing': lineSpacing,
         'mirrored': mirrored,
         'rotation_degrees': rotationDegrees,
+        'path_entity_ids': pathEntityIds,
+        'path_reversed': pathReversed,
+        'path_spread': pathSpread,
       };
 
   /// The fields that differ from [old], by their names in the API: what an update sends.
@@ -1084,8 +1102,13 @@ class TextFields {
     final before = old.toJson();
     return {
       for (final entry in toJson().entries)
-        if (before[entry.key] != entry.value) entry.key: entry.value,
+        if (!_same(before[entry.key]!, entry.value)) entry.key: entry.value,
     };
+  }
+
+  static bool _same(Object a, Object b) {
+    if (a is! List || b is! List) return a == b;
+    return a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((same) => same);
   }
 
   /// These fields with [changes] (named as in [toJson]) made.
@@ -1095,7 +1118,7 @@ class TextFields {
   bool operator ==(Object other) => other is TextFields && other.changesFrom(this).isEmpty;
 
   @override
-  int get hashCode => Object.hashAll(toJson().values);
+  int get hashCode => Object.hashAll([for (final value in toJson().values) value is List ? Object.hashAll(value) : value]);
 
   @override
   String toString() => 'TextFields(${toJson()})';
@@ -1165,14 +1188,21 @@ class TextPreviewDto {
   final List<TextContourDto> contours;
 
   /// The block's four corners: bottom left, bottom right, top right, top left as the text reads (a mirrored text's "left" is on the
-  /// right).
+  /// right). Empty for a text that follows a curve.
   final List<(double, double)> box;
 
-  const TextPreviewDto({required this.contours, this.box = const []});
+  /// For such a text, the place on the curve it is at (the nearest to its anchor), and which curve that is.
+  final ({String entityId, double x, double y})? pathPlace;
+
+  const TextPreviewDto({required this.contours, this.box = const [], this.pathPlace});
 
   factory TextPreviewDto.fromJson(Map<String, dynamic> json) => TextPreviewDto(
         contours: (json['contours'] as List).map((e) => TextContourDto.fromJson(e as Map<String, dynamic>)).toList(),
         box: (json['box'] as List?)?.map(TextContourDto._point).toList() ?? const [],
+        pathPlace: switch (json['path_place']) {
+          {'entity_id': final String id, 'x': final num x, 'y': final num y} => (entityId: id, x: x.toDouble(), y: y.toDouble()),
+          _ => null,
+        },
       );
 }
 
@@ -4078,13 +4108,15 @@ class SketchApiClient {
   Future<ConstraintDto> createPointOnLineConstraint(
     String sketchId,
     String pointId,
-    String lineId,
-  ) =>
+    String lineId, {
+    int? number,
+  }) =>
       _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/constraints'),
               headers: _headers,
               body: jsonEncode({
+                if (number != null) 'number': number,
                 'type': 'point_on_line',
                 'point_id': pointId,
                 'line_id': lineId,
@@ -4099,13 +4131,15 @@ class SketchApiClient {
   Future<ConstraintDto> createPointOnCircleConstraint(
     String sketchId,
     String pointId,
-    String circleOrArcId,
-  ) =>
+    String circleOrArcId, {
+    int? number,
+  }) =>
       _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/constraints'),
               headers: _headers,
               body: jsonEncode({
+                if (number != null) 'number': number,
                 'type': 'point_on_circle',
                 'point_id': pointId,
                 'circle_or_arc_id': circleOrArcId,
@@ -4120,13 +4154,15 @@ class SketchApiClient {
   Future<ConstraintDto> createPointOnEllipseConstraint(
     String sketchId,
     String pointId,
-    String ellipseId,
-  ) =>
+    String ellipseId, {
+    int? number,
+  }) =>
       _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/constraints'),
               headers: _headers,
               body: jsonEncode({
+                if (number != null) 'number': number,
                 'type': 'point_on_ellipse',
                 'point_id': pointId,
                 'ellipse_id': ellipseId,

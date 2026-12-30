@@ -469,11 +469,30 @@ class _FakeBackend {
 
   /// A deterministic fake answer for [text]'s preview endpoints - its box, one rectangle sized from its content length/size and
   /// placed relative to its anchor Point by its alignment and rotation, as the real backend does, also given as the one outline.
+  ///
+  /// On a curve: a square of its size at the place on it nearest to the anchor. Straight if the curve is gone.
   Map<String, dynamic> textPreview(Map<String, dynamic> text) {
     final anchor = points[text['anchor_point_id'] as String]!;
     final ax = (anchor['x'] as num).toDouble();
     final ay = (anchor['y'] as num).toDouble();
     final size = (text['size'] as num).toDouble();
+    if (_placeOnPath((text['path_entity_ids'] as List?)?.cast<String>() ?? const [], ax, ay) case (final id, final x, final y)?) {
+      return {
+        'contours': [
+          {
+            'outer': [
+              [x, y],
+              [x + size, y],
+              [x + size, y + size],
+              [x, y + size],
+            ],
+            'holes': <List<List<double>>>[],
+          },
+        ],
+        'box': null,
+        'path_place': {'entity_id': id, 'x': x, 'y': y},
+      };
+    }
     final width = (text['content'] as String).length * size * 0.6;
     final rotation = (text['rotation_degrees'] as num).toDouble() * math.pi / 180;
     final cosR = math.cos(rotation);
@@ -492,6 +511,26 @@ class _FakeBackend {
     };
   }
 
+  (String, double, double)? _placeOnPath(List<String> path, double x, double y) {
+    if (path.isEmpty || !path.every((id) => circles.containsKey(id) || arcs.containsKey(id) || lines.containsKey(id))) return null;
+    Offset at(Object? pointId) => Offset((points[pointId]!['x'] as num).toDouble(), (points[pointId]!['y'] as num).toDouble());
+    final from = Offset(x, y);
+    Offset nearest(String id) {
+      if (circles[id] case final circle?) {
+        final center = at(circle['center_point_id']);
+        return center + (from - center) / (from - center).distance * (at(circle['radius_point_id']) - center).distance;
+      }
+      if (arcs[id] case final arc?) return at(arc['start_point_id']);
+      final (start, end) = (at(lines[id]!['start_point_id']), at(lines[id]!['end_point_id']));
+      final along = end - start;
+      final t = ((from - start).dx * along.dx + (from - start).dy * along.dy) / along.distanceSquared;
+      return start + along * t.clamp(0.0, 1.0);
+    }
+
+    final id = path.reduce((a, b) => (nearest(b) - from).distance < (nearest(a) - from).distance ? b : a);
+    return (id, nearest(id).dx, nearest(id).dy);
+  }
+
   /// A Text's fields with the server's defaults, over which a create body is laid.
   static const Map<String, dynamic> textDefaults = {
     'font': 'Open Sans',
@@ -504,6 +543,9 @@ class _FakeBackend {
     'line_spacing': 1.0,
     'mirrored': false,
     'rotation_degrees': 0.0,
+    'path_entity_ids': <String>[],
+    'path_reversed': false,
+    'path_spread': false,
     'construction': false,
   };
 
@@ -9406,6 +9448,9 @@ void main() {
     'line_spacing': 1.4,
     'mirrored': true,
     'rotation_degrees': 30.0,
+    'path_entity_ids': <String>['gone'],
+    'path_reversed': true,
+    'path_spread': true,
   };
 
   Future<String> placeText() async {
@@ -9456,6 +9501,445 @@ void main() {
 
     expect(controller.textFonts.map((font) => font.name), ['Open Sans', 'Aldrich']);
     expect(backend.requestLog, ['GET /sketch/text-fonts']);
+  });
+
+  group('a Text that follows a curve', () {
+    const radius = 1.0;
+
+    /// Where the letters are drawn: the corner the fake server puts at the place on the curve.
+    Offset drawnAt(String textId) {
+      final (x, y) = controller.textAbsoluteContours(controller.texts[textId]!)!.single.outer.first;
+      return Offset(x, y);
+    }
+
+    Offset anchorOf(String textId) {
+      final anchor = controller.points[controller.texts[textId]!.anchorPointId]!;
+      return Offset(anchor.x, anchor.y);
+    }
+
+    Iterable<PointOnCircleConstraintDto> pinsOf(String textId) => controller.constraints.values
+        .whereType<PointOnCircleConstraintDto>()
+        .where((pin) => pin.pointId == controller.texts[textId]!.anchorPointId);
+
+    Future<String> placeTextAt(double x, double y) async {
+      controller.selectDrawTool(SketchTool.text);
+      await controller.handleCanvasTap(x, y);
+      return controller.texts.keys.last;
+    }
+
+    /// A circle of radius 50 round (100, 100).
+    Future<String> drawCircle() async {
+      controller.selectDrawTool(SketchTool.circle);
+      await controller.handleCanvasTap(100, 100);
+      await controller.handleCanvasTap(150, 100);
+      controller.exitToSelectMode();
+      return controller.circles.keys.last;
+    }
+
+    /// Lines end to end through [places].
+    Future<List<String>> drawLines(List<Offset> places) async {
+      final before = controller.lines.keys.toSet();
+      controller.selectDrawTool(SketchTool.line);
+      for (final place in places) {
+        await controller.handleCanvasTap(place.dx, place.dy);
+      }
+      controller.exitToSelectMode();
+      return [
+        for (final id in controller.lines.keys)
+          if (!before.contains(id)) id,
+      ];
+    }
+
+    test('choosing a circle puts the anchor on it and pins it there, and one undo takes it all back', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      final depth = controller.undoDepth;
+
+      expect(await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]}), isTrue);
+
+      expect(anchorOf(textId), offsetMoreOrLessEquals(const Offset(100, 150)));
+      expect(drawnAt(textId), offsetMoreOrLessEquals(const Offset(100, 150)));
+      expect(pinsOf(textId).single.circleOrArcId, circle);
+      expect(controller.textBox(controller.texts[textId]!), isNull);
+      expect(controller.undoDepth, depth + 1);
+
+      await controller.undo();
+
+      expect(anchorOf(textId), const Offset(100, 170));
+      expect(drawnAt(textId), const Offset(100, 170));
+      expect(pinsOf(textId), isEmpty);
+      expect(controller.texts[textId]!.fields.pathEntityIds, isEmpty);
+      expect(backend.texts[textId]!['path_entity_ids'], isEmpty);
+    });
+
+    test('taking the curve off takes the pin off, and undo brings both back', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[]});
+
+      expect(pinsOf(textId), isEmpty);
+      expect(controller.textBox(controller.texts[textId]!), isNotNull);
+
+      await controller.undo();
+
+      expect(pinsOf(textId), hasLength(1));
+      expect(controller.texts[textId]!.fields.pathEntityIds, [circle]);
+    });
+
+    test('an anchor that something else uses stays where it is', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      final anchorId = controller.texts[textId]!.anchorPointId;
+      await drawLines(const [Offset(100, 170), Offset(200, 200)]);
+      expect(controller.lines.values.last.startPointId, anchorId);
+
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+
+      expect(anchorOf(textId), const Offset(100, 170));
+      expect(pinsOf(textId), isEmpty);
+      expect(drawnAt(textId), offsetMoreOrLessEquals(const Offset(100, 150)));
+    });
+
+    test('sliding the anchor, and changing the curve, move the letters after the drop', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+      final anchorId = controller.texts[textId]!.anchorPointId;
+
+      expect(controller.beginPointDrag(anchorId, originX: 100, originY: 150), isTrue);
+      await controller.updatePointDrag(150, 100);
+      expect(drawnAt(textId), offsetMoreOrLessEquals(const Offset(100, 150))); // not off its curve with the cursor
+      await controller.endPointDrag();
+
+      expect(drawnAt(textId), offsetMoreOrLessEquals(anchorOf(textId), epsilon: 1e-3));
+      expect(drawnAt(textId), offsetMoreOrLessEquals(const Offset(150, 100), epsilon: 1));
+
+      final view = controller.circles[circle]!;
+      backend.points[view.radiusPointId]!.addAll({'x': 180.0, 'y': 100.0});
+      await controller.resolve();
+      expect((drawnAt(textId) - const Offset(100, 100)).distance, moreOrLessEquals(80));
+    });
+
+    test('a solve that moves neither the curve nor the anchor asks for nothing', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+      backend.requestLog.clear();
+
+      await controller.resolve();
+
+      expect(backend.requestLog.where((request) => request.contains('/preview')), isEmpty);
+    });
+
+    test('deleting the curve leaves the text straight, and undo puts it back on the new one', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+
+      controller.selectEntity(SketchSelection(kind: SelectionKind.circle, id: circle));
+      await controller.deleteSelected();
+
+      expect(controller.textBox(controller.texts[textId]!), isNotNull);
+      expect(pinsOf(textId), isEmpty, reason: 'nothing holds the anchor on a circle that is gone');
+
+      await controller.undo();
+
+      final restored = controller.circles.keys.single;
+      expect(restored, isNot(circle));
+      expect(controller.texts[textId]!.fields.pathEntityIds, [restored]);
+      expect(pinsOf(textId).single.circleOrArcId, restored);
+      expect(backend.texts[textId]!['path_entity_ids'], [restored]);
+      expect(controller.textBox(controller.texts[textId]!), isNull);
+    });
+
+    test('deleting the text takes what held its anchor along', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+      expect(pinsOf(textId), isNotEmpty);
+
+      controller.selectEntity(SketchSelection(kind: SelectionKind.text, id: textId));
+      await controller.deleteSelected();
+      expect(controller.constraints.values.whereType<PointOnCircleConstraintDto>(), isEmpty);
+
+      await controller.undo();
+      expect(pinsOf(controller.texts.keys.single).single.circleOrArcId, circle);
+    });
+
+    test('undoing the deletion of a text and its curve brings both back joined', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle], 'path_spread': true});
+
+      controller.selectClick = SelectClick.toggle;
+      controller.closeRibbon();
+      controller.selectEntity(SketchSelection(kind: SelectionKind.circle, id: circle));
+      controller.selectEntity(SketchSelection(kind: SelectionKind.text, id: textId));
+      await controller.deleteSelected();
+      expect(controller.texts, isEmpty);
+      await controller.undo();
+
+      expect(controller.texts.values.single.fields.pathEntityIds, [controller.circles.keys.single]);
+      expect(controller.texts.values.single.fields.pathSpread, isTrue);
+    });
+
+    test('an anchor that something else holds stays where it is', () async {
+      final circle = await drawCircle();
+      final [line] = await drawLines(const [Offset(0, 170), Offset(200, 170)]);
+      final textId = await placeTextAt(60, 170); // on the line, which holds it
+      final before = controller.constraints.values.whereType<PointOnLineConstraintDto>().single;
+      expect(before.lineId, line);
+
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+
+      expect(anchorOf(textId), const Offset(60, 170));
+      expect(pinsOf(textId), isEmpty);
+      expect(controller.constraints.values.whereType<PointOnLineConstraintDto>().single.id, before.id);
+    });
+
+    test('following a curve can still be undone once the curve was deleted and restored', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+      controller.selectEntity(SketchSelection(kind: SelectionKind.circle, id: circle));
+      await controller.deleteSelected();
+      await controller.undo();
+
+      await controller.undo();
+
+      expect(controller.errorMessage, isNull);
+      expect(controller.texts[textId]!.fields.pathEntityIds, isEmpty);
+      expect(backend.texts[textId]!['path_entity_ids'], isEmpty);
+      expect(pinsOf(textId), isEmpty);
+      expect(anchorOf(textId), const Offset(100, 170));
+    });
+
+    test('undoing a change of curve goes back to the first one, deleted and restored meanwhile', () async {
+      final first = await drawCircle();
+      final [line] = await drawLines(const [Offset(300, 0), Offset(300, 200)]);
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[first]});
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[line]});
+      controller.selectEntity(SketchSelection(kind: SelectionKind.circle, id: first));
+      await controller.deleteSelected();
+      await controller.undo();
+
+      await controller.undo();
+
+      final restored = controller.circles.keys.single;
+      expect(controller.errorMessage, isNull);
+      expect(controller.texts[textId]!.fields.pathEntityIds, [restored]);
+      expect(pinsOf(textId).single.circleOrArcId, restored);
+    });
+
+    test('a trimmed circle keeps its text, and so does the undo', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+      backend.curveTrimTargetPoint = (100.0, 150.0);
+      controller.enterTrimMode();
+      await controller.handleCanvasTap(135.4, 64.6);
+
+      final arc = controller.arcs.keys.single;
+      expect(controller.errorMessage, isNull);
+      expect(backend.texts[textId]!['path_entity_ids'], [arc]);
+      expect(pinsOf(textId).single.circleOrArcId, arc);
+
+      await controller.undo();
+
+      final restored = controller.circles.keys.single;
+      expect(backend.texts[textId]!['path_entity_ids'], [restored]);
+      expect(controller.texts[textId]!.fields.pathEntityIds, [restored]);
+      expect(pinsOf(textId).single.circleOrArcId, restored);
+      await controller.undo(); // and the choosing can still be undone
+      expect(backend.texts[textId]!['path_entity_ids'], isEmpty);
+      expect(pinsOf(textId), isEmpty);
+    });
+
+    test('a line trimmed in two keeps each text on its own half', () async {
+      final [line] = await drawLines(const [Offset(0, 0), Offset(100, 0)]);
+      final texts = [await placeTextAt(10, 40), await placeTextAt(90, 40)];
+      for (final textId in texts) {
+        await controller.setTextFields(textId, {'path_entity_ids': <String>[line]});
+      }
+      backend.splitTrimTargets = ((30.0, 0.0), (70.0, 0.0));
+      controller.enterTrimMode();
+      await controller.handleCanvasTap(50, 0);
+
+      final [first, second] = controller.lines.keys.toList();
+      expect([for (final id in texts) backend.texts[id]!['path_entity_ids']], [
+        [first],
+        [second],
+      ]);
+      expect({for (final pin in controller.constraints.values.whereType<PointOnLineConstraintDto>()) pin.lineId}, {first, second});
+
+      await controller.undo();
+
+      final restored = controller.lines.keys.single;
+      expect([for (final id in texts) backend.texts[id]!['path_entity_ids']], [
+        [restored],
+        [restored],
+      ]);
+      expect(controller.constraints.values.whereType<PointOnLineConstraintDto>().map((pin) => pin.lineId), [restored, restored]);
+    });
+
+    test('a line trimmed in two leaves the half that is joined to the other curves of a path', () async {
+      // Text on the first line, whose place along the second is past the cut: its half further out is joined to nothing.
+      final [first, second] = await drawLines(const [Offset(95, 30), Offset(0, 0), Offset(100, 0)]);
+      final textId = await placeTextAt(90, 40);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[first, second]});
+      backend.splitTrimTargets = ((30.0, 0.0), (70.0, 0.0));
+      controller.enterTrimMode();
+      await controller.handleCanvasTap(40, 0);
+
+      final half = controller.lines.values.singleWhere((line) => line.id != first && line.startPointId == controller.lines[first]!.endPointId);
+      expect(backend.texts[textId]!['path_entity_ids'], [first, half.id]);
+
+      await controller.undo();
+
+      expect(controller.lines, hasLength(2));
+      expect(backend.texts[textId]!['path_entity_ids'], [first, controller.lines.keys.singleWhere((id) => id != first)]);
+    });
+
+    test('undoing a trim makes the circle before the arc goes, on a Point the trim left unused', () async {
+      final circle = await drawCircle();
+      final radiusPointId = controller.circles[circle]!.radiusPointId;
+      final was = controller.points[radiusPointId]!;
+      backend
+        ..curveTrimTargetPoint = (100.0, 150.0)
+        ..prunedPointIdsOnNextDelete = [radiusPointId];
+      controller.enterTrimMode();
+      await controller.handleCanvasTap(135.4, 64.6);
+      expect(controller.points, isNot(contains(radiusPointId)));
+      backend.requestLog.clear();
+
+      await controller.undo();
+
+      final restored = controller.circles.values.single;
+      final radiusPoint = controller.points[restored.radiusPointId]!;
+      expect((radiusPoint.x, radiusPoint.y), (was.x, was.y));
+      final made = backend.requestLog.indexWhere((request) => request.startsWith('POST') && request.endsWith('/circles'));
+      final deleted = backend.requestLog.indexWhere((request) => request.startsWith('DELETE') && request.contains('/arcs/'));
+      expect(made, inInclusiveRange(0, deleted));
+    });
+
+    test('undoing the deletion of a whole rectangle makes its constraints once, and its text follows it again', () async {
+      controller.selectDrawTool(SketchTool.rectangle);
+      await controller.handleCanvasTap(200, 200);
+      await controller.handleCanvasTap(300, 260);
+      controller.exitToSelectMode();
+      final shape = controller.rectangles.values.single;
+      final textId = await placeTextAt(230, 300);
+      await controller.setTextFields(textId, {
+        'path_entity_ids': <String>[shape.lineIds.first],
+      });
+      Map<String, int> kinds() {
+        final counts = <String, int>{};
+        for (final constraint in backend.constraints.values) {
+          counts.update(constraint['type'] as String, (count) => count + 1, ifAbsent: () => 1);
+        }
+        return counts;
+      }
+
+      final before = kinds();
+      final places = backend.points.length;
+      controller.selectClick = SelectClick.toggle;
+      controller.closeRibbon();
+      for (final id in [...shape.cornerPointIds, shape.centerPointId!]) {
+        controller.selectEntity(SketchSelection(kind: SelectionKind.point, id: id));
+      }
+      for (final id in [...shape.lineIds, shape.diagonalLineId!, shape.diagonal2LineId!]) {
+        controller.selectEntity(SketchSelection(kind: SelectionKind.line, id: id));
+      }
+      await controller.deleteSelected();
+      expect(controller.rectangles, isEmpty);
+
+      await controller.undo();
+
+      expect(controller.errorMessage, isNull);
+      expect(kinds(), before);
+      expect(backend.points, hasLength(places), reason: 'no second centre');
+      expect(backend.texts[textId]!['path_entity_ids'], [controller.rectangles.values.single.lineIds.first]);
+    });
+
+    test('while curves are chosen, the middle of a line picked in 3D is the line', () async {
+      final [line] = await drawLines(const [Offset(0, 0), Offset(100, 0)]);
+      final textId = await placeTextAt(10, 40);
+      final picked = <List<String>>[];
+      controller.beginTextPathPick(const [], picked.add);
+      final (places, steps) = (controller.points.length, controller.undoDepth);
+
+      await controller.selectLineMidpoint(line);
+
+      expect(picked, [
+        [line],
+      ]);
+      expect((controller.points.length, controller.undoDepth), (places, steps));
+      expect(controller.texts, contains(textId));
+    });
+
+    test('an axis can be followed, but not spread over', () async {
+      final fresh = _FakeBackend()
+        ..seedSketch('sketch-axes', 'origin-axes')
+        ..seedWorldAxes('sketch-axes', 'origin-axes');
+      final onAxes = SketchController(api: SketchApiClient(httpClient: MockClient((request) async => fresh.handle(request))));
+      await onAxes.adoptSketch('sketch-axes');
+
+      expect(onAxes.hasTextPath(['x-axis-line']), isTrue);
+      expect(onAxes.canSpreadTextOver(['x-axis-line']), isFalse);
+      final [line] = await drawLines(const [Offset(0, 0), Offset(100, 0)]);
+      expect(controller.canSpreadTextOver([line]), isTrue);
+      expect(controller.canSpreadTextOver(const []), isFalse);
+    });
+
+    test('taps put joined curves on and take them off, and select nothing', () async {
+      final lines = await drawLines(const [Offset(200, 0), Offset(240, 10), Offset(280, 0), Offset(320, 30)]);
+      final [first, second, third] = lines;
+      final textId = await placeTextAt(200, 60);
+      final picked = <List<String>>[];
+      controller.beginTextPathPick(const [], picked.add);
+
+      Future<void> tap(double x, double y) => controller.handleCanvasTap(x, y, 2 * radius);
+      await tap(220, 5);
+      await tap(300, 15); // not joined to the first
+      expect(controller.errorMessage, contains('not joined'));
+      expect(picked, [
+        [first],
+      ]);
+      await tap(260, 5);
+      await tap(300, 15);
+      expect(picked.last, [first, second, third]);
+      expect(controller.selectionSet.map((s) => s.id), [first, second, third]);
+
+      await tap(260, 5); // the middle one: what is left would not be joined
+      expect(controller.errorMessage, contains('from an end'));
+      await tap(220, 5);
+      expect(picked.last, [second, third]);
+      await tap(400, 400); // nothing there
+      await tap(220, 5); // put on in front this time
+      expect(picked.last, [first, second, third]);
+      expect(picked, hasLength(5));
+
+      controller.closeTextBar();
+      expect(controller.selection?.id, textId);
+      expect(controller.isPickingTextPath, isFalse);
+      await tap(252, 7);
+      expect(controller.selection!.id, second);
+    });
+
+    test('a curve under a Point is still the curve', () async {
+      final circle = await drawCircle();
+      final textId = await placeTextAt(100, 170);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[circle]});
+      final picked = <List<String>>[];
+      controller.beginTextPathPick([circle], picked.add);
+
+      await controller.handleCanvasTap(100, 150, 2); // on the anchor
+
+      expect(picked, [<String>[]]);
+    });
   });
 
   group('Text resize/position handles (docs/text-tool-3d-viewport-scope.md §2.3)', () {

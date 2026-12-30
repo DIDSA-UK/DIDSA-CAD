@@ -424,6 +424,9 @@ def _entity_to_dict(entity: SketchEntity) -> dict:
             "letter_spacing": entity.letter_spacing,
             "line_spacing": entity.line_spacing,
             "mirrored": entity.mirrored,
+            "path_entity_ids": list(entity.path_entity_ids),
+            "path_reversed": entity.path_reversed,
+            "path_spread": entity.path_spread,
         }
     raise NativeFormatError(f"No native export mapping for sketch entity type: {entity.type!r}")
 
@@ -572,6 +575,9 @@ def _entity_from_dict(data: dict) -> SketchEntity:
             letter_spacing=data.get("letter_spacing", 0.0),
             line_spacing=data.get("line_spacing", 1.0),
             mirrored=data.get("mirrored", False),
+            path_entity_ids=list(data.get("path_entity_ids", [])),
+            path_reversed=data.get("path_reversed", False),
+            path_spread=data.get("path_spread", False),
         )
     raise NativeFormatError(f"Unknown native sketch entity type: {entity_type!r}")
 

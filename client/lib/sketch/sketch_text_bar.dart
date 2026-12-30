@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -99,6 +100,9 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
   late String _align;
   late String _verticalAlign;
   late bool _mirrored;
+  late List<String> _path;
+  late bool _pathReversed;
+  late bool _pathSpread;
 
   bool _fontExpanded = false;
   bool _moreExpanded = false;
@@ -122,6 +126,9 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
     _align = _shown.align;
     _verticalAlign = _shown.verticalAlign;
     _mirrored = _shown.mirrored;
+    _path = _shown.pathEntityIds;
+    _pathReversed = _shown.pathReversed;
+    _pathSpread = _shown.pathSpread;
     unawaited(widget.controller.loadTextFonts());
   }
 
@@ -142,10 +149,16 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
     if (saved.align != _shown.align) _align = saved.align;
     if (saved.verticalAlign != _shown.verticalAlign) _verticalAlign = saved.verticalAlign;
     if (saved.mirrored != _shown.mirrored) _mirrored = saved.mirrored;
+    if (saved.pathReversed != _shown.pathReversed) _pathReversed = saved.pathReversed;
+    if (saved.pathSpread != _shown.pathSpread) _pathSpread = saved.pathSpread;
+    final newPath = !listEquals(saved.pathEntityIds, _shown.pathEntityIds);
+    if (newPath) _path = saved.pathEntityIds;
     _shown = saved;
     // The preview of what is still unsaved is asked for again. Not from here: this runs during a build.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _preview();
+      if (!mounted) return;
+      if (newPath) widget.controller.endTextPathPick();
+      _preview();
     });
   }
 
@@ -171,7 +184,30 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
         lineSpacing: _lineSpacing.value ?? _shown.lineSpacing,
         mirrored: _mirrored,
         rotationDegrees: _rotation.value ?? _shown.rotationDegrees,
+        // Curves chosen here and deleted before Done are no choice. Those of the saved Text stay named, so that an undo finds them.
+        pathEntityIds: _followsCurve || listEquals(_path, _shown.pathEntityIds) ? _path : const [],
+        pathReversed: _pathReversed,
+        pathSpread: _pathSpread,
       );
+
+  bool get _followsCurve => widget.controller.hasTextPath(_path);
+
+  /// Starts or ends the choosing of curves in the sketch.
+  void _togglePathPick() {
+    if (widget.controller.isPickingTextPath) return widget.controller.endTextPathPick();
+    FocusManager.instance.primaryFocus?.unfocus(); // the keyboard would cover the sketch
+    widget.controller.beginTextPathPick(_followsCurve ? _path : const [], (path) {
+      if (!mounted) return;
+      _change(() {
+        _path = path;
+        if (path.isEmpty) {
+          _pathReversed = _pathSpread = false;
+        } else {
+          _mirrored = false; // the server has no mirrored text on a curve
+        }
+      });
+    });
+  }
 
   void _preview() => widget.controller.previewTextDraft(widget.textId, _draft());
 
@@ -357,6 +393,8 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          ..._pathFields(),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -376,22 +414,24 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
                 Expanded(child: _numberField('textValueBarLineSpacingField', 'Line spacing', '×', _lineSpacing)),
               ],
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _numberField('textValueBarRotationField', 'Rotation', '°', _rotation)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SwitchListTile(
-                    key: const Key('textValueBarMirrored'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Mirrored'),
-                    value: _mirrored,
-                    onChanged: (value) => _change(() => _mirrored = value),
+            if (!_followsCurve) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: _numberField('textValueBarRotationField', 'Rotation', '°', _rotation)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SwitchListTile(
+                      key: const Key('textValueBarMirrored'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Mirrored'),
+                      value: _mirrored,
+                      onChanged: (value) => _change(() => _mirrored = value),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
           const SizedBox(height: 12),
           Row(
@@ -407,6 +447,51 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
         ],
       ),
     );
+  }
+
+  /// The curve the text follows: the button that starts and ends the choosing, and what a text on a curve has besides.
+  List<Widget> _pathFields() {
+    final picking = widget.controller.isPickingTextPath;
+    final label = switch (_followsCurve ? _path.length : 0) {
+      0 => 'Follow a curve',
+      1 => 'Follows a curve',
+      final count => 'Follows $count curves',
+    };
+    Widget toggle(String key, String title, bool value, ValueChanged<bool> onChanged) => Expanded(
+          child: SwitchListTile(
+            key: Key(key),
+            contentPadding: EdgeInsets.zero,
+            title: Text(title),
+            value: value,
+            onChanged: onChanged,
+          ),
+        );
+    return [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: (picking ? FilledButton.icon : OutlinedButton.icon)(
+          key: const Key('textValueBarFollowCurve'),
+          icon: Icon(picking ? Icons.check : Icons.gesture),
+          label: Text(label),
+          onPressed: _saving ? null : _togglePathPick,
+        ),
+      ),
+      if (picking)
+        const Padding(
+          padding: EdgeInsets.only(top: 4),
+          child: Text('Tap joined curves in the sketch. Tap one again to take it off.'),
+        ),
+      if (_followsCurve)
+        Row(
+          children: [
+            toggle('textValueBarPathReversed', 'Reversed', _pathReversed, (value) => _change(() => _pathReversed = value)),
+            if (widget.controller.canSpreadTextOver(_path)) ...[
+              const SizedBox(width: 12),
+              toggle('textValueBarPathSpread', 'Spread', _pathSpread, (value) => _change(() => _pathSpread = value)),
+            ],
+          ],
+        ),
+    ];
   }
 
   /// Collapsed: a single tappable row naming the current font, in its own face. Expanded: every font the server has, in its groups,

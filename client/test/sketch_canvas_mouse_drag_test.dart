@@ -218,4 +218,15 @@ void main() {
     expect(controller.grabs, ['p0']);
     expect(controller.grabbed, isTrue);
   });
+
+  testWidgets('with drag mode on, a touch tap that chooses the curve of a text picks nothing up', (tester) async {
+    final controller = await _pump(tester);
+    controller.toggleDragMode();
+    controller.beginTextPathPick(const [], (_) {});
+    final gesture = await tester.startGesture(const Offset(200, 200), kind: PointerDeviceKind.touch);
+    await gesture.up();
+    await tester.pump();
+    expect(controller.grabs, isEmpty);
+    expect(controller.grabbed, isFalse);
+  });
 }

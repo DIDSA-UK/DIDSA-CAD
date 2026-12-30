@@ -49,6 +49,9 @@ _MAX_DEFLECTION = 0.05
 # Faces this near each other (mm) touch, as far as OCCT can tell, and are joined.
 _TOUCHING = 1e-6
 
+# Directions to look for a gap between two letters in: a letter on a curve leans, so its neighbour is often inside the box round it.
+_GAP_DIRECTIONS = tuple((math.cos(k * math.pi / 12), math.sin(k * math.pi / 12)) for k in range(12))
+
 # An outer polygon and its holes.
 Contour = tuple[list[Point2], list[list[Point2]]]
 
@@ -128,8 +131,8 @@ def _explore(shape: TopoDS_Shape, kind) -> list[TopoDS_Shape]:
 # --- From outlines to Faces ---
 
 
-def _letter_faces(outlines: tuple[Outline, ...]) -> list[TopoDS_Face]:
-    """One glyph's Faces. Outlines nest: one with nothing round it is filled, and one inside others is a hole if it runs the other way round to
+def _letter_faces(outlines: tuple[Outline, ...]) -> list[tuple[TopoDS_Face, Outline]]:
+    """One glyph's Faces, each with the outline round it. Outlines nest: one with nothing round it is filled, and one inside others is a hole if it runs the other way round to
     them (the "non-zero" rule fonts are drawn by). Which way that is differs, even within a font: Fira Sans Italic's "0" is the reverse of its
     "o". A hole belongs to the smallest filled outline round it. Filled outlines may overlap here: `_join_overlapping` sees to it."""
     pieces = []
@@ -154,7 +157,7 @@ def _letter_faces(outlines: tuple[Outline, ...]) -> list[TopoDS_Face]:
         maker = BRepBuilderAPI_MakeFace(gp_Pln(), piece.wire(anticlockwise=True))
         for hole in holes:
             maker.Add(hole.wire(anticlockwise=False))
-        faces.append(maker.Face())
+        faces.append((maker.Face(), piece.outline))
     return faces
 
 
@@ -237,8 +240,16 @@ def _bbox_key(shape: TopoDS_Shape) -> tuple[float, float, float, float]:
 # --- Letters that overlap ---
 
 
-def _join_overlapping(faces: list[TopoDS_Face]) -> list[TopoDS_Face]:
-    """`faces` with those that touch or overlap made into one. The others are returned as they are."""
+def _spans(outline: Outline) -> list[tuple[float, float]]:
+    """How far `outline` reaches in each of `_GAP_DIRECTIONS`, the first being x. A curve stays within its control points."""
+    points = [point for segment in outline for point in segment[:-1]]
+    along = [[x * dx + y * dy for x, y in points] for dx, dy in _GAP_DIRECTIONS]
+    return [(min(values), max(values)) for values in along]
+
+
+def _join_overlapping(outlined_faces: list[tuple[TopoDS_Face, Outline]]) -> list[TopoDS_Face]:
+    """The faces, those that touch or overlap made into one. The others are returned as they are."""
+    faces = [face for face, _ in outlined_faces]
     group_of = list(range(len(faces)))
 
     def group(i: int) -> int:
@@ -246,13 +257,13 @@ def _join_overlapping(faces: list[TopoDS_Face]) -> list[TopoDS_Face]:
             i = group_of[i]
         return i
 
-    boxes = [_bbox(face) for face in faces]
-    by_left = sorted(range(len(faces)), key=lambda i: boxes[i][0])
+    spans = [_spans(outline) for _, outline in outlined_faces]
+    by_left = sorted(range(len(faces)), key=lambda i: spans[i][0])
     for position, i in enumerate(by_left):
         for j in by_left[position + 1 :]:
-            if boxes[j][0] > boxes[i][2]:
+            if spans[j][0][0] > spans[i][0][1] + _TOUCHING:
                 break  # and so is every one after it
-            if boxes[i][1] > boxes[j][3] or boxes[j][1] > boxes[i][3] or group(i) == group(j):
+            if group(i) == group(j) or any(a0 > b1 + _TOUCHING or b0 > a1 + _TOUCHING for (a0, a1), (b0, b1) in zip(spans[i], spans[j])):
                 continue
             distance = BRepExtrema_DistShapeShape(faces[i], faces[j])
             if distance.IsDone() and distance.Value() < _TOUCHING:

@@ -62,7 +62,7 @@ def lost_axes(sketch: Sketch, normal) -> list[str]:
 
 def axis_line_in_use(sketch: Sketch, line_id: str, referenced_by_features: set[str] | frozenset[str] = frozenset()) -> bool:
     """Whether anything refers to axis Line `line_id` (or its tip): a constraint naming the tip (every constraint on the Line names both its ends; one
-    on the origin alone does not count), a 2D pattern or mirror about it or of it (the routes refuse an axis as a source; a file may still hold one),
+    on the origin alone does not count), a Text that follows it, a 2D pattern or mirror about it or of it (the routes refuse an axis as a source; a file may still hold one),
     a reference dimension, or a Part feature or Mate (`referenced_by_features`: the ids of this sketch that features or mates name,
     `graph.sketch_ids_referenced_by_features`)."""
     line = sketch.entities.get(line_id)
@@ -72,6 +72,8 @@ def axis_line_in_use(sketch: Sketch, line_id: str, referenced_by_features: set[s
     if line_id in referenced_by_features or tip_id in referenced_by_features:
         return True
     if any(tip_id in constraint.point_ids() for constraint in sketch.constraints.values()):
+        return True
+    if any(line_id in text.path_entity_ids for text in sketch.texts()):
         return True
     for instance in sketch.mirror_instances.values():
         if instance.mirror_line_id == line_id or line_id in instance.source_entity_ids:
