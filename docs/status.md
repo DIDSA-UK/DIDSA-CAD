@@ -5048,3 +5048,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 
 - Briefs A, B and C are merged (DIDSA-CAD #592 to #594, DIDSA-VR #147). Fixed on top: an offset, or a place on a curve, typed in the Plane panel less than half a second before Confirm was lost. Test: `part_screen_test.dart` ("the size of a made plane").
 - Left: `docs/bug-report-2026-12-29-worker-briefs.md`, "Whole-plan review". Open: a phone, a headset.
+
+## 2026-12-30 — Text tool: the server lays out the text (`docs/text-tool-worker-briefs.md`, session A)
+
+- `backend/app/sketch/text_layout.py` (new, HarfBuzz through `uharfbuzz`) decides where letters go: lines, alignment, spacing, kerning, mirrored, bold and italic, symbols from Noto Sans Symbols. `text_geometry.py` only makes Faces of its outlines. `size` is now the height of a capital, so older text comes out larger.
+- Letters that overlap are joined while flat, in the solid and the preview alike.
+- Routes: `GET /sketch/text-fonts`, `POST .../texts/preview` (saves nothing), `box` in the preview. A character no font has is refused, by name.
+- Tests: `test_text_layout.py`, `test_text_shapes.py` (every cut of every font). Open: neither app uses the new fields yet (briefs B, C); a phone, a headset.

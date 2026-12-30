@@ -97,7 +97,7 @@ def _text_edges(feature: SketchFeature, basis) -> Iterator[TopoDS_Edge]:
         if not isinstance(text, TextEntity) or text.construction:
             continue
         try:
-            letters = text_to_shape(text.content, text.font, text.size)
+            letters = text_to_shape(text.style())
         except ValueError:  # a font this server does not have
             logger.warning("Text %s of sketch %s has no outlines", text.id, feature.id, exc_info=True)
             continue

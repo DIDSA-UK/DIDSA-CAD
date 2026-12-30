@@ -4,48 +4,98 @@
 (volumes were wrong by up to half). These tests compare numbers instead."""
 
 import math
+from pathlib import Path
 
 import pytest
+import uharfbuzz as hb
 from fastapi.testclient import TestClient
 from OCC.Core.BRepCheck import BRepCheck_Analyzer
 from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.GProp import GProp_GProps
 
+from app.document.extrude import compute_part_bodies
+from app.document.store import get_part_or_404
 from app.main import app
+from app.sketch import text_fonts
 from app.sketch.models import Plane, Sketch
 from app.sketch.profile import Profile, ProfileStatus, _classify_nesting, detect_profile, with_islands, with_outlined_islands
-from app.sketch.text_fonts import FONT_ALLOWLIST
+from app.sketch.text_fonts import FONT_ALLOWLIST, SYMBOL_FONT_FILE
 from app.sketch.text_geometry import text_to_polygons, text_to_shape
+from app.sketch.text_layout import TextStyle, lay_out
 from tests.conftest import TEST_API_KEY
 
 client = TestClient(app, headers={"X-API-Key": TEST_API_KEY})
 
+FONTS_DIR = Path(text_fonts.__file__).parent / "fonts"
 PRINTABLE = [chr(code) for code in range(33, 127)]
 
-# Total area of the characters above at size 1, from each font file as upstream ships it: every outline filled as a screen fills it
-# (non-zero winding, overlaps counted once), worked out with fontTools and skia-pathops, not with OCCT.
+CUTS = [(name, bold, italic) for name, family in FONT_ALLOWLIST.items() for bold in (False, True) for italic in (False, True) if family.file(bold, italic)]
+
+# Total area of the characters above in each font file, for an em of 1: every outline filled as a screen fills it (non-zero winding,
+# overlaps counted once), worked out with fontTools and skia-pathops, not with OCCT (`tools/text_fonts/check_font.py`).
 TRUE_AREA = {
-    "Open Sans": 9.6935,
-    "Roboto": 10.4580,
-    "Lato": 10.0662,
-    "Fira Sans": 10.2212,
-    "Barlow": 8.1090,
-    "PT Sans": 9.0603,
-    "IBM Plex Serif": 9.3521,
-    "IBM Plex Mono": 9.7289,
-    "Space Mono": 10.3071,
-    "Rajdhani": 5.4663,
-    "Barlow Condensed": 7.4157,
-    "Aldrich": 13.0812,
-    "Michroma": 14.6218,
-    "Audiowide": 16.5366,
-    "Arvo": 12.3577,
-    "Zilla Slab": 8.6255,
-    "Bebas Neue": 11.3763,
-    "Bungee": 26.7769,
-    "Abril Fatface": 14.4100,
-    "Marcellus": 8.4228,
+    "OpenSans-Regular.ttf": 9.6935,
+    "OpenSans-Bold.ttf": 16.1330,
+    "OpenSans-Italic.ttf": 9.4013,
+    "OpenSans-BoldItalic.ttf": 15.6311,
+    "Roboto-Regular.ttf": 10.4580,
+    "Roboto-Bold.ttf": 15.0670,
+    "Roboto-Italic.ttf": 10.1730,
+    "Roboto-BoldItalic.ttf": 14.6537,
+    "Lato-Regular.ttf": 10.0662,
+    "Lato-Bold.ttf": 13.5909,
+    "Lato-Italic.ttf": 9.6119,
+    "Lato-BoldItalic.ttf": 12.9817,
+    "FiraSans-Regular.ttf": 10.2212,
+    "FiraSans-Bold.ttf": 16.4930,
+    "FiraSans-Italic.ttf": 10.1711,
+    "FiraSans-BoldItalic.ttf": 16.2936,
+    "Barlow-Regular.ttf": 8.1090,
+    "Barlow-Bold.ttf": 15.1160,
+    "Barlow-Italic.ttf": 7.8651,
+    "Barlow-BoldItalic.ttf": 14.6721,
+    "PTSans-Regular.ttf": 9.0603,
+    "PTSans-Bold.ttf": 14.0114,
+    "PTSans-Italic.ttf": 8.6439,
+    "PTSans-BoldItalic.ttf": 13.3710,
+    "IBMPlexSerif-Regular.ttf": 9.3521,
+    "IBMPlexSerif-Bold.ttf": 15.5100,
+    "IBMPlexSerif-Italic.ttf": 8.7311,
+    "IBMPlexSerif-BoldItalic.ttf": 14.2731,
+    "IBMPlexMono-Regular.ttf": 9.7289,
+    "IBMPlexMono-Bold.ttf": 16.0799,
+    "IBMPlexMono-Italic.ttf": 9.6378,
+    "IBMPlexMono-BoldItalic.ttf": 16.0335,
+    "SpaceMono-Regular.ttf": 10.3071,
+    "SpaceMono-Bold.ttf": 15.5546,
+    "SpaceMono-Italic.ttf": 10.4083,
+    "SpaceMono-BoldItalic.ttf": 15.6799,
+    "Rajdhani-Regular.ttf": 5.4663,
+    "Rajdhani-Bold.ttf": 12.4887,
+    "BarlowCondensed-Regular.ttf": 7.4157,
+    "BarlowCondensed-Bold.ttf": 13.8432,
+    "BarlowCondensed-Italic.ttf": 7.1934,
+    "BarlowCondensed-BoldItalic.ttf": 13.4334,
+    "Aldrich-Regular.ttf": 13.0812,
+    "Michroma-Regular.ttf": 14.6218,
+    "Audiowide-Regular.ttf": 16.5366,
+    "Arvo-Regular.ttf": 12.3577,
+    "Arvo-Bold.ttf": 19.6034,
+    "Arvo-Italic.ttf": 12.7837,
+    "Arvo-BoldItalic.ttf": 20.4603,
+    "ZillaSlab-Regular.ttf": 8.6255,
+    "ZillaSlab-Bold.ttf": 14.4942,
+    "ZillaSlab-Italic.ttf": 8.2445,
+    "ZillaSlab-BoldItalic.ttf": 13.8867,
+    "BebasNeue-Regular.ttf": 11.3763,
+    "Bungee-Regular.ttf": 26.7769,
+    "AbrilFatface-Regular.ttf": 14.4100,
+    "Marcellus-Regular.ttf": 8.4228,
 }
+
+
+def _style(content: str, font: str = "Open Sans", size: float = 10.0, **fields) -> TextStyle:
+    return TextStyle(content, font, size, **fields)
 
 
 def _exact_area(shape) -> float:
@@ -58,40 +108,115 @@ def _polygon_area(points) -> float:
     return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]))) / 2
 
 
-def _outline_area(content: str, font: str, size: float) -> float:
+def _outline_area(style: TextStyle) -> float:
     return sum(
         _polygon_area(outer) - sum(_polygon_area(hole) for hole in holes)
-        for outer, holes in text_to_polygons(content, font, size)
+        for outer, holes in text_to_polygons(style)
     )
 
 
+def _is_valid(shape) -> bool:
+    return BRepCheck_Analyzer(shape).IsValid()
+
+
 def test_every_font_has_a_measured_area():
-    assert TRUE_AREA.keys() == FONT_ALLOWLIST.keys()
+    assert TRUE_AREA.keys() == {FONT_ALLOWLIST[font].file(bold, italic) for font, bold, italic in CUTS}
+    assert TRUE_AREA.keys() | {SYMBOL_FONT_FILE} == {path.name for path in FONTS_DIR.glob("*.ttf")}
 
 
-@pytest.mark.parametrize("font", FONT_ALLOWLIST)
-def test_every_character_has_the_area_its_font_drew(font):
-    """Fails for a font file whose outlines overlap or touch (see `app.sketch.text_fonts`), and if outlines become one Edge with corners again."""
+@pytest.mark.parametrize("font, bold, italic", CUTS)
+def test_every_character_has_the_area_its_font_drew(font, bold, italic):
+    """Fails for a font file whose outlines touch themselves (see `app.sketch.text_fonts`), and if outlines become one Edge with corners again."""
     size = 100.0
     total = 0.0
     for character in PRINTABLE:
-        shape = text_to_shape(character, font, size)
+        style = _style(character, font, size, bold=bold, italic=italic)
+        shape = text_to_shape(style)
         exact = _exact_area(shape)
         total += exact
-        assert _outline_area(character, font, size) == pytest.approx(exact, rel=0.02), character
-        assert BRepCheck_Analyzer(shape).IsValid(), character  # an outline that touches itself cannot be cut or raised
-    assert total / size**2 == pytest.approx(TRUE_AREA[font], rel=0.001)
+        assert _outline_area(style) == pytest.approx(exact, rel=0.02), character
+        assert _is_valid(shape), character  # an outline that touches itself cannot be cut or raised
+    file = FONT_ALLOWLIST[font].file(bold, italic)
+    reader = hb.Font(hb.Face(hb.Blob.from_file_path(str(FONTS_DIR / file))))
+    em = size * reader.face.upem / reader.get_metric_position(hb.OTMetricsTag.CAP_HEIGHT)
+    assert total / em**2 == pytest.approx(TRUE_AREA[file], rel=0.001)
+
+
+@pytest.mark.parametrize(
+    "character, font, bold, italic, pieces, holes",
+    [
+        ("0", "Fira Sans", False, True, 1, 1),  # both its outlines run the other way round to every other letter's
+        ("ď", "Fira Sans", True, False, 2, 1),  # its caron does
+        ("n", "Arvo", True, True, 1, 0),  # a line of one unit in it doubles back
+        ("Å", "Arvo", True, False, 1, 2),  # the ring runs into the A
+        ("®", "Open Sans", False, False, 2, 2),
+    ],
+)
+def test_letters_with_a_slip_in_their_font_are_whole(character, font, bold, italic, pieces, holes):
+    style = _style(character, font, bold=bold, italic=italic)
+
+    contours = text_to_polygons(style)
+    assert (len(contours), sum(len(own) for _, own in contours)) == (pieces, holes)
+    assert _is_valid(text_to_shape(style))
 
 
 def test_the_preview_outline_keeps_every_corner():
-    [(outer, holes)] = text_to_polygons("I", "Open Sans", 10.0)
+    [(outer, holes)] = text_to_polygons(_style("I"))
     assert holes == []
     assert len(outer) == 4
 
 
 @pytest.mark.parametrize("size", [0.5, 10.0, 500.0])
 def test_the_preview_outline_is_smooth_at_any_size(size):
-    assert _outline_area("o", "Open Sans", size) == pytest.approx(_exact_area(text_to_shape("o", "Open Sans", size)), rel=0.01)
+    assert _outline_area(_style("o", size=size)) == pytest.approx(_exact_area(text_to_shape(_style("o", size=size))), rel=0.01)
+
+
+# --- Letters that overlap -----------------------------------------------------
+
+OVERLAPPING = [("&g", "Marcellus", 0), ("boo", "Open Sans", -40)]
+
+
+def _raster_area(style: TextStyle, steps: int = 400) -> float:
+    """The area the letters cover, overlaps counted once, without OCCT joining anything: along lines across each letter's own outlines."""
+    letters = [text_to_polygons(_style(character, style.font)) for character in style.content]
+    starts, x = [], 0.0
+    for before, character in enumerate(style.content):
+        width = lay_out(_style(style.content[: before + 1], style.font, letter_spacing=style.letter_spacing)).box[1][0]
+        alone = lay_out(_style(character, style.font)).box[1][0]
+        starts.append(width - alone)
+    low = min(y for letter in letters for outer, _ in letter for _, y in outer)
+    high = max(y for letter in letters for outer, _ in letter for _, y in outer)
+    covered = 0.0
+    for step in range(steps):
+        y = low + (step + 0.5) * (high - low) / steps
+        spans = []
+        for start, letter in zip(starts, letters):
+            crossings = sorted(
+                start + x0 + (y - y0) * (x1 - x0) / (y1 - y0)
+                for outer, holes in letter
+                for ring in (outer, *holes)
+                for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1])
+                if (y0 > y) != (y1 > y)
+            )
+            spans += zip(crossings[::2], crossings[1::2])
+        reached = -math.inf
+        for a, b in sorted(spans):
+            covered += max(0.0, b - max(a, reached))
+            reached = max(reached, b)
+    return covered * (high - low) / steps
+
+
+@pytest.mark.parametrize("content, font, letter_spacing", OVERLAPPING)
+def test_letters_that_overlap_are_joined(content, font, letter_spacing):
+    style = _style(content, font, letter_spacing=letter_spacing)
+    apart = sum(_exact_area(text_to_shape(_style(character, font))) for character in content)
+    shape = text_to_shape(style)
+
+    assert len(text_to_polygons(style)) == 1
+    assert _is_valid(shape)
+    assert _exact_area(shape) < apart * 0.999
+    assert _exact_area(shape) == pytest.approx(_raster_area(style), rel=0.005)
+    assert _outline_area(style) == pytest.approx(_exact_area(shape), rel=0.01)
 
 
 # --- Nesting ------------------------------------------------------------------
@@ -183,7 +308,7 @@ def test_letters_beside_a_plate_are_not_refused():
 
 def test_a_disc_in_the_opening_of_a_c_is_not_an_overlap():
     sketch = _sketch_with_text("C")
-    [(outline, _)] = text_to_polygons("C", "Open Sans", 10.0)
+    [(outline, _)] = text_to_polygons(_style("C"))
     x, y = sum(p[0] for p in outline) / len(outline), sum(p[1] for p in outline) / len(outline)
     sketch.add_circle(sketch.add_point(x + 0.8, y).id, sketch.add_point(x + 2.8, y).id)
 
@@ -216,9 +341,9 @@ def _rectangle(sketch_id: str) -> None:
         _post(f"/sketch/sketches/{sketch_id}/lines", {"start_point_id": a, "end_point_id": b})
 
 
-def _text(sketch_id: str, content: str, font: str) -> None:
+def _text(sketch_id: str, content: str, font: str, **fields) -> None:
     anchor = _post(f"/sketch/sketches/{sketch_id}/points", {"x": 0, "y": 0})
-    _post(f"/sketch/sketches/{sketch_id}/texts", {"content": content, "anchor_point_id": anchor["id"], "font": font, "size": 10, "rotation_degrees": 5})
+    _post(f"/sketch/sketches/{sketch_id}/texts", {"content": content, "anchor_point_id": anchor["id"], "font": font, "size": 10, "rotation_degrees": 5, **fields})
 
 
 def _extrude(part_id: str, sketch: dict, kind: str, start: float, end: float, targets: list[str]) -> None:
@@ -232,14 +357,23 @@ def _volume(part_id: str) -> float:
     return math.fsum(response.json()["body_volumes"].values())
 
 
-WORDS = [("Open Sans", "I7HR ©"), ("Roboto", "RAab 8"), ("Lato", "BALL 8"), ("Rajdhani", "3*4"), ("IBM Plex Mono", "M10")]
+WORDS = [
+    ("Open Sans", "I7HR ©", {}),
+    ("Roboto", "RAab 8", {}),
+    ("Lato", "BALL 8", {}),
+    ("Rajdhani", "3*4", {}),
+    ("IBM Plex Mono", "M10", {}),
+    ("Marcellus", "&g", {}),  # these two overlap
+    ("Open Sans", "boo", {"letter_spacing": -40}),
+    ("Fira Sans", "Ra 0", {"bold": True, "italic": True, "mirrored": True, "align": "right"}),
+]
 PLATE_AREA = 85.0 * 22.0
 
 
-@pytest.mark.parametrize("font, content", WORDS)
+@pytest.mark.parametrize("font, content, fields", WORDS)
 @pytest.mark.parametrize("kind", ["alone", "raised", "engraved", "in the same sketch as a rectangle"])
-def test_text_solids_have_the_right_volume(font, content, kind):
-    letters = _exact_area(text_to_shape(content, font, 10.0))
+def test_text_solids_have_the_right_volume(font, content, fields, kind):
+    letters = _exact_area(text_to_shape(_style(content, font, **fields)))
     part_id = _post("/document/parts", {"name": "Label"})["id"]
     targets: list[str] = []
     if kind in ("raised", "engraved"):
@@ -250,7 +384,7 @@ def test_text_solids_have_the_right_volume(font, content, kind):
     sketch = _sketch_feature(part_id)
     if kind == "in the same sketch as a rectangle":
         _rectangle(sketch["sketch_id"])
-    _text(sketch["sketch_id"], content, font)
+    _text(sketch["sketch_id"], content, font, **fields)
 
     if kind == "engraved":
         _extrude(part_id, sketch, "cut", 1, 3, targets)
@@ -264,6 +398,7 @@ def test_text_solids_have_the_right_volume(font, content, kind):
 
     # Within a thousandth of the LETTERS, not of the plate, which would hide a missing one.
     assert _volume(part_id) == pytest.approx(expected, abs=letters * 0.001)
+    assert all(_is_valid(body) for body in compute_part_bodies(get_part_or_404(part_id)).values())
 
 
 def _plate_with_text(content: str = "Bo") -> tuple[str, dict, str]:
@@ -276,7 +411,7 @@ def _plate_with_text(content: str = "Bo") -> tuple[str, dict, str]:
 
 
 def _letters_area(content: str = "Bo") -> float:
-    return _exact_area(text_to_shape(content, "Open Sans", 10.0))
+    return _exact_area(text_to_shape(_style(content)))
 
 
 def test_picking_the_plate_keeps_the_middles_of_its_letters():

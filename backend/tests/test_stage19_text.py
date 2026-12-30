@@ -452,12 +452,13 @@ def test_text_contour_walk_is_the_same_on_every_call_for_a_font_with_overlapping
     different calls and index the same walk, so a different order made extruding "AB" in Roboto fail intermittently with
     "No hole 0 on text contour 0" (a 500 on the mesh route). Both now walk a canonical order."""
     from app.sketch.text_geometry import text_contour_wire, text_to_polygons
+    from app.sketch.text_layout import TextStyle
 
-    first = [len(holes) for _, holes in text_to_polygons("AB", "Roboto", 20.0)]
+    first = [len(holes) for _, holes in text_to_polygons(TextStyle("AB", "Roboto", 20.0))]
     for _ in range(12):
-        polygons = text_to_polygons("AB", "Roboto", 20.0)
+        polygons = text_to_polygons(TextStyle("AB", "Roboto", 20.0))
         assert [len(holes) for _, holes in polygons] == first
         for contour_index, (_, holes) in enumerate(polygons):
-            text_contour_wire("AB", "Roboto", 20.0, contour_index, None)
+            text_contour_wire(TextStyle("AB", "Roboto", 20.0), contour_index, None)
             for hole_index in range(len(holes)):
-                text_contour_wire("AB", "Roboto", 20.0, contour_index, hole_index)
+                text_contour_wire(TextStyle("AB", "Roboto", 20.0), contour_index, hole_index)

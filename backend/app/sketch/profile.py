@@ -775,8 +775,8 @@ def _ellipse_profile(sketch: Sketch, ellipse: Ellipse) -> Profile:
 
 def _text_profile(sketch: Sketch, text: TextEntity) -> list[Profile]:
     """Every one of `text`'s own glyph contours, each already a fully-
-    formed outer-loop-with-its-own-holes `Profile` (OCCT's own font-to-
-    BRep conversion gives e.g. "o" as one Face with 2 wires), which is the
+    formed outer-loop-with-its-own-holes `Profile` (letters that overlap
+    are one contour: `app.sketch.text_geometry`), which is the
     whole answer for a lone glyph. With anything else in the sketch,
     `_classify_nesting` sorts the holes afresh with the rest. Folded into
     `detect_profile`'s top-level loop list exactly like
@@ -793,7 +793,7 @@ def _text_profile(sketch: Sketch, text: TextEntity) -> list[Profile]:
         return place_local_point(anchor.x, anchor.y, text.rotation_degrees, local[0], local[1])
 
     profiles = []
-    for contour_index, (outer, holes) in enumerate(text_to_polygons(text.content, text.font, text.size)):
+    for contour_index, (outer, holes) in enumerate(text_to_polygons(text.style())):
         profile = Profile(
             sketch_id=sketch.id,
             point_ids=[],

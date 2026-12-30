@@ -224,7 +224,7 @@ def basis_point_to_world(basis: ResolvedPlane, x: float, y: float) -> gp_Pnt:
 
 
 def _text_world_transform(text: TextEntity, sketch: Sketch, basis: ResolvedPlane) -> gp_Trsf:
-    """The local(text_to_brep's own baseline-origin space) -> world
+    """The local (`text_to_shape`'s own space, the anchor at its origin) -> world
     transform for `text`'s own geometry: first rotated in-plane by
     `text.rotation_degrees` and translated to its anchor Point (both in
     the sketch's own local (x, y) space, mirroring `_ellipse_axis`'s
@@ -232,8 +232,7 @@ def _text_world_transform(text: TextEntity, sketch: Sketch, basis: ResolvedPlane
     embedded in world space via `basis` - composed directly into one 3x4
     affine matrix (`gp_Trsf.SetValues`) rather than two chained
     `BRepBuilderAPI_Transform` calls, avoiding a second full-shape copy.
-    `text_to_brep`'s own shapes always lie flat at local Z=0 (confirmed
-    by direct on-device testing), so this transform's Z-column
+    `text_to_shape`'s own shapes always lie flat at local Z=0, so this transform's Z-column
     coefficients (`basis.normal`) never actually get exercised by any
     coordinate this is applied to - included anyway to keep the matrix a
     genuine orthonormal 3D transform, not a degenerate 2D-only one.
@@ -301,14 +300,12 @@ def wire_for_profile(sketch: Sketch, profile: Profile, basis: ResolvedPlane):
         # a coarse tessellation, used for profile.py's nesting/containment
         # classification, never for the actual solid - the real wire is
         # the EXACT curve `app.sketch.text_geometry.text_contour_wire`
-        # re-derives directly from a fresh OCCT font-to-BRep conversion
-        # (see that function's own docstring for why it can't just be
+        # makes from the font's own outlines (see that function's own
+        # docstring for why it can't just be
         # reconstructed from the tessellation), placed in world space via
         # `_text_world_transform` (see that function's own doc comment).
         text = sketch.entities[profile.line_ids[0]]
-        local_wire = text_contour_wire(
-            text.content, text.font, text.size, profile.text_contour_index, profile.text_hole_index
-        )
+        local_wire = text_contour_wire(text.style(), profile.text_contour_index, profile.text_hole_index)
         transform = _text_world_transform(text, sketch, basis)
         return topods.Wire(BRepBuilderAPI_Transform(local_wire, transform, True).Shape())
 

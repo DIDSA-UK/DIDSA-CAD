@@ -415,6 +415,13 @@ def _entity_to_dict(entity: SketchEntity) -> dict:
             "size": entity.size,
             "anchor_point_id": entity.anchor_point_id,
             "rotation_degrees": entity.rotation_degrees,
+            "bold": entity.bold,
+            "italic": entity.italic,
+            "align": entity.align,
+            "vertical_align": entity.vertical_align,
+            "letter_spacing": entity.letter_spacing,
+            "line_spacing": entity.line_spacing,
+            "mirrored": entity.mirrored,
         }
     raise NativeFormatError(f"No native export mapping for sketch entity type: {entity.type!r}")
 
@@ -556,6 +563,13 @@ def _entity_from_dict(data: dict) -> SketchEntity:
             size=_require(data, "size"),
             anchor_point_id=_require(data, "anchor_point_id"),
             rotation_degrees=data.get("rotation_degrees", 0.0),
+            bold=data.get("bold", False),
+            italic=data.get("italic", False),
+            align=data.get("align", "left"),
+            vertical_align=data.get("vertical_align", "baseline"),
+            letter_spacing=data.get("letter_spacing", 0.0),
+            line_spacing=data.get("line_spacing", 1.0),
+            mirrored=data.get("mirrored", False),
         )
     raise NativeFormatError(f"Unknown native sketch entity type: {entity_type!r}")
 

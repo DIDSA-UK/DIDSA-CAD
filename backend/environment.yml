@@ -12,6 +12,8 @@ dependencies:
   - numpy
   - pip
   - pip:
+      # Lays out the text of sketches (app/sketch/text_layout.py). Apache-2.0.
+      - uharfbuzz==0.57.*
       # py-slvs 1.0.6 with this repository's patch (version 1.0.6+didsa.2; third_party/py-slvs/README.md says why), as the wheels
       # .github/workflows/py-slvs-wheels.yml built and attached to the GitHub Release py-slvs-1.0.6-didsa.2: CPython 3.11, Linux, one per
       # machine type (another OS, macOS included, gets no py-slvs from here: build_wheel.sh builds one). pip checks each against its
