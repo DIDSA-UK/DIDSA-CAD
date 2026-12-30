@@ -9,9 +9,9 @@ Base commit for the review of both together: the commit on `main` that brings th
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
-| **A** | Hide and show one body of a feature | Strongest, high | Saved files, a shared API, and two apps | DIDSA-CAD, DIDSA-VR (check; a PR only if needed) | This document is on `main` | In review (one PR in each repo; DIDSA-CAD first) |
-| **B** | 3D sketch lines and points for New Plane and for 2D sketches | Strongest, medium | The design is settled below; many call sites | DIDSA-CAD | A merged (both change `router.py`, `native_format.py` and `part_screen.dart`) | In review |
-| **C** | Planes made with New Plane: a size that suits the part, and handles to change it | Strongest, high | A new touch control on top of the busiest gestures; saved with the part | DIDSA-CAD | B merged (the same files, and B adds a kind of plane) | In review |
+| **A** | Hide and show one body of a feature | Strongest, high | Saved files, a shared API, and two apps | DIDSA-CAD, DIDSA-VR (check; a PR only if needed) | This document is on `main` | Merged (DIDSA-CAD #592, DIDSA-VR #147) |
+| **B** | 3D sketch lines and points for New Plane and for 2D sketches | Strongest, medium | The design is settled below; many call sites | DIDSA-CAD | A merged (both change `router.py`, `native_format.py` and `part_screen.dart`) | Merged (#593) |
+| **C** | Planes made with New Plane: a size that suits the part, and handles to change it | Strongest, high | A new touch control on top of the busiest gestures; saved with the part | DIDSA-CAD | B merged (the same files, and B adds a kind of plane) | Merged (#594) |
 
 ## Reading as little as possible
 
@@ -198,3 +198,9 @@ App: `part_screen_test.dart` (Plane, then 3D line and point), `sketch_controller
 ## Whole-plan review
 
 Three sessions with little in common: the manager's check of the three PRs together is enough, unless a review finds something that crosses them.
+
+**Done 30 Dec 2026** (by reading: how the three meet, and the last fix commit of B and of C, which had no review). Fixed: an offset typed in the Plane panel less than half a second before Confirm was lost.
+
+**Left:**
+- In a component edited inside an assembly, a section put on a made plane uses the component's own coordinates, not the assembly's (older than this plan).
+- Decided by the owner (30 Dec): a 3D loop with a line square to the sketch is converted open at that line, with a point for each of its ends. Not one shared point.
