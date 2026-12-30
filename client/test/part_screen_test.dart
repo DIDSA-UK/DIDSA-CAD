@@ -1305,6 +1305,11 @@ class _FakeDocumentBackend {
         'id': 'feature-${_nextFeatureId++}',
         'plane_type': body['plane_type'],
         'point_refs': body['point_refs'],
+        if (body['plane_type'] == 'square_to_line') ...{
+          for (final key in ['along', 'through', 'at_fraction', 'at_distance', 'from_end']) key: body[key],
+          'line_length': 100.0,
+          'fraction_in_use': body['at_fraction'] ?? 0.4,
+        },
         'locked': false,
         'produces': 'plane',
       };
@@ -1317,8 +1322,17 @@ class _FakeDocumentBackend {
       if (planeRefusal != null) return _json({'detail': {'type': 'invalid_plane_extent', 'message': planeRefusal}}, 422);
       final feature = features.firstWhere((f) => f['id'] == planePatch.group(1), orElse: () => {});
       if (feature.isEmpty) return http.Response('not found: feature', 404);
-      for (final key in ['offset', 'extent']) {
+      for (final key in ['offset', 'extent', 'curve_feature_id', 'curve_parameter', 'along', 'from_end']) {
         if (body[key] != null) feature[key] = body[key];
+      }
+      // Naming one of the three lets go of the other two, as on the server.
+      const places = ['through', 'at_fraction', 'at_distance'];
+      if (places.any((key) => body[key] != null)) {
+        for (final key in places) {
+          feature[key] = body[key];
+        }
+        final distance = body['at_distance'] as num?;
+        feature['fraction_in_use'] = body['at_fraction'] ?? (distance == null ? 0.4 : distance / (feature['line_length'] as num));
       }
       if (body['fit_extent'] == true) feature['extent'] = fittedPlaneExtent;
       return _json(feature, 200);
@@ -18953,6 +18967,152 @@ void main() {
           expect(tester.takeException(), isNull);
         });
 
+        group('a plane square to a line', () {
+          const edge = SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3);
+          const vertex = SelectionEntityRef(kind: SelectionEntityKind.vertex, bodyId: 'feature-2', id: 1);
+          const edgeJson = {
+            'edge_ref': {'body_id': 'feature-2', 'shape_type': 'edge', 'index': 3},
+          };
+
+          /// Picks [picks] in the view, with a server that lists [features].
+          Future<_FakeDocumentBackend> pick(WidgetTester tester, List<SelectionEntityRef> picks,
+              {List<String> features = const ['plane.square_to_line']}) async {
+            final backend = await openPart(tester, openTree: false, configure: (b) => b.healthFeatures = features);
+            await toggleSelectionMode(tester);
+            picks.forEach(viewport(tester).onSelectionToggle!);
+            await settle(tester);
+            await settle(tester);
+            return backend;
+          }
+
+          Future<void> createPlane(WidgetTester tester) async {
+            await tester.tap(find.text('Create Plane'));
+            await settle(tester);
+            await settle(tester);
+            expect(find.byType(CreatePlanePanel), findsOneWidget);
+          }
+
+          Future<void> sent(WidgetTester tester) async {
+            await tester.pump(const Duration(milliseconds: 300));
+            await settle(tester);
+            await settle(tester);
+          }
+
+          testWidgets('an edge alone: at the middle of it, then in mm, from the other end, and Confirm', (tester) async {
+            final backend = await pick(tester, [edge]);
+            await createPlane(tester);
+            expect(backend.createPlaneBodies.single,
+                {'plane_type': 'square_to_line', 'along': edgeJson, 'at_fraction': 0.5});
+            await tester.tap(find.text('mm'));
+            await sent(tester);
+            expect(backend.planePatches.last, {'at_distance': 50.0, 'from_end': false});
+            await tester.tap(find.text('From the other end'));
+            await sent(tester);
+            expect(backend.planePatches.last, {'at_distance': 50.0, 'from_end': true});
+            // Typed just before Confirm: it goes all the same.
+            await tester.enterText(find.byKey(const ValueKey('square-place')), '12.5');
+            await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+            await sent(tester);
+            expect(backend.planePatches.last, {'at_distance': 12.5, 'from_end': true});
+            expect(find.byType(CreatePlanePanel), findsNothing);
+            expect(tester.takeException(), isNull);
+          });
+
+          testWidgets('an edge and a vertex: through it, and let go of', (tester) async {
+            final backend = await pick(tester, [edge, vertex]);
+            await createPlane(tester);
+            const through = {
+              'vertex_ref': {'body_id': 'feature-2', 'shape_type': 'vertex', 'index': 1},
+            };
+            expect(backend.createPlaneBodies.single, {'plane_type': 'square_to_line', 'along': edgeJson, 'through': through});
+            expect(find.byKey(const ValueKey('square-place')), findsNothing);
+            await tester.tap(find.text('Through the point'));
+            await sent(tester);
+            // Let go of where it put the plane.
+            expect(backend.planePatches.last, {'at_fraction': 0.4, 'from_end': false});
+            expect(find.byKey(const ValueKey('square-place')), findsOneWidget);
+            await tester.tap(find.text('Through the point'));
+            await sent(tester);
+            expect(backend.planePatches.last, {'through': through, 'from_end': false});
+            expect(tester.takeException(), isNull);
+          });
+
+          testWidgets('a change the server refuses: the panel goes back to what the plane is', (tester) async {
+            final backend = await pick(tester, [edge]);
+            await createPlane(tester);
+            backend.planeRefusal = 'No';
+            await tester.tap(find.text('End'));
+            await sent(tester);
+            expect(tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).square.value, 0.5);
+            expect(find.widgetWithText(TextField, '50'), findsOneWidget);
+          });
+
+          testWidgets('opened again it shows where it is, and Cancel puts that back', (tester) async {
+            final backend = await openPart(tester, features: [
+              partFeatures[0],
+              partFeatures[1],
+              {
+                ...partFeatures[2],
+                'plane_type': 'square_to_line',
+                'along': edgeJson,
+                'at_distance': 25.0,
+                'from_end': true,
+                'line_length': 100.0,
+                'fraction_in_use': 0.25,
+              },
+            ], configure: (b) => b.healthFeatures = const ['plane.square_to_line']);
+            await _tapTreeRow(tester, 'Plane 1');
+            await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+            await settle(tester);
+            await settle(tester);
+            expect(find.text('Edit Plane'), findsOneWidget);
+            expect(find.widgetWithText(TextField, '25'), findsOneWidget);
+            expect(find.text('25 mm (25%) of 100 mm'), findsOneWidget);
+            await tester.tap(find.text('Start'));
+            await sent(tester);
+            expect(backend.planePatches.last, {'at_distance': 0.0, 'from_end': true});
+            await tester.tap(find.text('Cancel'));
+            await sent(tester);
+            expect(backend.planePatches.last,
+                {'face_refs': <dynamic>[], 'point_refs': <dynamic>[], 'along': edgeJson, 'at_distance': 25.0, 'from_end': true, 'restore': true});
+            expect(tester.takeException(), isNull);
+          });
+
+          testWidgets('a plane on a curve feature opens and can be moved', (tester) async {
+            final backend = await openPart(tester, features: [
+              partFeatures[0],
+              {'type': 'curve', 'id': 'feature-7', 'locked': true, 'curve_type': 'helix', 'produces': 'curve'},
+              {
+                ...partFeatures[2],
+                'plane_type': 'normal_to_curve_feature_at_parameter',
+                'curve_feature_id': 'feature-7',
+                'curve_parameter': 0.25,
+              },
+            ]);
+            await _tapTreeRow(tester, 'Plane 1');
+            await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+            await settle(tester);
+            await settle(tester);
+            expect(find.text('Position along curve: 25%'), findsOneWidget);
+            tester.widget<CreatePlanePanel>(find.byType(CreatePlanePanel)).onCurveParameterChanged!(
+                curveFeatureId: 'feature-7', curveParameter: 0.75);
+            await tester.pump(const Duration(milliseconds: 600));
+            await settle(tester);
+            expect(backend.planePatches.last, {'curve_feature_id': 'feature-7', 'curve_parameter': 0.75});
+          });
+
+          testWidgets('an older server: an edge alone offers no plane, and an edge with a vertex makes what it made', (tester) async {
+            final backend = await pick(tester, [edge], features: const []);
+            expect(find.text('Create Plane'), findsNothing);
+            viewport(tester).onSelectionToggle!(vertex);
+            await settle(tester);
+            await tester.tap(find.text('Create Plane (Normal to Edge Through Vertex)'));
+            await settle(tester);
+            await settle(tester);
+            expect(backend.createPlaneBodies.single['plane_type'], 'normal_to_edge_through_vertex');
+          });
+        });
+
         testWidgets('a three-point plane through the origin sends {fixed_point: origin}', (tester) async {
           final backend = await openPart(tester, openTree: false);
           await toggleSelectionMode(tester);
@@ -19167,7 +19327,7 @@ void main() {
           {
             'type': 'create_plane', 'id': 'feature-3', 'locked': false, 'produces': 'plane', 'origin': [0.0, 0.0, 5.0],
             'normal': [0.0, 0.0, 1.0], 'x_axis': [1.0, 0.0, 0.0], 'y_axis': [0.0, 1.0, 0.0],
-            'plane_type': 'normal_to_curve_feature_at_parameter',
+            'plane_type': 'a_type_of_a_newer_server',
           },
           partFeatures[1],
         ]);

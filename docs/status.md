@@ -5088,3 +5088,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 
 - Fixed: a text stays on its curve when the curve is trimmed, whichever client trims it; a Wrap made as a surface is no target for a Cut or a join; a text moved onto a plate picked with it is built with the plate; Done in the Text panel with an empty Rotation. VR's part is in DIDSA-VR. What each was: `docs/text-tool-worker-briefs.md`, "Whole-plan review".
 - Tests: `test_text_path.py`, `test_text_shapes.py`, `test_wrap_feature.py`, `sketch_text_bar_test.dart`. Open: the check against the owner's decisions; a phone, a headset.
+
+## 2026-12-30 — A plane square to a line, anywhere along it (`docs/fabrications-worker-briefs.md`, session P)
+
+- `plane_type` `square_to_line` (`square_to_line.py`): `along` a 2D line, arc or spline, a 3D line, a body edge or a curve; `through` a point, `at_fraction` or `at_distance`; `from_end`. The origin is on the line. `plane.square_to_line`.
+- A `PATCH` naming one of the three lets go of the others; `restore` puts back values that are no longer accepted (Cancel).
+- App: a line or edge alone, or with any point, offers Create Plane; the panel moves it; planes on curves open again. Tests: `test_create_plane_square_to_line.py`, `create_plane_panel_test.dart`, `part_screen_test.dart`. Open: a phone, a mouse.

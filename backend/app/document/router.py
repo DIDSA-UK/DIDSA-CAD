@@ -140,6 +140,7 @@ from app.document.create_plane import (
     sketch_origin_is_upstream,
 )
 from app.document.sketch_3d import lost_entities
+from app.document.square_to_line import SKETCH_LINE_TYPES, lost_line_references, refuse_outside_line, resolve_square_to_line
 from app.document.sketch_lines import part_sketch_lines
 from app.document.sketch_origin import auto_sketch_origin
 from app.document.extrude import (
@@ -1015,10 +1016,15 @@ def _create_plane_feature_response(part: Part, feature: CreatePlaneFeature) -> C
     own docstring for the full "why" (this Plane's own face reference
     silently resolving to a different face once a later Feature, e.g. a
     Cut, modifies the same Body it's anchored to)."""
+    square = None
     try:
         excluded = excluded_feature_ids_after(part, feature.id)
         bodies = compute_part_bodies(part, excluded)
-        resolved = resolve_create_plane_from_bodies(part, feature, bodies, excluded)
+        if feature.plane_type == PlaneType.SQUARE_TO_LINE:  # also says where along the line it is
+            square = resolve_square_to_line(part, feature, bodies, excluded)
+            resolved = square.plane
+        else:
+            resolved = resolve_create_plane_from_bodies(part, feature, bodies, excluded)
         origin, normal, x_axis, y_axis = (
             resolved.origin,
             resolved.normal,
@@ -1030,6 +1036,7 @@ def _create_plane_feature_response(part: Part, feature: CreatePlaneFeature) -> C
     except HTTPException:
         logger.warning("CreatePlaneFeature %s could not be resolved for its response", feature.id)
         origin, normal, x_axis, y_axis = None, None, None, None
+    lost = lost_line_references(part, feature) if feature.plane_type == PlaneType.SQUARE_TO_LINE else {}
     return CreatePlaneFeatureResponse(
         id=feature.id,
         plane_type=feature.plane_type,
@@ -1044,6 +1051,18 @@ def _create_plane_feature_response(part: Part, feature: CreatePlaneFeature) -> C
         curve_parameter=feature.curve_parameter,
         sketch_3d_line_ref=_sketch_3d_ref_to_schema(feature.sketch_3d_line_ref) if feature.sketch_3d_line_ref else None,
         sketch_3d_point_ref=_sketch_3d_ref_to_schema(feature.sketch_3d_point_ref) if feature.sketch_3d_point_ref else None,
+        along=_sketch_or_edge_ref_to_schema(feature.along) if feature.along else None,
+        through=_point_ref_to_schema(feature.through) if feature.through else None,
+        at_fraction=feature.at_fraction,
+        at_distance=feature.at_distance,
+        from_end=feature.from_end,
+        line_length=square.length if square else None,
+        fraction_in_use=square.fraction if square else None,
+        distance_in_use=square.distance if square else None,
+        warnings=square.warnings if square else [],
+        has_lost_reference=bool(lost),
+        lost_references=list(lost),
+        reference_reasons=lost,
         origin=origin,
         normal=normal,
         x_axis=x_axis,
@@ -3398,6 +3417,11 @@ def _all_other_create_plane_fields_empty(
     curve_parameter: float | None = None,
     sketch_3d_line_ref: Sketch3DEntityRef | None = None,
     sketch_3d_point_ref: Sketch3DEntityRef | None = None,
+    along: SketchOrEdgeRef | None = None,
+    through: PointRef | None = None,
+    at_fraction: float | None = None,
+    at_distance: float | None = None,
+    from_end: bool = False,
 ) -> bool:
     """C4: every `CreatePlaneFeature` field not named in `exclude` is empty
     (`None` for a single optional ref/`offset`, `[]` for a list) - the
@@ -3419,6 +3443,11 @@ def _all_other_create_plane_fields_empty(
         "curve_parameter": curve_parameter is None,
         "sketch_3d_line_ref": sketch_3d_line_ref is None,
         "sketch_3d_point_ref": sketch_3d_point_ref is None,
+        "along": along is None,
+        "through": through is None,
+        "at_fraction": at_fraction is None,
+        "at_distance": at_distance is None,
+        "from_end": not from_end,
     }
     return all(is_empty for name, is_empty in empty.items() if name not in exclude)
 
@@ -3580,6 +3609,23 @@ def _validate_gear_chain_stages(groups: list[GearGroup], stages: list[GearChainS
         )
 
 
+def _validate_square_to_line_refs(part: Part, along: SketchOrEdgeRef, through: PointRef | None) -> None:
+    """Payload shape of a SQUARE_TO_LINE plane's two references."""
+    kinds = (along.sketch_entity_ref, along.edge_ref, along.curve_feature_id, along.sketch_3d_ref)
+    if sum(value is not None for value in kinds) != 1:
+        raise HTTPException(status_code=422, detail="along must name exactly one of a sketch entity, an edge, a curve feature or a 3D sketch's line")
+    if along.sketch_entity_ref is not None and along.sketch_entity_ref.entity_type not in SKETCH_LINE_TYPES:
+        raise HTTPException(status_code=422, detail="along must be a line, an arc or a spline")
+    if along.edge_ref is not None and along.edge_ref.shape_type != SubShapeType.EDGE:
+        raise HTTPException(status_code=422, detail="along.edge_ref must have shape_type=EDGE")
+    if along.sketch_3d_ref is not None:
+        _validate_sketch_3d_ref(along.sketch_3d_ref, "along", Sketch3DEntityType.LINE)
+    if along.curve_feature_id is not None and not isinstance(part.get_feature(along.curve_feature_id), CurveFeature):
+        raise HTTPException(status_code=422, detail="along.curve_feature_id must name an existing CurveFeature in this Part")
+    if through is not None:
+        _validate_point_ref(through, "through")
+
+
 def _validate_create_plane_payload(
     part: Part,
     plane_type: PlaneType,
@@ -3594,6 +3640,11 @@ def _validate_create_plane_payload(
     curve_parameter: float | None = None,
     sketch_3d_line_ref: Sketch3DEntityRef | None = None,
     sketch_3d_point_ref: Sketch3DEntityRef | None = None,
+    along: SketchOrEdgeRef | None = None,
+    through: PointRef | None = None,
+    at_fraction: float | None = None,
+    at_distance: float | None = None,
+    from_end: bool = False,
 ) -> None:
     """C2/C3/C4/C5: enforces exactly one combination of fields is supplied,
     matching `plane_type` (see `app.document.schemas.CreatePlaneFeatureCreate`
@@ -3632,9 +3683,31 @@ def _validate_create_plane_payload(
             curve_parameter=curve_parameter,
             sketch_3d_line_ref=sketch_3d_line_ref,
             sketch_3d_point_ref=sketch_3d_point_ref,
+            along=along,
+            through=through,
+            at_fraction=at_fraction,
+            at_distance=at_distance,
+            from_end=from_end,
         )
 
-    if plane_type == PlaneType.OFFSET_FACE:
+    if plane_type == PlaneType.SQUARE_TO_LINE:
+        places = sum(value is not None for value in (through, at_fraction, at_distance))
+        if along is None or places != 1 or not other_fields_empty({"along", "through", "at_fraction", "at_distance", "from_end"}):
+            raise HTTPException(
+                status_code=422,
+                detail="SQUARE_TO_LINE requires along and exactly one of through, at_fraction or at_distance, and nothing else",
+            )
+        _validate_square_to_line_refs(part, along, through)
+        if at_fraction is not None and not 0.0 <= at_fraction <= 1.0:
+            raise HTTPException(status_code=422, detail="at_fraction must be between 0 and 1")
+        if at_distance is not None and not math.isfinite(at_distance):
+            raise HTTPException(status_code=422, detail="at_distance must be a number")
+    elif not other_fields_empty(
+        {"face_refs", "offset", "line_ref", "point_ref", "edge_ref", "vertex_ref", "point_refs", "curve_feature_id", "curve_parameter",
+         "sketch_3d_line_ref", "sketch_3d_point_ref"}
+    ):
+        raise HTTPException(status_code=422, detail="along, through, at_fraction, at_distance and from_end are for SQUARE_TO_LINE only")
+    elif plane_type == PlaneType.OFFSET_FACE:
         if len(face_refs) != 1 or offset is None or not other_fields_empty({"face_refs", "offset"}):
             raise HTTPException(
                 status_code=422,
@@ -8141,6 +8214,8 @@ def create_create_plane_feature(
     point_refs = [_point_ref_to_domain(ref) for ref in payload.point_refs]
     sketch_3d_line_ref = _sketch_3d_ref_to_domain(payload.sketch_3d_line_ref) if payload.sketch_3d_line_ref else None
     sketch_3d_point_ref = _sketch_3d_ref_to_domain(payload.sketch_3d_point_ref) if payload.sketch_3d_point_ref else None
+    along = _sketch_or_edge_ref_to_domain(payload.along) if payload.along else None
+    through = _point_ref_to_domain(payload.through) if payload.through else None
     _validate_create_plane_payload(
         part,
         payload.plane_type,
@@ -8155,6 +8230,11 @@ def create_create_plane_feature(
         payload.curve_parameter,
         sketch_3d_line_ref,
         sketch_3d_point_ref,
+        along,
+        through,
+        payload.at_fraction,
+        payload.at_distance,
+        payload.from_end,
     )
     feature = CreatePlaneFeature(
         id=str(uuid.uuid4()),
@@ -8170,8 +8250,16 @@ def create_create_plane_feature(
         curve_parameter=payload.curve_parameter,
         sketch_3d_line_ref=sketch_3d_line_ref,
         sketch_3d_point_ref=sketch_3d_point_ref,
+        along=along,
+        through=through,
+        at_fraction=payload.at_fraction,
+        at_distance=payload.at_distance,
+        from_end=payload.from_end,
         extent=checked_extent(payload.extent) if payload.extent is not None else None,
     )
+    if feature.plane_type == PlaneType.SQUARE_TO_LINE:
+        excluded = excluded_feature_ids_after(part, feature.id)
+        refuse_outside_line(part, feature, compute_part_bodies(part, excluded), excluded)
     _fit_plane(part, feature, only_if_missing=True)  # raises on an unresolvable reference
     part.add_feature(feature)
     return _feature_response(part, feature)
@@ -8273,6 +8361,14 @@ def update_create_plane_feature(
     elif payload.line_ref is not None or payload.point_ref is not None:
         new_3d_line_ref = new_3d_point_ref = None
 
+    new_along = _sketch_or_edge_ref_to_domain(payload.along) if payload.along is not None else feature.along
+    new_through, new_at_fraction, new_at_distance = feature.through, feature.at_fraction, feature.at_distance
+    # The three say the same thing, where on the line: naming one lets go of the other two.
+    if payload.through is not None or payload.at_fraction is not None or payload.at_distance is not None:
+        new_through = _point_ref_to_domain(payload.through) if payload.through is not None else None
+        new_at_fraction, new_at_distance = payload.at_fraction, payload.at_distance
+    new_from_end = payload.from_end if payload.from_end is not None else feature.from_end
+
     _validate_create_plane_payload(
         part,
         feature.plane_type,
@@ -8287,6 +8383,11 @@ def update_create_plane_feature(
         new_curve_parameter,
         new_3d_line_ref,
         new_3d_point_ref,
+        new_along,
+        new_through,
+        new_at_fraction,
+        new_at_distance,
+        new_from_end,
     )
     candidate = CreatePlaneFeature(
         id=feature.id,
@@ -8302,9 +8403,23 @@ def update_create_plane_feature(
         curve_parameter=new_curve_parameter,
         sketch_3d_line_ref=new_3d_line_ref,
         sketch_3d_point_ref=new_3d_point_ref,
+        along=new_along,
+        through=new_through,
+        at_fraction=new_at_fraction,
+        at_distance=new_at_distance,
+        from_end=new_from_end,
     )
     refuse_loop(part, candidate)
-    resolve_create_plane(part, candidate)  # raises on an unresolvable reference
+    if payload.restore:
+        pass
+    elif candidate.plane_type == PlaneType.SQUARE_TO_LINE:
+        excluded = excluded_feature_ids_after(part, feature.id)  # what the response resolves it against
+        bodies = compute_part_bodies(part, excluded)
+        resolve_square_to_line(part, candidate, bodies, excluded)
+        if payload.at_distance is not None:  # a stored one that the line no longer reaches only warns
+            refuse_outside_line(part, candidate, bodies, excluded)
+    else:
+        resolve_create_plane(part, candidate)  # raises on an unresolvable reference
 
     feature.face_refs = candidate.face_refs
     feature.offset = candidate.offset
@@ -8317,6 +8432,11 @@ def update_create_plane_feature(
     feature.curve_parameter = candidate.curve_parameter
     feature.sketch_3d_line_ref = candidate.sketch_3d_line_ref
     feature.sketch_3d_point_ref = candidate.sketch_3d_point_ref
+    feature.along = candidate.along
+    feature.through = candidate.through
+    feature.at_fraction = candidate.at_fraction
+    feature.at_distance = candidate.at_distance
+    feature.from_end = candidate.from_end
     if payload.fit_extent:
         _fit_plane(part, feature)
     elif new_extent is not None:

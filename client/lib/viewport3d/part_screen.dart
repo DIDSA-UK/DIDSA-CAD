@@ -190,6 +190,7 @@ import 'rollback.dart';
 import 'ruled_surface_panel.dart';
 import 'scale_body_panel.dart';
 import 'shell_panel.dart';
+import 'selection_actions.dart';
 import 'selection_context_panel.dart';
 import 'selection_filter.dart';
 import 'select_other_sheet.dart';
@@ -4888,6 +4889,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     SubShapeRefDto? vertexRef,
     List<PointRefDto> pointRefs,
     List<double>? extent,
+    String? curveFeatureId,
+    double? curveParameter,
+    PathRefDto? along,
+    PointRefDto? through,
+    double? atFraction,
+    double? atDistance,
+    bool fromEnd,
   })? _createPlaneEditSnapshot;
 
   /// [_selectedEntities]' value from just before the panel opened - restored
@@ -4912,6 +4920,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   double _createPlaneCurveParameter = 0.5;
 
   Timer? _createPlaneDebounce;
+
+  /// [CreatePlaneMode.squareToLine]: where along the line the panel has the plane, and the point it may go through. The revision tells the
+  /// panel to take the choice again, after one the server refused.
+  SquarePlaneChoice _createPlaneSquare = const SquarePlaneChoice();
+  PointRefDto? _createPlaneThrough;
+  int _createPlaneSquareRevision = 0;
+
+  /// The change to such a plane that waits its turn in [_planeCalls]: a slider makes many, and only the last is sent.
+  ({String partId, String featureId, SquarePlaneChoice choice, PointRefDto? through})? _squarePlaneToSend;
 
   bool get _createPlaneActive => _createPlaneMode != null;
 
@@ -19105,7 +19122,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _planeSelectionModeStack.pop();
       _gathering = _gatheringForPlane;
     });
-    _showSnack('Select a face or plane (or two, for a midplane), three points, or a line and one of its ends, to create a plane');
+    final line = _serverLists(squareToLineFeature) ? 'a line or an edge (and a point to go through)' : 'a line and one of its ends';
+    _showSnack('Select a face or plane (or two, for a midplane), three points, or $line, to create a plane');
   }
 
   /// Extrudes the Feature currently selected in the tree, opened from the
@@ -23191,7 +23209,25 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// same check `selection_actions.dart`'s `contextActionsFor` already used
   /// to decide the button should be enabled in the first place (so this is
   /// never reached for any other selection shape).
-  void _onCreatePlaneTapped() {
+  /// A line or an edge alone, or with a point, makes a plane square to it on a server that does that; an older one makes what it made
+  /// before ([_createPlaneByType]).
+  Future<void> _onCreatePlaneTapped() async {
+    var picks = squarePlanePicks(_selectedEntities);
+    if (picks != null && _apiFeatureSet == null) {
+      final selected = _selectedEntities;
+      await _askApiFeaturesAgain();
+      if (!mounted || !setEquals(selected, _selectedEntities)) return;
+      picks = squarePlanePicks(_selectedEntities);
+    }
+    if (picks != null && _serverLists(squareToLineFeature)) {
+      final through = picks.through;
+      await _openCreatePlanePanel(mode: CreatePlaneMode.squareToLine, lineEntity: picks.along, pointEntity: through);
+      return;
+    }
+    _createPlaneByType();
+  }
+
+  void _createPlaneByType() {
     final faces = _selectedEntities.where((e) => e.kind == SelectionEntityKind.face).toList();
     final edges = _selectedEntities.where((e) => e.kind == SelectionEntityKind.edge).toList();
     final vertices = _selectedEntities.where((e) => e.kind == SelectionEntityKind.vertex).toList();
@@ -23418,6 +23454,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }) async {
     final part = _part;
     if (part == null) return;
+    PathRefDto? along;
+    if (mode == CreatePlaneMode.squareToLine) {
+      along = _squarePlaneAlong(lineEntity!);
+      if (along == null) return; // Defensive - see _sketchIdForFeatureId's own doc comment.
+      _createPlaneThrough = pointEntity == null ? null : _pointRefDtoFor(pointEntity);
+      _createPlaneSquare = SquarePlaneChoice(throughPoint: _createPlaneThrough != null);
+    }
     setState(() {
       _createPlaneMode = mode;
       _entitiesBeforeCreatePlane = _selectedEntities;
@@ -23430,7 +23473,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
     await _runGuarded(() async {
       final FeatureDto feature;
-      if (mode == CreatePlaneMode.offsetFace || mode == CreatePlaneMode.midplane) {
+      if (mode == CreatePlaneMode.squareToLine) {
+        feature = await _api.createCreatePlaneFeature(
+          _focusPartId,
+          planeType: 'square_to_line',
+          along: along,
+          through: _createPlaneThrough,
+          atFraction: _createPlaneThrough == null ? _createPlaneSquare.value : null,
+        );
+      } else if (mode == CreatePlaneMode.offsetFace || mode == CreatePlaneMode.midplane) {
         final faceRefs = faceEntities.map(_planeRefDtoFor).toList();
         feature = await _api.createCreatePlaneFeature(
           _focusPartId,
@@ -23544,17 +23595,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// including the "no zero-argument reconstruction" snapshot stash for
   /// [_cancelCreatePlane] to PATCH back verbatim.
   bool _openCreatePlanePanelForEdit(FeatureDto feature) {
-    // Gap (c): [FeatureDto] has no [curveFeatureId]/[curveParameter]
-    // response fields yet (see `document_api_client.dart`'s own
-    // `createCreatePlaneFeature`/`updateCreatePlaneFeature` doc comments),
-    // so a `normal_to_curve_feature_at_parameter` Feature can't be
-    // reconstructed for editing - without this guard it would silently
-    // fall into the `normalToLineAtPoint` default below with null
-    // `lineRef`/`pointRef`. Refuse rather than open a broken panel.
-    if (feature.planeType == 'normal_to_curve_feature_at_parameter') {
-      _showSnack('Editing this type of plane is not supported yet');
-      return false;
-    }
     final mode = switch (feature.planeType) {
       'offset_face' => CreatePlaneMode.offsetFace,
       'midplane' => CreatePlaneMode.midplane,
@@ -23562,10 +23602,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       'parallel_to_face_through_vertex' => CreatePlaneMode.parallelToFaceThroughVertex,
       'three_points' => CreatePlaneMode.threePoints,
       'normal_to_curve_at_point' => CreatePlaneMode.normalToArcAtPoint,
-      _ => CreatePlaneMode.normalToLineAtPoint,
+      'normal_to_curve_feature_at_parameter' => CreatePlaneMode.normalToCurveFeatureAtParameter,
+      'square_to_line' => CreatePlaneMode.squareToLine,
+      'normal_to_line_at_point' || null => CreatePlaneMode.normalToLineAtPoint,
+      _ => null,
     };
+    // A type from a newer server: refused rather than opened as something it is not.
+    if (mode == null) {
+      _showSnack('Editing this type of plane is not supported yet');
+      return false;
+    }
     setState(() {
       _createPlaneMode = mode;
+      _createPlaneCurveFeatureId = feature.curveFeatureId;
+      _createPlaneCurveParameter = feature.curveParameter ?? 0.5;
+      _createPlaneThrough = feature.through;
+      _createPlaneSquare = SquarePlaneChoice(
+        throughPoint: feature.through != null,
+        inMillimetres: feature.atDistance != null,
+        value: feature.atDistance ?? feature.atFraction ?? (feature.fractionInUse ?? 0.5).clamp(0.0, 1.0),
+        fromEnd: feature.fromEnd,
+      );
       _editingCreatePlaneFeatureId = feature.id;
       _previewCreatePlaneFeatureId = feature.id;
       _createPlaneOffset = feature.offset ?? 0.0;
@@ -23578,6 +23635,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         vertexRef: feature.vertexRef,
         pointRefs: feature.pointRefs,
         extent: feature.extent,
+        curveFeatureId: feature.curveFeatureId,
+        curveParameter: feature.curveParameter,
+        along: feature.along,
+        through: feature.through,
+        atFraction: feature.atFraction,
+        atDistance: feature.atDistance,
+        fromEnd: feature.fromEnd,
       );
       _entitiesBeforeCreatePlane = _selectedEntities;
       _selectedEntities = {};
@@ -23628,6 +23692,62 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }));
   }
 
+  void _onSquarePlaneChanged(SquarePlaneChoice choice) {
+    _createPlaneSquare = choice;
+    _createPlaneDebounce?.cancel();
+    _createPlaneDebounce = Timer(const Duration(milliseconds: 200), _sendSquarePlane);
+  }
+
+  /// Queued, with what it sends read now, as [_sendCreatePlaneOffset] is. A change still waiting its turn takes this one's values.
+  void _sendSquarePlane() {
+    final featureId = _previewCreatePlaneFeatureId;
+    if (_part == null || featureId == null) return;
+    final waiting = _squarePlaneToSend?.featureId == featureId;
+    _squarePlaneToSend = (partId: _focusPartId, featureId: featureId, choice: _createPlaneSquare, through: _createPlaneThrough);
+    if (waiting) return;
+    unawaited(_inPlaneCalls(() async {
+      final send = _squarePlaneToSend;
+      _squarePlaneToSend = null;
+      if (send == null || !mounted) return;
+      var refused = false;
+      await _runGuarded(() async {
+        refused = true;
+        final choice = send.choice;
+        final through = choice.throughPoint ? send.through : null;
+        await _api.updateCreatePlaneFeature(
+          send.partId,
+          send.featureId,
+          through: through,
+          atFraction: through == null && !choice.inMillimetres ? choice.value : null,
+          atDistance: through == null && choice.inMillimetres ? choice.value : null,
+          fromEnd: choice.fromEnd,
+        );
+        refused = false;
+        await _refreshFeatures();
+      });
+      // The panel says what the plane is, not what was asked of it.
+      final stored = refused && mounted && _previewCreatePlaneFeatureId == send.featureId ? _featureById(send.featureId) : null;
+      if (stored != null) {
+        setState(() {
+          _createPlaneSquare = SquarePlaneChoice(
+            throughPoint: stored.through != null,
+            inMillimetres: stored.atDistance != null,
+            value: stored.atDistance ?? stored.atFraction ?? (stored.fractionInUse ?? 0.5).clamp(0.0, 1.0),
+            fromEnd: stored.fromEnd,
+          );
+          _createPlaneSquareRevision++;
+        });
+      }
+    }));
+  }
+
+  /// The line a plane square to [entity] is along, as the server takes it.
+  PathRefDto? _squarePlaneAlong(SelectionEntityRef entity) => switch (entity.kind) {
+        SelectionEntityKind.edge => PathRefDto.edge(SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'edge', index: entity.id)),
+        SelectionEntityKind.curveFeature => PathRefDto.curveFeature(entity.bodyId),
+        _ => _sketchPathRef(entity),
+      };
+
   /// Keeps the just-created/edited Feature (it's already fully persisted -
   /// unlike Extrude, there's no separate "not yet real" preview state to
   /// promote), restores whatever was selected before the panel opened, and
@@ -23635,7 +23755,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _confirmCreatePlane() async {
     // An offset or a place on the curve typed just before Confirm is still waiting for its half second: it goes now, or it would be lost.
     if (_createPlaneDebounce?.isActive ?? false) {
-      _createPlaneMode == CreatePlaneMode.normalToCurveFeatureAtParameter ? _sendCreatePlaneCurveParameter() : _sendCreatePlaneOffset();
+      switch (_createPlaneMode) {
+        case CreatePlaneMode.normalToCurveFeatureAtParameter:
+          _sendCreatePlaneCurveParameter();
+        case CreatePlaneMode.squareToLine:
+          _sendSquarePlane();
+        default:
+          _sendCreatePlaneOffset();
+      }
     }
     _createPlaneDebounce?.cancel();
     setState(() {
@@ -23657,6 +23784,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// mirrors [_cancelExtrude]'s structure exactly.
   Future<void> _cancelCreatePlane() async {
     _createPlaneDebounce?.cancel();
+    _squarePlaneToSend = null; // What has not gone yet is not wanted.
     final part = _part;
     final previewId = _previewCreatePlaneFeatureId;
     final wasEditing = _editingCreatePlaneFeatureId != null;
@@ -23686,6 +23814,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           edgeRef: editSnapshot.edgeRef,
           vertexRef: editSnapshot.vertexRef,
           pointRefs: editSnapshot.pointRefs,
+          curveFeatureId: editSnapshot.curveFeatureId,
+          curveParameter: editSnapshot.curveParameter,
+          along: editSnapshot.along,
+          through: editSnapshot.through,
+          atFraction: editSnapshot.atFraction,
+          atDistance: editSnapshot.atDistance,
+          fromEnd: editSnapshot.along == null ? null : editSnapshot.fromEnd,
+          restore: editSnapshot.along != null,
           extent: editSnapshot.extent,
         );
       } else {
@@ -33412,6 +33548,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         selectedEntities: _selectedEntities,
                         isPointOnLine: _isPointOnLine,
                         isPointOnArc: _isPointOnArc,
+                        squareToLine: _serverLists(squareToLineFeature),
                         isFacePlanar: _isFacePlanar,
                         isSolidBody: (bodyId) => !_bodyIsSurface(bodyId),
                         onCreatePlane: _onCreatePlaneTapped,
@@ -35855,6 +35992,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       initialCurveFeatureId: _createPlaneCurveFeatureId,
                       initialCurveParameter: _createPlaneCurveParameter,
                       onCurveParameterChanged: _onCreatePlaneCurveParameterChanged,
+                      square: _createPlaneSquare,
+                      squareRevision: _createPlaneSquareRevision,
+                      squareHasPoint: _createPlaneThrough != null,
+                      lineLength: _featureById(_previewCreatePlaneFeatureId ?? '')?.lineLength,
+                      fractionInUse: _featureById(_previewCreatePlaneFeatureId ?? '')?.fractionInUse,
+                      lineTooShort: _featureById(_previewCreatePlaneFeatureId ?? '')?.warnings.contains('line_too_short') ?? false,
+                      onSquareChanged: _onSquarePlaneChanged,
                       onFitSize: switch (_resizablePlaneId) {
                         final id? => () => unawaited(_sendPlaneSize(id)),
                         _ => null,

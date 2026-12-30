@@ -93,6 +93,33 @@ typedef FacePlanarityChecker = bool Function(String bodyId, int faceId);
 /// defaults permissive" contract as [FacePlanarityChecker].
 typedef FaceSolidityChecker = bool Function(String bodyId);
 
+/// `GET /health`'s name for a backend that makes a plane square to a line (`plane_type` `square_to_line`).
+const String squareToLineFeature = 'plane.square_to_line';
+
+/// What a plane can be square to, and what such a plane can go through.
+const Set<SelectionEntityKind> squarePlaneLineKinds = {
+  SelectionEntityKind.sketchLine,
+  SelectionEntityKind.sketchArc,
+  SelectionEntityKind.sketchSpline,
+  SelectionEntityKind.edge,
+  SelectionEntityKind.curveFeature,
+};
+const Set<SelectionEntityKind> squarePlanePointKinds = {
+  SelectionEntityKind.sketchPoint,
+  SelectionEntityKind.vertex,
+  SelectionEntityKind.originPoint,
+};
+
+/// The line, and the point if there is one, of a selection that is nothing but what a plane square to a line is made from: a line or an edge
+/// alone, or with a point. Null for any other selection.
+({SelectionEntityRef along, SelectionEntityRef? through})? squarePlanePicks(Set<SelectionEntityRef> selection) {
+  if (selection.any((s) => s.occurrenceId.isNotEmpty)) return null; // geometry of a placed component: not this part's to stand on
+  final lines = selection.where((s) => squarePlaneLineKinds.contains(s.kind)).toList();
+  final points = selection.where((s) => squarePlanePointKinds.contains(s.kind)).toList();
+  if (lines.length != 1 || points.length > 1 || lines.length + points.length != selection.length) return null;
+  return (along: lines.single, through: points.isEmpty ? null : points.single);
+}
+
 /// The Item 6 composition table: which operations are offered for a given
 /// selection, based on which [SelectionEntityKind]s it contains (and, for
 /// C2's two new combos, exact count and - for the sketch-entity one - the
@@ -105,8 +132,21 @@ List<SelectionContextAction> contextActionsFor(
   PointOnArcChecker? isPointOnArc,
   FacePlanarityChecker? isFacePlanar,
   FaceSolidityChecker? isSolidBody,
+  // The server lists [squareToLineFeature]: a line or an edge alone, or with any point, makes a plane square to it.
+  bool squareToLine = false,
 }) {
   if (selection.isEmpty) return const [];
+
+  if (squareToLine && squarePlanePicks(selection) != null) {
+    return [
+      const SelectionContextAction('Create Plane', enabled: true),
+      // An edge alone is still what Chamfer and Fillet work on.
+      if (selection.length == 1 && selection.single.kind == SelectionEntityKind.edge) ...const [
+        SelectionContextAction('Chamfer', enabled: true),
+        SelectionContextAction('Fillet', enabled: true),
+      ],
+    ];
+  }
 
   // Prompt A3: none of Create Plane/Chamfer/Fillet make sense against a
   // whole-Body selection - a Body selection doesn't compose with

@@ -408,6 +408,8 @@ class PlaneType(str, Enum):
     # below), different resolver, same "plane normal to a curve at a point
     # on it" idea.
     NORMAL_TO_CURVE_FEATURE_AT_PARAMETER = "normal_to_curve_feature_at_parameter"
+    # Square to a line, through a point or at a place along it (docs/fabrications-worker-briefs.md, brief P).
+    SQUARE_TO_LINE = "square_to_line"
 
 
 @dataclass(frozen=True)
@@ -648,6 +650,9 @@ class CreatePlaneFeature(Feature):
     - `NORMAL_TO_CURVE_FEATURE_AT_PARAMETER`: a Helix/Intersection curve's
       tangent at a point along it, given as a 0-1 arc-length fraction
       (`curve_feature_id`/`curve_parameter` set, `face_refs` empty).
+    - `SQUARE_TO_LINE`: square to `along`, a line, arc or spline of a 2D sketch, a line of a 3D sketch, a Body edge or a Curve feature,
+      at exactly one of `through` (a point), `at_fraction` (0-1 of its length) or `at_distance` (mm); `from_end` counts from its other end
+      (`app.document.square_to_line`).
     Produces no mesh/solid of its own, but (C3) can anchor a Sketch via
     `SketchFeature.plane_feature_id` - this is a pure reference object other
     Features (a Sketch, so far) can target.
@@ -704,6 +709,12 @@ class CreatePlaneFeature(Feature):
     # NORMAL_TO_LINE_AT_POINT only: a line of a 3D sketch and one of its ends, instead of `line_ref` and `point_ref`. Both or neither.
     sketch_3d_line_ref: Sketch3DEntityRef | None = None
     sketch_3d_point_ref: Sketch3DEntityRef | None = None
+    # SQUARE_TO_LINE only.
+    along: SketchOrEdgeRef | None = None
+    through: PointRef | None = None
+    at_fraction: float | None = None
+    at_distance: float | None = None
+    from_end: bool = False
     # How large the plane is drawn and picked, never where it ends: (min_x, min_y, max_x, max_y) in mm along its own axes, from its origin
     # (`app.document.plane_extent`). None: from an older file, and not answered yet. Not in the `repr`, which is the fingerprint that later
     # Features are rebuilt by (`body_cache.feature_fingerprint`): a resize changes no Body.
