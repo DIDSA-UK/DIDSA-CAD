@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:didsa_cad_client/api/document_api_client.dart';
+import 'package:didsa_cad_client/api/part_mesh_store.dart';
 import 'package:didsa_cad_client/api/sketch_api_client.dart' show ApiException;
 import 'package:didsa_cad_client/config.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -238,6 +239,23 @@ void main() {
       await server.api.getPartMesh('p');
     }
     expect(server.lastBody['known'], ['key-105.0', 'key-106.0', 'key-107.0', 'key-108.0']);
+  });
+
+  test('of big meshes only the newest answer is kept', () {
+    BodyMeshDto body(String id, String key, int triangles) => BodyMeshDto(
+          bodyId: id,
+          source: 'computed',
+          meshKey: key,
+          mesh: MeshDto(vertices: const [], normals: const [], triangleIndices: List.filled(triangles, const [0, 1, 2])),
+        );
+    final store = PartMeshStore()..at('p');
+    // A big body that stays the same costs nothing more, so the answers with it are kept.
+    for (var i = 0; i < 3; i++) {
+      store.keep('p', [body('big', 'big', 500000), body('small', 'small-$i', 10)]);
+    }
+    expect(store.at('p').keys, unorderedEquals(['big', 'small-0', 'small-1', 'small-2']));
+    store.keep('p', [body('big', 'big-changed', 500000), body('small', 'small-2', 10)]);
+    expect(store.at('p').keys, unorderedEquals(['big-changed', 'small-2']));
   });
 
   test('an answer finds the meshes it was asked without, whatever came in between', () async {

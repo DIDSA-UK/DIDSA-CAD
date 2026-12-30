@@ -9,6 +9,10 @@ class PartMeshStore {
   /// More than one, because a tool being edited asks for the part without its feature, then with it again.
   static const int _answersKept = 4;
 
+  /// Beyond the newest answer, older ones stay only while what they add has no more triangles and edge segments than this (some 100 MB): each
+  /// change of one big body leaves behind its mesh before the change.
+  static const int _sizeKept = 100000;
+
   String? _place;
   final List<Map<String, MeshDto>> _answers = [];
 
@@ -28,7 +32,15 @@ class PartMeshStore {
       for (final body in bodies)
         if (body.meshKey case final key?) key: body.mesh,
     });
-    if (_answers.length > _answersKept) _answers.removeAt(0);
+    while (_answers.length > 1 && (_answers.length > _answersKept || _sizeOfOlder() > _sizeKept)) {
+      _answers.removeAt(0);
+    }
+  }
+
+  /// Of the meshes that are in an older answer and not in the newest.
+  int _sizeOfOlder() {
+    final older = {for (final answer in _answers) ...answer}..removeWhere((key, _) => _answers.last.containsKey(key));
+    return older.values.fold(0, (sum, mesh) => sum + mesh.triangleIndices.length + mesh.edges.length ~/ 6);
   }
 
   void clear() {

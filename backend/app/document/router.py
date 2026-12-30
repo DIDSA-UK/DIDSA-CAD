@@ -438,7 +438,6 @@ from app.document.schemas import (
     MergeFeatureCreate,
     MergeFeatureResponse,
     MergeFeatureUpdate,
-    MeshVertexData,
     MirrorFeatureCreate,
     MirrorFeatureResponse,
     MirrorFeatureUpdate,
