@@ -854,6 +854,8 @@ def _extrude_direction(
         return normal
     try:
         direction = axis_ref_direction(part, bodies_so_far, feature.direction_ref, excluded_feature_ids)
+    except OwnReferenceUnresolved:
+        raise
     except HTTPException as error:
         raise OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
     along_normal = direction.Dot(normal)
@@ -907,6 +909,8 @@ def _end_face(
         if ref.face_ref is not None:
             return topods.Face(resolve_subshape_from_bodies(bodies_so_far, ref.face_ref))
         plane = resolve_plane_ref(part, bodies_so_far, ref, excluded_feature_ids)
+    except OwnReferenceUnresolved:
+        raise
     except HTTPException as error:
         raise OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
     return BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*plane.origin), gp_Dir(*plane.normal)), -1.0, 1.0, -1.0, 1.0).Face()

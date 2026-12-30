@@ -1080,6 +1080,8 @@ def _wrapped_face(bodies: dict[str, TopoDS_Shape], face_ref: SubShapeRef) -> tup
         raise wrap_error("wrap_face_not_supported")
     try:
         face = resolve_subshape_from_bodies(bodies, face_ref)
+    except OwnReferenceUnresolved:
+        raise
     except HTTPException as exc:
         raise OwnReferenceUnresolved(status_code=exc.status_code, detail=exc.detail) from None
     return bodies[face_ref.body_id], topods.Face(face)

@@ -8416,7 +8416,8 @@ def update_create_plane_feature(
         excluded = excluded_feature_ids_after(part, feature.id)  # what the response resolves it against
         bodies = compute_part_bodies(part, excluded)
         resolve_square_to_line(part, candidate, bodies, excluded)
-        if payload.at_distance is not None:  # a stored one that the line no longer reaches only warns
+        # A stored distance that the line no longer reaches only warns, also when an update names it again.
+        if payload.at_distance is not None and payload.at_distance != feature.at_distance:
             refuse_outside_line(part, candidate, bodies, excluded)
     else:
         resolve_create_plane(part, candidate)  # raises on an unresolvable reference

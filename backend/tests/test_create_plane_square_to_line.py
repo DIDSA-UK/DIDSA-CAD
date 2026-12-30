@@ -5,6 +5,10 @@ import math
 
 import pytest
 
+from app.document.models import SketchOrEdgeRef
+from app.document.square_to_line import SquarePlaneLost
+from app.document.store import get_part_or_404
+from app.document.sweep import _resolve_segment
 from app.sketch.store import get_sketch_or_404
 from tests.sketch3d_support import line as line_3d
 from tests.sketch3d_support import point as point_3d
@@ -346,6 +350,9 @@ def test_restore_puts_back_what_is_no_longer_accepted():
     # What the app's Cancel sends: the two lists too, empty.
     back = ok(patch(part_id, plane, {"face_refs": [], "point_refs": [], "at_distance": 60, "from_end": False, "restore": True}), 200)
     assert back["at_distance"] == 60 and back["at_fraction"] is None and back["warnings"] == ["line_too_short"]
+    # Named again, the distance it has is no change: "From the other end" works on a line that got shorter.
+    turned = ok(patch(part_id, plane, {"at_distance": 60, "from_end": True}), 200)
+    assert turned["from_end"] and turned["warnings"] == ["line_too_short"]
     edited(part_id, sketch, {"op": "delete", "ids": ["bc"]})
     lost = ok(patch(part_id, plane, {"along": along_3d(sketch, "bc"), "at_distance": 20, "restore": True}), 200)
     assert lost["has_lost_reference"] and lost["at_distance"] == 20
@@ -393,6 +400,21 @@ def test_any_tool_on_a_plane_that_is_lost_is_left_out_and_the_rest_of_the_part_s
     assert surface["id"] in bodies(part_id)
     assert client.delete(f"/sketch/sketches/{sketch['sketch_id']}/lines/{ref['entity_id']}").status_code in (200, 204)
     assert list(bodies(part_id)) == [kept["id"]]
+
+
+def test_a_path_along_a_curve_on_a_lost_plane_says_it_is_the_plane_that_is_lost():
+    """What a rebuild needs, to leave out a Loft guided by that curve: the error keeps its kind through the path resolver."""
+    part_id, sketch, ref = a_line()
+    plane = ok(post(part_id, {"along": ref, "at_fraction": 0.5}))
+    helix = ok(
+        client.post(
+            f"/document/parts/{part_id}/curve-features",
+            json={"curve_type": "helix", "axis_ref": {"plane_feature_id": plane["id"]}, "radius": 5.0, "segments": [{"pitch": 2.0, "turns": 3.0}]},
+        )
+    )
+    assert client.delete(f"/sketch/sketches/{sketch['sketch_id']}/lines/{ref['entity_id']}").status_code in (200, 204)
+    with pytest.raises(SquarePlaneLost):
+        _resolve_segment(get_part_or_404(part_id), SketchOrEdgeRef(curve_feature_id=helix["id"]), {}, frozenset())
 
 
 def test_restore_is_only_for_a_plane_square_to_a_line():

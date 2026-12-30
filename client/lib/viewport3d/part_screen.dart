@@ -23577,7 +23577,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _refreshFeatures();
     });
     // The panel could be used before there was a feature to send its choice to.
-    if (mode == CreatePlaneMode.squareToLine && !identical(_createPlaneSquare, squareAsked)) _sendSquarePlane();
+    if (mode == CreatePlaneMode.squareToLine && _createPlaneMode == mode && !identical(_createPlaneSquare, squareAsked)) _sendSquarePlane();
     if (_previewCreatePlaneFeatureId == null && mounted) {
       // Creation failed (e.g. non_planar_reference/point_not_on_line/
       // faces_not_parallel - _errorMessage is already set by _runGuarded) -
@@ -23717,15 +23717,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         refused = true;
         final choice = send.choice;
         final through = choice.throughPoint ? send.through : null;
-        // A distance the line no longer reaches is refused when named: one that has not changed is left unsaid.
-        final stored = _featureById(send.featureId);
-        final kept = through == null && choice.inMillimetres && stored?.through == null && stored?.atDistance == choice.value;
         await _api.updateCreatePlaneFeature(
           send.partId,
           send.featureId,
           through: through,
           atFraction: through == null && !choice.inMillimetres ? choice.value : null,
-          atDistance: through == null && choice.inMillimetres && !kept ? choice.value : null,
+          atDistance: through == null && choice.inMillimetres ? choice.value : null,
           fromEnd: choice.fromEnd,
         );
         refused = false;
