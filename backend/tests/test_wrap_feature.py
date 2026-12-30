@@ -935,3 +935,41 @@ def test_unrolling_refuses_like_the_wrap():
     codes = {refusal(client.get(url.format(i), params={"sketch_feature_id": SketchMaker(part, "XZ").id})) for i in range(3) if i != face["index"]}
     assert codes == {"wrap_face_not_supported"}
     assert client.get(url.format(face["index"]), params={"sketch_feature_id": body}).status_code == 400
+
+
+# --- a wrap that is a surface is no body to cut or add to ------------------------------------------------------------------------------------
+
+
+def _box_on(part: str, target: str, kind: str):
+    sketch = SketchMaker(part, "XZ")
+    sketch.circle(0, 0, 2)
+    body = {"sketch_feature_id": sketch.id, "extrude_type": kind, "start_distance": -50, "end_distance": 50, "target_body_ids": [target]}
+    return client.post(f"/document/parts/{part}/extrude-features", json=body)
+
+
+@pytest.mark.parametrize("kind", ["cut", "boss"])
+def test_a_wrapped_surface_is_no_target(kind):
+    """It was taken, and the surface was gone from the model."""
+    part = new_part()
+    body = shaft(part, R, 60)
+    sketch = SketchMaker(part, "XZ")
+    sketch.circle(0, 0, 4)
+    surface = wrap(part, sketch, round_face(part, body), "surface")["id"]
+    refused = _box_on(part, surface, kind)
+    assert refused.status_code == 400 and "surface" in refused.json()["detail"]
+    assert surface in bodies(part)
+
+
+def test_a_wrapped_body_that_is_cut_cannot_become_a_surface():
+    part = new_part()
+    body = shaft(part, R, 60)
+    sketch = SketchMaker(part, "XZ")
+    sketch.circle(0, 0, 4)
+    made = wrap(part, sketch, round_face(part, body), "body")["id"]
+    url = f"/document/parts/{part}/wrap-features/{made}"
+    assert client.patch(url, json={"output": "surface"}).status_code == 200
+    assert client.patch(url, json={"output": "body"}).status_code == 200
+    assert _box_on(part, made, "cut").status_code == 201
+    assert refusal(client.patch(url, json={"output": "surface"})) == "wrap_solid_in_use"
+    assert client.patch(url, json={"height": 2.0}).status_code == 200
+    assert made in bodies(part)

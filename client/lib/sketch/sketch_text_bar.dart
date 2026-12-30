@@ -249,7 +249,8 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
   /// refuses.
   Future<void> _done() async {
     if (_saving) return;
-    final numbers = [_size, _rotation, _letterSpacing, _lineSpacing];
+    // The rotation of a text on a curve is not used, and its field is not shown: what is left in it must not hold Done back unseen.
+    final numbers = [_size, if (!_followsCurve) _rotation, _letterSpacing, _lineSpacing];
     setState(() {
       for (final number in numbers) {
         number.error = number.value == null ? number.problem : null;

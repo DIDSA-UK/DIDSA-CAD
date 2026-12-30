@@ -2164,6 +2164,11 @@ def _validate_target_body_ids(part: Part, is_cut: bool, target_body_ids: list[st
         )
     for target_id in target_body_ids:
         target_feature = part.get_feature(base_feature_id(target_id))
+        if isinstance(target_feature, WrapFeature) and target_feature.produces != Produces.BODY:
+            raise HTTPException(
+                status_code=400,
+                detail=f"target_body_ids entry {target_id!r} is a surface: a Wrap made as a surface has no solid to cut from or add to",
+            )
         if not isinstance(
             target_feature,
             (

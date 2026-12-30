@@ -237,7 +237,7 @@ Also: with a curved face selected, "Wrap" among its actions, which then asks for
 
 ## Whole-plan review
 
-Together with the text tool's (`docs/text-tool-worker-briefs.md`). Not done.
+Together with the text tool's: `docs/text-tool-worker-briefs.md`, "Whole-plan review". The code review is done (30 Dec 2026); the check against the owner's decisions is not.
 
 ## The owner's checks
 

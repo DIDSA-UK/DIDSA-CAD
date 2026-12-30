@@ -8,11 +8,12 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.document.extrude import refuse_loop
 from app.document.feature_insert import takes_insert_before
-from app.document.models import Part, SubShapeRef, SubShapeType, WrapFeature
+from app.document.graph import base_feature_id
+from app.document.models import Part, Produces, SubShapeRef, SubShapeType, WrapFeature
 from app.document.router import _feature_response, _require_closed_sketch_feature, _sketch_entity_ref_to_domain, _subshape_ref_to_domain
 from app.document.schemas import UnrolledFaceResponse, WrapFeatureCreate, WrapFeatureResponse, WrapFeatureUpdate
 from app.document.store import get_part_or_404
-from app.document.wrap import resolve_wrap, unrolled_face
+from app.document.wrap import resolve_wrap, unrolled_face, wrap_error
 
 wrap_router = APIRouter()
 
@@ -46,6 +47,11 @@ def _get_wrap_feature_or_404(part: Part, feature_id: str) -> WrapFeature:
     return feature
 
 
+def _is_cut_or_added_to(part: Part, feature_id: str) -> bool:
+    """Whether a feature cuts the body `feature_id` made, or adds to it. It would leave nothing of a surface."""
+    return any(base_feature_id(body_id) == feature_id for other in part.features for body_id in getattr(other, "target_body_ids", ()))
+
+
 @wrap_router.patch("/parts/{part_id}/wrap-features/{feature_id}", response_model=WrapFeatureResponse)
 def update_wrap_feature(part_id: str, feature_id: str, payload: WrapFeatureUpdate) -> WrapFeatureResponse:
     """Omitted fields keep their values; the changed wrap is built before anything is stored."""
@@ -62,6 +68,8 @@ def update_wrap_feature(part_id: str, feature_id: str, payload: WrapFeatureUpdat
         changes["face_ref"] = _subshape_ref_to_domain(payload.face_ref)
     candidate = dataclasses.replace(feature, **changes)
     _require_closed_sketch_feature(part, candidate.sketch_feature_id)
+    if candidate.produces == Produces.SURFACE and feature.produces != Produces.SURFACE and _is_cut_or_added_to(part, feature.id):
+        raise wrap_error("wrap_solid_in_use")
     refuse_loop(part, candidate)
     resolve_wrap(part, candidate)
     for name in changes:

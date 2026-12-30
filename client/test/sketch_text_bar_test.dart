@@ -505,6 +505,23 @@ void main() {
       expect(controller.textBarTextId, isNull);
     });
 
+    testWidgets('what is left in the Rotation field does not hold Done back once the field is gone', (tester) async {
+      final controller = await openWithCurves(tester);
+      await press(tester, find.byKey(const Key('textValueBarMore')));
+      await tester.enterText(find.byKey(rotation), '');
+      await press(tester, find.text('Done'));
+      expect(controller.textBarTextId, isNotNull, reason: 'the field is shown, and says what is wrong');
+
+      await press(tester, find.byKey(follow));
+      await controller.handleCanvasTap(20, 50, 2);
+      await waitForPreview(tester);
+      expect(find.byKey(rotation), findsNothing);
+      await press(tester, find.text('Done'));
+
+      expect(server.patches.first, containsPair('path_entity_ids', ['ab']));
+      expect(controller.textBarTextId, isNull);
+    });
+
     testWidgets('taking every curve off makes it straight again', (tester) async {
       final controller = await openWithCurves(tester);
       await press(tester, find.byKey(follow));
