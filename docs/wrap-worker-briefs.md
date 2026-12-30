@@ -7,7 +7,7 @@ Method: `docs/how-we-build.md`. Base commit, which the line ranges are for: DIDS
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
 | **A** | The Wrap feature on the server | Strongest, high | New geometry with quiet ways to go wrong; the construction is proven (below) | DIDSA-CAD | The text tool's A merged | Built, PR #600 |
-| **B** | The app's Wrap tool | Mid-tier, high | Follows Revolve's pattern in a very large file | DIDSA-CAD | A merged, and the text tool's B | Not started |
+| **B** | The app's Wrap tool | Mid-tier, high | Follows Revolve's pattern in a very large file | DIDSA-CAD | A merged, and the text tool's B | Built, PR #602 |
 | **C** | Drawing on the unrolled face | Strongest, medium | A new way of working; needs the owner's view after B | DIDSA-CAD | B used by the owner | No brief yet |
 | **D** | Wrapped curves (cam grooves), and VR | Mid-tier, high | | both | B merged | No brief yet |
 

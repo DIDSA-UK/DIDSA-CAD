@@ -217,9 +217,9 @@ String lostReferenceReason(FeatureDto f) {
   return n > 1 ? '$n lost - open to re-select' : 'open to re-select';
 }
 
-/// Why the last rebuild left [f] out ("Its sketch no longer has a closed shape"), or null when it did not. The `warnings` of an Extrude and a Sweep
-/// say only this; those of the other features are notes on something that was built.
-String? leftOutReason(FeatureDto f) => (f.type != 'extrude' && f.type != 'sweep') || f.warnings.isEmpty
+/// Why the last rebuild left [f] out ("Its sketch no longer has a closed shape"), or null when it did not. The `warnings` of an Extrude, a Sweep
+/// and a Wrap say only this; those of the other features are notes on something that was built.
+String? leftOutReason(FeatureDto f) => !const {'extrude', 'sweep', 'wrap'}.contains(f.type) || f.warnings.isEmpty
     ? null
     : warningSentences(f.warnings).first.replaceFirst(RegExp(r', so this \w+ is left out\.$'), '');
 

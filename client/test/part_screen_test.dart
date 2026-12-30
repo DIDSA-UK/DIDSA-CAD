@@ -23139,6 +23139,52 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a left-out Wrap says why in words; Cancel sends no lost face back and says it could not undo', (tester) async {
+      final backend = await open(tester, features: [
+        ...base,
+        {
+          'type': 'wrap', 'id': 'feature-4', 'sketch_feature_id': 'feature-3', 'profile_refs': [], 'face_ref': face, 'output': 'raise',
+          'height': 3.0, 'locked': false, 'has_lost_reference': true, 'lost_references': ['face_ref'],
+          'warnings': ['missing_reference: It can no longer be built, so this Wrap is left out.'],
+        },
+      ]);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await _editFromTree(tester, 'Wrap 1');
+      await settle(tester);
+      expect(find.text('It can no longer be built, so this Wrap is left out.'), findsOneWidget);
+      expect(viewport(tester).selectedEntities, isEmpty);
+      expect(find.text('Tap a curved face'), findsWidgets);
+
+      await _tapFace(tester, 'feature-2', 0);
+      await settle(tester);
+      expect(backend.wrapRequests.single.method, 'PATCH');
+      // An empty tap leaves the picked face lit.
+      viewport(tester).onClearSelection!();
+      await settle(tester);
+      expect(viewport(tester).selectedEntities, hasLength(1));
+
+      await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+      expect(panel, findsNothing);
+      expect(backend.wrapRequests, hasLength(1), reason: 'nothing put back');
+      expect(find.text('The Wrap could not be put back as it was, so it keeps the changes.'), findsOneWidget);
+    });
+
+    testWidgets('a box round one face picks it; round several, none', (tester) async {
+      final backend = await open(tester);
+      await openOnSketch(tester);
+      const faces = [
+        SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'feature-2', id: 0),
+        SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'feature-2', id: 1),
+      ];
+      viewport(tester).onBoxSelect!(faces, crossing: true, additive: false);
+      await settle(tester);
+      expect(backend.wrapRequests, isEmpty);
+      viewport(tester).onBoxSelect!([faces.first], crossing: true, additive: false);
+      await settle(tester);
+      expect(backend.wrapRequests.single.body['face_ref'], face);
+    });
+
     testWidgets('a curved face offers Wrap, which asks for the sketch and lays it on that face', (tester) async {
       final backend = await open(tester);
       await toggleSelectionMode(tester);

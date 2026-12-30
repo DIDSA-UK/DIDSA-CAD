@@ -4259,6 +4259,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_sending case final sending?) return sending.boxed(entities, _focusStack?.currentOccurrencePath ?? const []);
     if (_extrudePick != null) return; // One face or one direction, by a tap.
     entities = [for (final e in entities) if (!_isOf3DSketch(e)) e];
+    if (_wrap.active) {
+      // Wrap takes one face: a box round several picks none of them.
+      final faces = [for (final e in entities) if (e.kind == SelectionEntityKind.face) e];
+      if (faces.length == 1) _setWrapFace(faces.single);
+      return;
+    }
     if (_anyToolSessionActive) {
       for (final entity in entities) {
         if (!_selectedEntities.contains(entity)) _toggleSelectedEntity(entity);
@@ -4363,7 +4369,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
               if (_patternDirection2EdgeEntity != null) _patternDirection2EdgeEntity!,
               if (_patternAxisEntity != null) _patternAxisEntity!,
             }
-          : {};
+          : _wrap.active
+              ? _wrapFaceSelection() // Wrap's face stays picked, so it stays lit.
+              : {};
       // Assembly lens: an empty-space tap also deselects the component, which closes its context drawer (the
       // drawer is keyed on [_selectedOccurrenceId], not on [_selectedEntities]). Left alone while a tool owns the
       // selection (Move/Rotate gizmo, Mate, pattern source picking).
@@ -22378,10 +22386,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     await _wrap.queued(() async {}); // what is on its way lands first, so there is nothing left over
     if (!mounted) return;
     final previewId = _wrap.previewId;
+    var restored = true;
     if (previewId != null) {
       await _runGuarded(() async {
         if (_wrap.editing) {
-          await _wrap.restore(_api, _focusPartId);
+          restored = await _wrap.restore(_api, _focusPartId);
         } else {
           await _api.deleteFeature(_focusPartId, previewId);
         }
@@ -22391,6 +22400,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!mounted) return;
     setState(_closeWrapPanel);
     await _endRollback();
+    if (!restored && mounted) _showSnack(WrapTool.notRestoredMessage);
   }
 
   // --- Phase 1 surfacing package: Planar Surface -----------------------------

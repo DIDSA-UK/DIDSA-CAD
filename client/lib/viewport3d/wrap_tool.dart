@@ -3,6 +3,7 @@ import 'dart:async';
 import '../api/document_api_client.dart';
 import '../api/sketch_api_client.dart';
 import 'selection_hit_test.dart';
+import 'tool_notice.dart' show warningSentences;
 import 'wrap_panel.dart';
 
 /// The state of one run of the Wrap tool and the requests it sends. `PartScreen` owns one for its whole life: it decides when the tool
@@ -75,7 +76,7 @@ class WrapTool {
     previewId = feature.id;
     editing = true;
     _before = feature;
-    error = feature.warnings.isEmpty ? null : feature.warnings.first;
+    error = feature.warnings.isEmpty ? null : warningSentences(feature.warnings).first;
     return true;
   }
 
@@ -162,21 +163,32 @@ class WrapTool {
     return true;
   }
 
-  /// Puts an edited Feature back as it was. Nothing to do when the server never took a change.
-  Future<void> restore(DocumentApiClient api, String partId) async {
+  /// Said when [restore] cannot put an edited Wrap back.
+  static const String notRestoredMessage = 'The Wrap could not be put back as it was, so it keeps the changes.';
+
+  /// Puts an edited Feature back as it was; nothing to do when the server never took a change. False when it cannot be done: the server
+  /// builds what it is given, so it refuses a Wrap that was broken before, and a lost face's old number would now name another face.
+  Future<bool> restore(DocumentApiClient api, String partId) async {
     final before = _before;
-    if (before == null || !changed) return;
-    await api.updateWrapFeature(
-      partId,
-      before.id,
-      faceRef: before.wrapFaceRef,
-      output: before.wrapOutput,
-      height: before.wrapHeight,
-      profileRefs: before.profileRefs,
-      otherSide: before.wrapOtherSide,
-      turnDegrees: before.wrapTurnDegrees,
-      mirrored: before.wrapMirrored,
-    );
+    if (before == null || !changed) return true;
+    if (before.lostReferences.contains('face_ref')) return false;
+    try {
+      await api.updateWrapFeature(
+        partId,
+        before.id,
+        faceRef: before.wrapFaceRef,
+        output: before.wrapOutput,
+        height: before.wrapHeight,
+        profileRefs: before.profileRefs,
+        otherSide: before.wrapOtherSide,
+        turnDegrees: before.wrapTurnDegrees,
+        mirrored: before.wrapMirrored,
+      );
+    } on ApiException catch (e) {
+      if (e.statusCode != 422) rethrow;
+      return false;
+    }
+    return true;
   }
 
   /// Takes [withWrap], the Part's mesh with the Wrap in it, against [stable], the pickable one without it.
