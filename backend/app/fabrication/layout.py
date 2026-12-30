@@ -15,7 +15,7 @@ from app.fabrication.joints import KINDS, Asked, BentCope, Body, Cut, Plane, Set
 from app.fabrication.meetings import Meeting, find_meetings
 from app.fabrication.placement import NEAR, Frame, MemberLine, carried, frame_of, resolve_up, unit
 from app.fabrication.section_shape import STEEL_G_CM3, Outline
-from app.sketch3d.models import Vec, add, dot, sub, times
+from app.sketch3d.models import Vec, add, cross, dot, sub, times
 
 USUAL_BEND = 3.0  # the radius of a bend when neither the choice nor the sketch has one, in depths of the section
 
@@ -301,7 +301,8 @@ class _LayingOut:
                         return True
                 if len(here) == 2:
                     shared.append((room, [(run.bends[c], each[c]) for c, _ in here]))
-        for room, bends in shared:
+        # Two given radii first: a free one is not made smaller for a bend that then goes.
+        for room, bends in sorted(shared, key=lambda one: any(bend.is_free for bend, _ in one[1])):
             used = [bend.radius * each for bend, each in bends]
             if sum(used) <= room + 1e-6:
                 continue
@@ -322,7 +323,7 @@ class _LayingOut:
         """How far from a corner along a leg (`sign`: 1 if the leg starts there, -1 if it ends there) the first member begins that meets it on
         the way: to those a bent part would be neither flat nor where they look for it."""
         nearest, z = math.inf, leg.frame.z
-        own = self.lines[leg_of[leg.line][0].first].outline
+        own = self.lines[leg_of[leg.line][0].first].profile
         half = math.hypot(own.width, own.height) / 2
         for place in self.places:
             if not any(line == leg.line for line, _ in place.meeting.through):
@@ -337,6 +338,10 @@ class _LayingOut:
                     continue
                 # Its section, moved along it to beside the middle of the leg; and what its slope adds within the depth of the leg.
                 points = replace(other.frame, at=_beside(other.frame, place.meeting.at)).points(self.lines[run.first].profile.samples)
+                aside = np.array(cross(z, way)) / size
+                theirs, ours = points @ aside, replace(leg.frame, at=middle).points(own.samples) @ aside
+                if theirs.min() > ours.max() + place.gap or ours.min() > theirs.max() + place.gap:
+                    continue  # it passes beside
                 far = (np.array(middle) - points) @ np.array(across) / (size * size)
                 along = sign * ((points + far[:, None] * np.array(way) - np.array(corner)) @ np.array(z))
                 nearest = min(nearest, float(along.min()) - half * abs(dot(way, z)) / size)

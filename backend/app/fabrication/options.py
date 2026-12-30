@@ -35,9 +35,8 @@ def joint_options(
     """`ends`: those of a joint in the answer for the same lines and choices. None if there is no such joint any more. Where two members can
     run through, both ways round are given; where more can, the order in force or else the usual one. All of these name every end that is
     there; if the corner is now made in a way that none of them gives (a choice for some of its ends), that way comes first."""
-    named = {end.rsplit(":", 1)[0] for end in ends}
-    here = [line for line in lines if line.id in named]
-    present = lay_out(here, choices, gap)
+    # All the lines: whether a bend has room is also for members that are not at this corner.
+    present = lay_out(lines, choices, gap)
     now = _joint(present, ends)
     if now is None:
         return []
@@ -46,15 +45,17 @@ def joint_options(
     for kind in now.possible:
         orders: list[tuple[str, ...] | None] = [None]
         if kind == "through":
-            usual = _joint(lay_out(here, [JointChoice(now.ends, kind, gap=now.gap)], gap), ends)
+            usual = _joint(lay_out(lines, [JointChoice(now.ends, kind, gap=now.gap), *choices], gap), ends)
             first = now.order or usual.order
             orders = [first, first[::-1]] if len(first) == 2 else [first]
         for order in orders:
             radius = now.radius if kind == now.kind else None
-            layout = lay_out(here, [JointChoice(now.ends, kind, order, radius, now.gap)], gap)
+            layout = lay_out(lines, [JointChoice(now.ends, kind, order, radius, now.gap), *choices], gap)
             made = _joint(layout, ends)
+            if made.kind != kind:  # a bend for which there is no room
+                continue
             place = layout.joints.index(made)
-            in_force = made.kind == now.kind and made.radius == now.radius and _cuts(layout, place) == cuts_now
+            in_force = (made.kind, made.order, made.radius) == (now.kind, now.order, now.radius) and _cuts(layout, place) == cuts_now
             bodies, notes = _corner(layout, place)
             options.append(Option(made.ends, made.kind, made.order, made.radius, in_force, notes, bodies))
     if not any(option.in_force for option in options):

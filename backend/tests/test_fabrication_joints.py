@@ -1,6 +1,7 @@
 """Members, joints and pieces (`app.fabrication`): lengths and volumes by hand, and no two members in one place."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -476,6 +477,15 @@ def test_corners_that_once_came_out_wrong(ends, passes, gap):
     assert not built(lines, gap=gap).notes
 
 
+def test_a_channel_cut_in_two_by_an_end_and_in_an_order():
+    """The same plane is asked for twice at its end, and has to stay once."""
+    ends = [(210, -60, UPN80), (0, 90, L50), (315, -30, RHS), (330, 30, TEE)]
+    lines = [member(f"m{i}", O, tuple(600 * c for c in way(a, b)), section) for i, (a, b, section) in enumerate(ends)]
+    lines[0] = member("m0", tuple(-c for c in lines[0].b), lines[0].b, UPN80)
+    lines = [replace(line, sketch=tuple((one.a, one.b) for one in lines)) for line in lines]
+    assert not built(lines, [through("m0:on", "m1:a", "m2:a", "m3:a")]).notes
+
+
 # --- Pieces that are the same
 
 
@@ -595,7 +605,7 @@ def test_options_beside_a_bend_and_at_a_crossing():
     lines = sketch(points, {"one": "AB", "two": "BC", "post": "DE"}, CHS48)
     choices = [bent(100)]
     (name,) = {name for option in joint_options(lines, choices, 0, ("one:b", "two:a")) if option.in_force for name, _ in option.bodies}
-    assert name == "one"
+    assert name == "one_2"  # as in the frame: the post cuts it in two
     crossing = joint_options(lines, choices, 0, ("one:on", "post:on"))
     assert [option.kind for option in crossing] == ["through", "through", "open"]
     assert sorted(len(option.bodies) for option in crossing) == [2, 3, 3]
@@ -778,9 +788,60 @@ def test_the_option_in_force_is_how_the_corner_is_made():
     for choice in (mitre("one:b", "two:a"), through("one:b", "two:a")):
         options = joint_options(lines, [choice], 0, ("one:b", "two:a", "leg:b"))
         (now,) = (option for option in options if option.in_force)
-        assert now.kind == choice.kind and all(len(option.ends) == 3 for option in options[1:])
-        if choice.kind == "mitre":  # of the three no two are mitred by a choice for all of them
-            assert options[0] is now and set(now.ends) == set(choice.ends)
+        assert options[0] is now and now.kind == choice.kind and set(now.ends) == set(choice.ends)
+        assert all(len(option.ends) == 3 for option in options[1:])
     sharp = sketch({"A": (600, 0, 0), "B": O, "C": (600 * math.cos(0.26), 0, 600 * math.sin(0.26))}, {"one": "AB", "two": "BC"}, SHS50)
     (now,) = (option for option in joint_options(sharp, [], 0, ("one:b", "two:a")) if option.in_force)
     assert {note.code for note in now.notes} == {"sharp_corner"}
+
+
+@pytest.mark.parametrize("section", [SHS50, CHS48])
+def test_a_rail_that_goes_straight_on_past_a_bend(section):
+    keys = set()
+    for far, build in ((500, built), (700, build_frame)):
+        points = {"A": O, "B": (1000, 0, 0), "C": (1000, 0, 800), "D": (1000 + far, 0, 0), "E": (1000 + far, 0, 600)}
+        lines = sketch(points, {"one": "AB", "two": "BC", "on": "BD"}, section)
+        on = by_id(build(lines, [bent(100)]))["on"]
+        assert on.length == pytest.approx(box(on.shape)[3] - box(on.shape)[0], abs=0.1)
+        keys.add(on.shape_key)
+        lines = sketch(points, {"one": "AB", "two": "BC", "on": "BD", "end": "DE"}, section)
+        on = by_id(build_frame(lines, [bent(100), JointChoice(("on:b", "end:a"), "bend", radius=150)]))["on"]
+        assert far + 600 - 300 + 150 * math.pi / 2 < on.length < far + 700 - 300 + 150 * math.pi / 2
+    assert len(keys) == 2
+    assert all(option.bodies for option in joint_options(lines, [bent(100)], 0, ("one:b", "two:a", "on:a")))
+
+
+def test_a_rail_cut_in_two_by_a_thin_web_lies_flat_on_both_sides():
+    lines = [member("post", (0, -300, 0), (0, 300, 0), IPE200), member("rail", (-500, 0, -289), (500, 0, 289), SHS40)]
+    made = built(lines)
+    for one in made.members[1:]:
+        side = one.ends[1] if one.id == "rail" else one.ends[0]
+        assert side.cut != "compound"
+    skew = math.tan(math.atan2(289, 500))
+    web = built([member("web", (0, -300, 0), (0, 300, 0), outline("bar_rect", {"h": 300, "b": 6})), lines[1]])
+    halves = [one for one in web.members if one.id.startswith("rail")]
+    assert [end.cut for one in halves for end in one.ends] == ["square", "mitre", "mitre", "square"]
+    assert halves[0].length == approx(math.hypot(500, 289) - 3 / math.cos(math.atan(skew)) + 20 * skew)
+
+
+def test_options_know_of_members_elsewhere():
+    points = {"A": O, "B": (1000, 0, 0), "C": (1000, 0, 800), "D": (920, 0, 0), "E": (920, 400, 0)}
+    lines = sketch(points, {"one": "AB", "two": "BC", "leg": "DE"}, SHS50)
+    options = joint_options(lines, [bent(250)], 0, ("one:b", "two:a"))
+    assert [option.kind for option in options if option.in_force] == ["mitre"] and "bend" not in {option.kind for option in options}
+    (bend,) = (option for option in joint_options(lines, [], 0, ("one:b", "two:a")) if option.kind == "bend")
+    assert bend.radius < 60  # no radius asked for: what there is room for
+    for shift in ((0, 0), (0, 200)):  # a rail through the bend, and one that passes beside it
+        rail = member("rail", (920, 0, -300), (920, 0, 300), SHS50, shift=shift)
+        frame = build_frame([*lines[:2], rail], [bent(250)])
+        assert joint(frame, "one", "two").kind == ("bend" if shift[1] else "mitre")
+    beside = joint_options([*lines[:2], rail], [], 0, ("one:on", "rail:on"))
+    assert sum(option.in_force for option in beside) == 1
+
+
+def test_a_free_bend_is_not_made_smaller_for_one_that_goes():
+    points = {"A": O, "B": (0, 0, 800), "C": (450, 0, 800), "D": (450, 0, 1450), "E": (1250, 0, 1450)}
+    lines = sketch(points, {"one": "AB", "two": "BC", "three": "CD", "four": "DE"}, SHS50)
+    ends = (("one:b", "two:a"), ("two:b", "three:a"), ("three:b", "four:a"))
+    frame = build_frame(lines, [JointChoice(pair, "bend", radius=r) for pair, r in zip(ends, (None, 400, 300))])
+    assert [j.radius for j in frame.joints] == [approx(150), None, 300]

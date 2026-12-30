@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Iterable, Sequence
 
 import numpy as np
 
-from app.fabrication.joints import BentCope, Cut, Plane, starts_at, starts_at_cope
+from app.fabrication.joints import BentCope, Cut, Plane, starts_at, starts_at_cope, wall_points
 from app.fabrication.placement import Frame
 from app.fabrication.section_shape import Outline
 from app.sketch3d.models import sub
@@ -62,7 +62,9 @@ def tip(outline: Outline, frame: Frame, cuts: Sequence[Cut], at_start: bool) -> 
         nx, ny, nz = frame.turned_into(cuts[0].normal)
         x, y, z = frame.local(cuts[0].point)
         return (outline.support(-nx, -ny) + nx * x + ny * y + nz * z) / abs(nz)
-    z = fibres(frame, cuts, outline.samples, at_start)
+    # A bent tube may lie flush with this member: then not on the very edge of the section.
+    points = wall_points(outline) if any(isinstance(cut, BentCope) for cut in cuts) else outline.samples
+    z = fibres(frame, cuts, points, at_start)
     return float(-z.min() if at_start else z.max())
 
 

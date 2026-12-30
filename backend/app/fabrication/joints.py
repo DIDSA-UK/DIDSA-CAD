@@ -308,10 +308,13 @@ def _parted(one: Body, other: Body, x: Body) -> tuple[Plane, Plane]:
     found = [_landings(half, x) for half in (one, other)]
     k = next((k for k, pair in enumerate(zip(*found)) if pair[0].flat or pair[1].flat), 0)
     first, last = (landings[k] if landings else _facing(half, x) for half, landings in zip((one, other), found))
+    # Along the face that it lands on, if there is one: square to the way it comes in would take a corner off an end that lies flat.
+    flat = [times(landing.normal, sign) for landing, sign in ((first, -1), (last, 1)) if landing.flat]
+    normal = flat[0] if len(flat) == 1 or (flat and dot(*flat) > 1 - 1e-6) else first.way
     at = first.middle, last.middle
-    if dot(sub(at[1], at[0]), first.way) < 0:
+    if dot(sub(at[1], at[0]), normal) < 0:
         at = (times(add(*at), 0.5),) * 2
-    return Plane(at[0], first.way, "middle"), Plane(at[1], last.way, "middle")
+    return Plane(at[0], normal, "middle"), Plane(at[1], times(normal, -1), "middle")
 
 
 def _cope(e: Body, x: _Work, gap: float, instead: Plane, lands: bool) -> Cope:
@@ -378,7 +381,9 @@ def _cut_back(e: _Work, x: _Work, gap: float, want: str | None, sharp: set) -> s
         e.cuts.append(plane)
         return kind
     landing = landing or _facing(e.body, x.body)
-    e.cuts += [Plane(landing.middle, landing.way, "middle"), _cope(e.body, x, gap, plane, True)]
+    # In an open section it ends along the face it runs into; round a tube, square to the way it comes in.
+    along_face = landing.flat and not x.body.outline.is_convex
+    e.cuts += [Plane(landing.middle, times(landing.normal, -1) if along_face else landing.way, "middle"), _cope(e.body, x, gap, plane, True)]
     return kind
 
 
@@ -431,7 +436,7 @@ def _pruned(work: _Work) -> tuple[Cut, ...]:
     """Without the cuts that take nothing off once the others are made, and without the ends of copes where they make no difference: one cope
     takes the kernel as long as everything else here together. A cope is left out only where every fibre is cut off well before it."""
     points = _section_points(work.body)
-    cuts = [cut for cut in work.cuts if isinstance(cut, Plane)]
+    cuts: list[Cut] = list(dict.fromkeys(work.planes))  # of two alike, each would be left out for the other
     for plane in reversed(list(cuts)):
         if len(cuts) > 1 and not _takes_off(work.body, plane, [cut for cut in cuts if cut is not plane]):
             cuts.remove(plane)
@@ -485,12 +490,14 @@ def through_cope(out: Vec, cut: Cope, points: np.ndarray) -> tuple[np.ndarray, n
     other side (for a hollow in the outline, of the first and the last of it). Minus infinity where it passes it by."""
     into = -(cut.frame.axes[:2] @ np.array(out))
     size = math.hypot(*into)
-    if size < _LEAST_SIN:
-        return np.full(len(points), np.inf), np.full(len(points), -np.inf)
     flat = ((points - np.array(cut.frame.at)) @ cut.frame.axes.T)[:, :2]
-    way = (float(into[0] / size), float(into[1] / size))
-    first = -cut.outline.first_hits(flat, way) / size
-    last = cut.outline.first_hits(flat, (-way[0], -way[1])) / size
+    if size < 1e-6:  # along it: only its own ends end it
+        inside = cut.outline.filled.holds(flat)
+        first, last = np.where(inside, np.inf, np.nan), np.where(inside, -np.inf, np.nan)
+    else:
+        way = (float(into[0] / size), float(into[1] / size))
+        first = -cut.outline.first_hits(flat, way) / size
+        last = cut.outline.first_hits(flat, (-way[0], -way[1])) / size
     for plane in cut.planes:
         slope = dot(out, plane.normal)
         room = (np.array(plane.point) - points) @ np.array(plane.normal)
@@ -506,7 +513,8 @@ def through_cope(out: Vec, cut: Cope, points: np.ndarray) -> tuple[np.ndarray, n
 
 def starts_at_cope(out: Vec, cut: Cope | BentCope, points: np.ndarray) -> np.ndarray:
     if isinstance(cut, BentCope):
-        return np.max([through_cope(out, part, points)[0] for part in _straightened(cut)], axis=0)
+        starts = np.max([through_cope(out, part, points)[0] for part in _straightened(cut)], axis=0)
+        return np.where(np.isposinf(starts), -np.inf, starts)  # a member that lies in one of its legs: nothing to say
     return through_cope(out, cut, points)[0]
 
 
