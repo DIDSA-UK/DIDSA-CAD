@@ -1,0 +1,25 @@
+{
+  "id": "ss_square_bar",
+  "name": "Stainless square bar",
+  "region": "Europe",
+  "standard": "Stockist's sizes",
+  "edition": "2026",
+  "sources": [
+    "Aalco Stocklist, issue 17 (July 2026)"
+  ],
+  "shape": "bar_rect",
+  "materials": [
+    "seed-stainless-steel-304l-1-4307",
+    "seed-stainless-steel-316l-1-4404"
+  ],
+  "sizes": [
+    {"name": "Square 12.0", "dims": {"h": 12, "b": 12}, "kg_m": 1.14, "common": true},
+    {"name": "Square 16.0", "dims": {"h": 16, "b": 16}, "kg_m": 2.02, "common": true},
+    {"name": "Square 20.0", "dims": {"h": 20, "b": 20}, "kg_m": 3.16, "common": true},
+    {"name": "Square 25.0", "dims": {"h": 25, "b": 25}, "kg_m": 4.94, "common": true},
+    {"name": "Square 30.0", "dims": {"h": 30, "b": 30}, "kg_m": 7.11, "common": true},
+    {"name": "Square 1 1/2\"", "dims": {"h": 38.1, "b": 38.1}, "kg_m": 11.55, "common": true},
+    {"name": "Square 40.0", "dims": {"h": 40, "b": 40}, "kg_m": 12.64, "common": true},
+    {"name": "Square 50.0", "dims": {"h": 50, "b": 50}, "kg_m": 19.75, "common": true}
+  ]
+}

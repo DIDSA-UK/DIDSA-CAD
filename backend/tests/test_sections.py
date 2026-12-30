@@ -100,7 +100,7 @@ def family(**changes):
         "edition": "none",
         "sources": ["made up, one", "made up, two"],
         "shape": "bar_round",
-        "materials": ["seed-astm-a36-steel"],
+        "materials": ["seed-s235jr-steel"],
         "sizes": [{"name": "TEST 20", "dims": {"d": 20}, "kg_m": 1.0, "common": True}],
     }
     return {**data, **changes}
@@ -123,8 +123,8 @@ def test_a_family_file_is_read(tmp_path):
 @pytest.mark.parametrize(
     "changes",
     [
-        {"sources": ["only one"]},
-        {"sources": ["the same", "the same"]},
+        {"sources": []},
+        {"sources": "a text, not a list"},
         {"materials": ["seed-unobtainium"]},
         {"id": "another"},
         {"edition": ""},
@@ -157,3 +157,102 @@ def test_the_materials_are_the_recorded_ones():
 
 def test_health_names_the_feature():
     assert "sections" in client.get("/health").json()["api_features"]
+
+
+# --- the tables themselves ------------------------------------------------------------------------------------------------------------------
+
+# What the publishers' masses are worked out with, g/cm3 (app/sections/data/README.md).
+MASS_DENSITIES = {"steel": [7.85], "aluminium": [2.70], "stainless": [7.90, 7.96, 8.00]}
+
+EXCEPTIONS = Path(__file__).parent / "data" / "section_mass_exceptions.json"
+
+SECTIONS = catalogue.load_catalogue(catalogue.DATA_DIR)
+
+
+def area_mm2(shape: str, d: dict) -> float:
+    """Worked out here from the dimensions alone, so that it checks the tables and not the code that draws them."""
+    corner = 1 - math.pi / 4  # what rounding a square corner of radius 1 takes away, or a fillet adds
+    if shape == "tube_rect":
+        outer = d["h"] * d["b"] - 4 * corner * d["ro"] ** 2
+        inner = (d["h"] - 2 * d["t"]) * (d["b"] - 2 * d["t"]) - 4 * corner * d["ri"] ** 2
+        return outer - inner
+    if shape == "tube_round":
+        return math.pi / 4 * (d["d"] ** 2 - (d["d"] - 2 * d["t"]) ** 2)
+    if shape == "angle":
+        return d["t"] * (d["h"] + d["b"] - d["t"]) + corner * (d["r1"] ** 2 - 2 * d["r2"] ** 2)
+    if shape == "beam":
+        assert d["slope"] == 0
+        return 2 * d["b"] * d["tf"] + (d["h"] - 2 * d["tf"]) * d["tw"] + 4 * corner * d["r"] ** 2
+    if shape == "channel":
+        # tf is measured half way along the flange, so the slope does not change the flange's area, only the angle each radius turns through.
+        lean = math.atan(d["slope"])
+        flat = d["h"] * d["tw"] + 2 * (d["b"] - d["tw"]) * (d["tf"] - d["slope"] * d["tw"] / 2)
+        root, toe = math.pi / 2 - lean, math.pi / 2 + lean
+        return flat + 2 * d["r1"] ** 2 * (math.tan(root / 2) - root / 2) - 2 * d["r2"] ** 2 * (math.tan(toe / 2) - toe / 2)
+    if shape == "bar_round":
+        return math.pi / 4 * d["d"] ** 2
+    assert shape == "bar_rect"
+    return d["h"] * d["b"]
+
+
+def mass_fits(shape: str, dims: dict, published: float, densities: list) -> bool:
+    """Within 1 %, or, for a light section, within half the last figure printed."""
+    half_figure = 0.5 * 10 ** -len(repr(float(published)).split(".")[1]) if published < 10 else 0
+    allowed = max(0.01 * published, half_figure + 1e-9)
+    return any(abs(area_mm2(shape, dims) * density / 1000 - published) <= allowed for density in densities)
+
+
+def densities_for(family) -> list:
+    if all("aluminum" in m for m in family.materials):
+        return MASS_DENSITIES["aluminium"]
+    if all("stainless" in m for m in family.materials):
+        return MASS_DENSITIES["stainless"]
+    assert all(m.endswith("-steel") for m in family.materials), family.id
+    return MASS_DENSITIES["steel"]
+
+
+def listed_exceptions() -> dict:
+    listed = {}
+    for group in json.loads(EXCEPTIONS.read_text(encoding="utf-8")):
+        assert group["reason"]
+        for family, names in group["sizes"].items():
+            for name in names:
+                assert (family, name) not in listed, f"{family} {name} is listed twice"
+                listed[family, name] = group["reason"]
+    return listed
+
+
+def test_the_mass_of_every_size_agrees_with_its_dimensions():
+    """Or the size is listed with the reason. A listed size that now agrees, or is gone, fails too."""
+    off = {
+        (family.id, size.name)
+        for family in SECTIONS.families
+        for size in family.sizes
+        if not mass_fits(family.shape, size.dims, size.kg_m, densities_for(family))
+    }
+    listed = set(listed_exceptions())
+    assert sorted(off - listed) == [], "these disagree and are not listed"
+    assert sorted(listed - off) == [], "these are listed and need not be"
+
+
+def test_the_families_the_app_is_told_of():
+    assert {f.id for f in SECTIONS.families} >= {
+        "shs_hot", "rhs_hot", "chs_hot", "shs_cold", "rhs_cold", "chs_cold",
+        "angle_equal", "angle_unequal", "pfc", "upe", "upn", "ipe", "hea", "heb", "ub", "uc", "flat", "round_bar", "square_bar",
+    }
+    for family in SECTIONS.families:
+        assert family.source and family.standard and family.materials and family.sizes, family.id
+        assert len({size.name for size in family.sizes}) == len(family.sizes), family.id
+
+
+def test_every_server_material_is_sold_in_some_family():
+    used = {m for family in SECTIONS.families for m in family.materials}
+    assert used == {m.id for m in SECTIONS.materials}
+
+
+def test_a_deep_upn_flange_is_thick_half_way_along():
+    """ArcelorMittal prints 17.5 for UPN 320 at (b - tw)/2 from the toe; half way, 7 mm nearer the web on a 5 % slope, it is 17.85."""
+    upn = next(f for f in SECTIONS.families if f.id == "upn")
+    size = next(s for s in upn.sizes if s.name == "UPN 320")
+    assert size.dims["slope"] == 0.05
+    assert size.dims["tf"] == pytest.approx(17.5 + 0.05 * 7)

@@ -1,0 +1,36 @@
+{
+  "id": "upn",
+  "name": "UPN taper flange channel",
+  "region": "Europe",
+  "standard": "EN 10365",
+  "edition": "2017",
+  "sources": [
+    "ArcelorMittal Europe, Sections and Merchant Bars sales programme 2024-1"
+  ],
+  "shape": "channel",
+  "materials": [
+    "seed-s235jr-steel",
+    "seed-s275jr-steel",
+    "seed-s355j2-steel"
+  ],
+  "sizes": [
+    {"name": "UPN 50", "dims": {"h": 50, "b": 38, "tw": 5, "tf": 7, "r1": 7, "r2": 4, "slope": 0.08}, "kg_m": 5.6, "common": false},
+    {"name": "UPN 65", "dims": {"h": 65, "b": 42, "tw": 5.5, "tf": 7.5, "r1": 8, "r2": 4, "slope": 0.08}, "kg_m": 7.1, "common": false},
+    {"name": "UPN 80", "dims": {"h": 80, "b": 45, "tw": 6, "tf": 8, "r1": 8, "r2": 4, "slope": 0.08}, "kg_m": 8.6, "common": false},
+    {"name": "UPN 100", "dims": {"h": 100, "b": 50, "tw": 6, "tf": 8.5, "r1": 9, "r2": 5, "slope": 0.08}, "kg_m": 10.6, "common": false},
+    {"name": "UPN 120", "dims": {"h": 120, "b": 55, "tw": 7, "tf": 9, "r1": 9, "r2": 5, "slope": 0.08}, "kg_m": 13.4, "common": false},
+    {"name": "UPN 140", "dims": {"h": 140, "b": 60, "tw": 7, "tf": 10, "r1": 10, "r2": 5, "slope": 0.08}, "kg_m": 16.0, "common": false},
+    {"name": "UPN 160", "dims": {"h": 160, "b": 65, "tw": 7.5, "tf": 10.5, "r1": 11, "r2": 6, "slope": 0.08}, "kg_m": 18.8, "common": false},
+    {"name": "UPN 180", "dims": {"h": 180, "b": 70, "tw": 8, "tf": 11, "r1": 11, "r2": 6, "slope": 0.08}, "kg_m": 22.0, "common": false},
+    {"name": "UPN 200", "dims": {"h": 200, "b": 75, "tw": 8.5, "tf": 11.5, "r1": 12, "r2": 6, "slope": 0.08}, "kg_m": 25.3, "common": false},
+    {"name": "UPN 220", "dims": {"h": 220, "b": 80, "tw": 9, "tf": 12.5, "r1": 13, "r2": 7, "slope": 0.08}, "kg_m": 29.4, "common": false},
+    {"name": "UPN 240", "dims": {"h": 240, "b": 85, "tw": 9.5, "tf": 13, "r1": 13, "r2": 7, "slope": 0.08}, "kg_m": 33.2, "common": false},
+    {"name": "UPN 260", "dims": {"h": 260, "b": 90, "tw": 10, "tf": 14, "r1": 14, "r2": 7, "slope": 0.08}, "kg_m": 37.9, "common": false},
+    {"name": "UPN 280", "dims": {"h": 280, "b": 95, "tw": 10, "tf": 15, "r1": 15, "r2": 8, "slope": 0.08}, "kg_m": 41.8, "common": false},
+    {"name": "UPN 300", "dims": {"h": 300, "b": 100, "tw": 10, "tf": 16, "r1": 16, "r2": 8, "slope": 0.08}, "kg_m": 46.2, "common": false},
+    {"name": "UPN 320", "dims": {"h": 320, "b": 100, "tw": 14, "tf": 17.85, "r1": 18, "r2": 9, "slope": 0.05}, "kg_m": 59.5, "common": false},
+    {"name": "UPN 350", "dims": {"h": 350, "b": 100, "tw": 14, "tf": 16.35, "r1": 16, "r2": 8, "slope": 0.05}, "kg_m": 60.6, "common": false},
+    {"name": "UPN 380", "dims": {"h": 380, "b": 102, "tw": 13.5, "tf": 16.337, "r1": 16, "r2": 8, "slope": 0.05}, "kg_m": 63.1, "common": false},
+    {"name": "UPN 400", "dims": {"h": 400, "b": 110, "tw": 14, "tf": 18.35, "r1": 18, "r2": 9, "slope": 0.05}, "kg_m": 71.8, "common": false}
+  ]
+}

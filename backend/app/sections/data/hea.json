@@ -1,0 +1,43 @@
+{
+  "id": "hea",
+  "name": "HEA beam",
+  "region": "Europe",
+  "standard": "EN 10365",
+  "edition": "2017",
+  "sources": [
+    "ArcelorMittal Europe, Sections and Merchant Bars sales programme 2024-1",
+    "British Steel, European sections: HE datasheet CEHSD:ENG:082021"
+  ],
+  "shape": "beam",
+  "materials": [
+    "seed-s235jr-steel",
+    "seed-s275jr-steel",
+    "seed-s355j2-steel"
+  ],
+  "sizes": [
+    {"name": "HEA 100", "dims": {"h": 96, "b": 100, "tw": 5, "tf": 8, "r": 12, "slope": 0}, "kg_m": 16.7, "common": false},
+    {"name": "HEA 120", "dims": {"h": 114, "b": 120, "tw": 5, "tf": 8, "r": 12, "slope": 0}, "kg_m": 19.9, "common": false},
+    {"name": "HEA 140", "dims": {"h": 133, "b": 140, "tw": 5.5, "tf": 8.5, "r": 12, "slope": 0}, "kg_m": 24.7, "common": false},
+    {"name": "HEA 160", "dims": {"h": 152, "b": 160, "tw": 6, "tf": 9, "r": 15, "slope": 0}, "kg_m": 30.4, "common": false},
+    {"name": "HEA 180", "dims": {"h": 171, "b": 180, "tw": 6, "tf": 9.5, "r": 15, "slope": 0}, "kg_m": 35.5, "common": false},
+    {"name": "HEA 200", "dims": {"h": 190, "b": 200, "tw": 6.5, "tf": 10, "r": 18, "slope": 0}, "kg_m": 42.3, "common": false},
+    {"name": "HEA 220", "dims": {"h": 210, "b": 220, "tw": 7, "tf": 11, "r": 18, "slope": 0}, "kg_m": 50.5, "common": false},
+    {"name": "HEA 240", "dims": {"h": 230, "b": 240, "tw": 7.5, "tf": 12, "r": 21, "slope": 0}, "kg_m": 60.3, "common": false},
+    {"name": "HEA 260", "dims": {"h": 250, "b": 260, "tw": 7.5, "tf": 12.5, "r": 24, "slope": 0}, "kg_m": 68.2, "common": false},
+    {"name": "HEA 280", "dims": {"h": 270, "b": 280, "tw": 8, "tf": 13, "r": 24, "slope": 0}, "kg_m": 76.4, "common": false},
+    {"name": "HEA 300", "dims": {"h": 290, "b": 300, "tw": 8.5, "tf": 14, "r": 27, "slope": 0}, "kg_m": 88.3, "common": false},
+    {"name": "HEA 320", "dims": {"h": 310, "b": 300, "tw": 9, "tf": 15.5, "r": 27, "slope": 0}, "kg_m": 97.6, "common": false},
+    {"name": "HEA 340", "dims": {"h": 330, "b": 300, "tw": 9.5, "tf": 16.5, "r": 27, "slope": 0}, "kg_m": 105.0, "common": false},
+    {"name": "HEA 360", "dims": {"h": 350, "b": 300, "tw": 10, "tf": 17.5, "r": 27, "slope": 0}, "kg_m": 112.0, "common": false},
+    {"name": "HEA 400", "dims": {"h": 390, "b": 300, "tw": 11, "tf": 19, "r": 27, "slope": 0}, "kg_m": 125.0, "common": false},
+    {"name": "HEA 450", "dims": {"h": 440, "b": 300, "tw": 11.5, "tf": 21, "r": 27, "slope": 0}, "kg_m": 140.0, "common": false},
+    {"name": "HEA 500", "dims": {"h": 490, "b": 300, "tw": 12, "tf": 23, "r": 27, "slope": 0}, "kg_m": 155.0, "common": false},
+    {"name": "HEA 550", "dims": {"h": 540, "b": 300, "tw": 12.5, "tf": 24, "r": 27, "slope": 0}, "kg_m": 166.0, "common": false},
+    {"name": "HEA 600", "dims": {"h": 590, "b": 300, "tw": 13, "tf": 25, "r": 27, "slope": 0}, "kg_m": 178.0, "common": false},
+    {"name": "HEA 650", "dims": {"h": 640, "b": 300, "tw": 13.5, "tf": 26, "r": 27, "slope": 0}, "kg_m": 190.0, "common": false},
+    {"name": "HEA 700", "dims": {"h": 690, "b": 300, "tw": 14.5, "tf": 27, "r": 27, "slope": 0}, "kg_m": 204.0, "common": false},
+    {"name": "HEA 800", "dims": {"h": 790, "b": 300, "tw": 15, "tf": 28, "r": 30, "slope": 0}, "kg_m": 224.0, "common": false},
+    {"name": "HEA 900", "dims": {"h": 890, "b": 300, "tw": 16, "tf": 30, "r": 30, "slope": 0}, "kg_m": 252.0, "common": false},
+    {"name": "HEA 1000", "dims": {"h": 990, "b": 300, "tw": 16.5, "tf": 31, "r": 30, "slope": 0}, "kg_m": 272.0, "common": false}
+  ]
+}

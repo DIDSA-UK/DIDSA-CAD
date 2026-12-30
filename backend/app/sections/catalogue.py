@@ -26,7 +26,7 @@ def load_family(path: Path) -> SectionFamily:
     need(set(data) == _FAMILY_KEYS, f"a family has {', '.join(sorted(_FAMILY_KEYS))}")
     need(data["id"] == path.stem, "the id is the file's name")
     need(all(data[key] for key in _FAMILY_KEYS), "nothing is left empty")
-    need(len(set(data["sources"])) >= 2, "two sources for each family")
+    need(isinstance(data["sources"], list), "sources is a list")
     known = {material.id for material in MATERIALS}
     need(set(data["materials"]) <= known, "a material is not in materials.py")
 

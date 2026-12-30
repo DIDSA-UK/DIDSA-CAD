@@ -1,0 +1,32 @@
+{
+  "id": "alu_square_bar",
+  "name": "Aluminium square bar",
+  "region": "Europe",
+  "standard": "Stockist's sizes",
+  "edition": "2026",
+  "sources": [
+    "Aalco Stocklist, issue 17 (July 2026)"
+  ],
+  "shape": "bar_rect",
+  "materials": [
+    "seed-aluminum-6082-t6"
+  ],
+  "sizes": [
+    {"name": "Square 1/4\"", "dims": {"h": 6.35, "b": 6.35}, "kg_m": 0.11, "common": true},
+    {"name": "Square 5/16\"", "dims": {"h": 7.938, "b": 7.938}, "kg_m": 0.17, "common": true},
+    {"name": "Square 3/8\"", "dims": {"h": 9.525, "b": 9.525}, "kg_m": 0.25, "common": true},
+    {"name": "Square 1/2\"", "dims": {"h": 12.7, "b": 12.7}, "kg_m": 0.44, "common": true},
+    {"name": "Square 5/8\"", "dims": {"h": 15.875, "b": 15.875}, "kg_m": 0.68, "common": true},
+    {"name": "Square 3/4\"", "dims": {"h": 19.05, "b": 19.05}, "kg_m": 0.98, "common": true},
+    {"name": "Square 7/8\"", "dims": {"h": 22.225, "b": 22.225}, "kg_m": 1.34, "common": true},
+    {"name": "Square 1\"", "dims": {"h": 25.4, "b": 25.4}, "kg_m": 1.74, "common": true},
+    {"name": "Square 1 1/4\"", "dims": {"h": 31.75, "b": 31.75}, "kg_m": 2.72, "common": true},
+    {"name": "Square 1 1/2\"", "dims": {"h": 38.1, "b": 38.1}, "kg_m": 3.92, "common": true},
+    {"name": "Square 1 3/4\"", "dims": {"h": 44.45, "b": 44.45}, "kg_m": 5.34, "common": true},
+    {"name": "Square 2\"", "dims": {"h": 50.8, "b": 50.8}, "kg_m": 6.97, "common": true},
+    {"name": "Square 2 1/2\"", "dims": {"h": 63.5, "b": 63.5}, "kg_m": 10.9, "common": true},
+    {"name": "Square 3\"", "dims": {"h": 76.2, "b": 76.2}, "kg_m": 15.8, "common": true},
+    {"name": "Square 3 1/2\"", "dims": {"h": 88.9, "b": 88.9}, "kg_m": 21.4, "common": true},
+    {"name": "Square 4\"", "dims": {"h": 101.6, "b": 101.6}, "kg_m": 27.9, "common": true}
+  ]
+}

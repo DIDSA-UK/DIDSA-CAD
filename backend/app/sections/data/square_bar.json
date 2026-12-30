@@ -1,0 +1,40 @@
+{
+  "id": "square_bar",
+  "name": "Square bar",
+  "region": "Europe",
+  "standard": "EN 10059",
+  "edition": "2003",
+  "sources": [
+    "ArcelorMittal Europe, Sections and Merchant Bars sales programme 2024-1",
+    "bmsteel Steel Stock Guide (2021)"
+  ],
+  "shape": "bar_rect",
+  "materials": [
+    "seed-s235jr-steel",
+    "seed-s275jr-steel",
+    "seed-s355j2-steel"
+  ],
+  "sizes": [
+    {"name": "Square 10", "dims": {"h": 10, "b": 10}, "kg_m": 0.79, "common": true},
+    {"name": "Square 12", "dims": {"h": 12, "b": 12}, "kg_m": 1.13, "common": true},
+    {"name": "Square 16", "dims": {"h": 16, "b": 16}, "kg_m": 2.01, "common": true},
+    {"name": "Square 20", "dims": {"h": 20, "b": 20}, "kg_m": 3.14, "common": true},
+    {"name": "Square 25", "dims": {"h": 25, "b": 25}, "kg_m": 4.91, "common": true},
+    {"name": "Square 30", "dims": {"h": 30, "b": 30}, "kg_m": 7.07, "common": true},
+    {"name": "Square 35", "dims": {"h": 35, "b": 35}, "kg_m": 9.62, "common": true},
+    {"name": "Square 40", "dims": {"h": 40, "b": 40}, "kg_m": 12.6, "common": true},
+    {"name": "Square 45", "dims": {"h": 45, "b": 45}, "kg_m": 15.9, "common": true},
+    {"name": "Square 50", "dims": {"h": 50, "b": 50}, "kg_m": 19.62, "common": true},
+    {"name": "Square 60", "dims": {"h": 60, "b": 60}, "kg_m": 28.3, "common": true},
+    {"name": "Square 65", "dims": {"h": 65, "b": 65}, "kg_m": 33.16, "common": true},
+    {"name": "Square 70", "dims": {"h": 70, "b": 70}, "kg_m": 38.5, "common": true},
+    {"name": "Square 80", "dims": {"h": 80, "b": 80}, "kg_m": 50.2, "common": true},
+    {"name": "Square 90", "dims": {"h": 90, "b": 90}, "kg_m": 63.6, "common": true},
+    {"name": "Square 100", "dims": {"h": 100, "b": 100}, "kg_m": 78.6, "common": true},
+    {"name": "Square 110", "dims": {"h": 110, "b": 110}, "kg_m": 95.0, "common": false},
+    {"name": "Square 120", "dims": {"h": 120, "b": 120}, "kg_m": 113.0, "common": false},
+    {"name": "Square 125", "dims": {"h": 125, "b": 125}, "kg_m": 122.7, "common": true},
+    {"name": "Square 130", "dims": {"h": 130, "b": 130}, "kg_m": 132.6, "common": false},
+    {"name": "Square 150", "dims": {"h": 150, "b": 150}, "kg_m": 177.0, "common": true}
+  ]
+}

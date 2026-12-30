@@ -90,13 +90,31 @@ List<CadMaterial> buildSeedMaterials(DateTime now) {
     m('AISI 1045 Steel', carbonSteel, 7.85, e: 200, poisson: 0.29, yieldMpa: 450, tensileMpa: 625, shearGPa: 80, cte: 11.2e-6, k: 49.8, cp: 486),
     m('ASTM A36 Steel', carbonSteel, 7.85, e: 200, poisson: 0.26, yieldMpa: 250, tensileMpa: 400, shearGPa: 79.3, cte: 11.7e-6, k: 51.9, cp: 486),
 
+    // European structural steels (section catalogue). Yield (16 mm and under) and the least tensile strength: ArcelorMittal Europe,
+    // Sections and Merchant Bars 2024-1, the EN 10025-2 table. E and Poisson's ratio: SCI P363, which also gives the yield of the S275 and
+    // S355 hollow grades (EN 10210-1, EN 10219-1). No source was to hand for the yield of S235JRH or the tensile strength of a hollow grade.
+    m('S235JR Steel', carbonSteel, 7.85, e: 210, poisson: 0.3, yieldMpa: 235, tensileMpa: 360, shearGPa: 80.8),
+    m('S275JR Steel', carbonSteel, 7.85, e: 210, poisson: 0.3, yieldMpa: 275, tensileMpa: 410, shearGPa: 80.8),
+    m('S355J2 Steel', carbonSteel, 7.85, e: 210, poisson: 0.3, yieldMpa: 355, tensileMpa: 470, shearGPa: 80.8),
+    m('S235JRH Steel', carbonSteel, 7.85, e: 210, poisson: 0.3, shearGPa: 80.8),
+    m('S275J2H Steel', carbonSteel, 7.85, e: 210, poisson: 0.3, yieldMpa: 275, shearGPa: 80.8),
+    m('S355J2H Steel', carbonSteel, 7.85, e: 210, poisson: 0.3, yieldMpa: 355, shearGPa: 80.8),
+    // Yield and tensile: the same ArcelorMittal programme, the American grades table.
+    m('ASTM A992 Steel', carbonSteel, 7.85, yieldMpa: 345, tensileMpa: 450),
+
     // Stainless steels
     m('Stainless Steel 304', stainless, 8.00, e: 193, poisson: 0.29, yieldMpa: 215, tensileMpa: 505, shearGPa: 75, cte: 17.2e-6, k: 16.2, cp: 500),
     m('Stainless Steel 316', stainless, 8.00, e: 193, poisson: 0.29, yieldMpa: 205, tensileMpa: 515, shearGPa: 75, cte: 16.0e-6, k: 16.3, cp: 500),
     m('Stainless Steel 17-4PH', stainless, 7.75, e: 196, poisson: 0.27, yieldMpa: 1170, tensileMpa: 1310, shearGPa: 77, cte: 10.8e-6, k: 18.0, cp: 460),
+    // Densities worked out from the square bar masses in the Aalco Stocklist (issue 17). No strengths until a datasheet gives them.
+    m('Stainless Steel 304L / 1.4307', stainless, 7.90),
+    m('Stainless Steel 316L / 1.4404', stainless, 7.96),
 
     // Aluminum alloys
     m('Aluminum 6061-T6', aluminum, 2.70, e: 68.9, poisson: 0.33, yieldMpa: 276, tensileMpa: 310, shearGPa: 26, cte: 23.6e-6, k: 167, cp: 896),
+    // Density worked out from the bar masses in the Aalco Stocklist (issue 17). No strengths until a datasheet gives them.
+    m('Aluminum 6063-T6', aluminum, 2.70),
+    m('Aluminum 6082-T6', aluminum, 2.70),
     m('Aluminum 7075-T6', aluminum, 2.81, e: 71.7, poisson: 0.33, yieldMpa: 503, tensileMpa: 572, shearGPa: 26.9, cte: 23.6e-6, k: 130, cp: 960),
     m('Aluminum 2024-T3', aluminum, 2.78, e: 73.1, poisson: 0.33, yieldMpa: 345, tensileMpa: 483, shearGPa: 28, cte: 23.2e-6, k: 121, cp: 875),
     m('Aluminum A356-T6 (Cast)', aluminum, 2.68, e: 72.4, poisson: 0.33, yieldMpa: 186, tensileMpa: 228, shearGPa: 27, cte: 21.5e-6, k: 151, cp: 963),

@@ -1,0 +1,51 @@
+[
+  {
+    "reason": "ArcelorMittal prints here the mass in the size's name; its own area column agrees with these dimensions, which are 1 to 2 % from it.",
+    "sizes": {
+      "ub": ["UB 457x279x113", "UB 457x279x128", "UB 457x279x144", "UB 457x279x158", "UB 457x279x177", "UB 457x279x193", "UB 610x325x174", "UB 610x325x195", "UB 610x229x153", "UB 610x325x217"],
+      "uc": ["UC 254x254x81", "UC 305x305x129"]
+    }
+  },
+  {
+    "reason": "ArcelorMittal's area and mass columns agree with a root radius of 15.2; its r column, which is kept, says 20.",
+    "sizes": {
+      "uc": ["UC 356x368x147"]
+    }
+  },
+  {
+    "reason": "The stock guide's mass is 8 % under the size.",
+    "sizes": {
+      "flat": ["Flat 12x3", "Flat 12x6"]
+    }
+  },
+  {
+    "reason": "Aalco's aluminium figure, printed to two places or fewer, is 1 to 6 % from the size.",
+    "sizes": {
+      "alu_angle": ["L 5/8\" x 5/8\" x 1/8\"", "L 3/4\" x 1/2\" x 1/8\""],
+      "alu_channel": ["Channel 1 1/4\" x 3/4\" x 1/8\" x 1/8\"", "Channel 3 1/2\" x 1 1/2\" x 1/4\" x 5/16\""],
+      "alu_rhs": ["RHS 50 x 25 x 3.0"],
+      "alu_square_bar": ["Square 3/8\""],
+      "alu_tube_round": ["Tube 1 1/4\" x 18 SWG", "Tube 2 1/2\" x 10 SWG", "Tube 4 1/2\" x 10 SWG", "Tube 5\" x 10 SWG", "Tube 6\" x 10 SWG"]
+    }
+  },
+  {
+    "reason": "Aalco's stainless angle masses are all about 6 % above the size.",
+    "sizes": {
+      "ss_angle": ["L 20.0 x 20.0 x 3.0", "L 25.0 x 25.0 x 3.0", "L 25.0 x 25.0 x 5.0", "L 25.0 x 25.0 x 6.0", "L 30.0 x 30.0 x 3.0", "L 30.0 x 30.0 x 5.0", "L 30.0 x 30.0 x 6.0", "L 40.0 x 40.0 x 3.0", "L 40.0 x 40.0 x 5.0", "L 40.0 x 40.0 x 6.0", "L 50.0 x 50.0 x 3.0", "L 50.0 x 50.0 x 5.0", "L 50.0 x 50.0 x 6.0", "L 50.0 x 50.0 x 10.0", "L 60.0 x 60.0 x 5.0", "L 60.0 x 60.0 x 6.0", "L 60.0 x 60.0 x 10.0", "L 70.0 x 70.0 x 6.0", "L 70.0 x 70.0 x 10.0", "L 75.0 x 75.0 x 6.0", "L 75.0 x 75.0 x 10.0", "L 80.0 x 80.0 x 6.0", "L 80.0 x 80.0 x 10.0", "L 100.0 x 100.0 x 6.0", "L 100.0 x 100.0 x 10.0"]
+    }
+  },
+  {
+    "reason": "Aalco's stainless box masses do not follow from side and wall: up to 6 % above the sharp cornered size on small ones, up to 8 % below on large ones.",
+    "sizes": {
+      "ss_rhs": ["RHS 20 x 10 x 1.5", "RHS 30 x 10 x 1.2", "RHS 30 x 20 x 1.5", "RHS 40 x 20 x 2.0", "RHS 50 x 25 x 1.2", "RHS 50 x 25 x 1.5", "RHS 50 x 25 x 2.0", "RHS 50 x 25 x 3.0", "RHS 50 x 30 x 3.0", "RHS 60 x 30 x 1.5", "RHS 60 x 30 x 3.0", "RHS 60 x 40 x 3.0", "RHS 80 x 40 x 5.0", "RHS 80 x 60 x 3.0", "RHS 100 x 40 x 3.0", "RHS 100 x 60 x 3.0", "RHS 120 x 60 x 5.0", "RHS 120 x 80 x 3.0", "RHS 120 x 80 x 5.0", "RHS 150 x 50 x 3.0", "RHS 150 x 50 x 5.0", "RHS 150 x 100 x 8.0", "RHS 200 x 100 x 5.0", "RHS 200 x 100 x 10.0", "RHS 250 x 150 x 8.0"],
+      "ss_shs": ["SHS 12.7 x 12.7 x 1.2", "SHS 12.7 x 12.7 x 1.5", "SHS 15 x 15 x 1.5", "SHS 20 x 20 x 2.0", "SHS 25 x 25 x 1.2", "SHS 25 x 25 x 1.5", "SHS 25 x 25 x 3.0", "SHS 30 x 30 x 2.0", "SHS 30 x 30 x 3.0", "SHS 40 x 40 x 3.0", "SHS 40 x 40 x 4.0", "SHS 50 x 50 x 3.0", "SHS 50 x 50 x 4.0", "SHS 50 x 50 x 5.0", "SHS 60 x 60 x 5.0", "SHS 70 x 70 x 3.0", "SHS 80 x 80 x 3.0", "SHS 80 x 80 x 5.0", "SHS 100 x 100 x 2.0", "SHS 100 x 100 x 3.0", "SHS 100 x 100 x 5.0", "SHS 100 x 100 x 6.0", "SHS 120 x 120 x 3.0", "SHS 120 x 120 x 4.0", "SHS 120 x 120 x 5.0", "SHS 120 x 120 x 6.0", "SHS 150 x 150 x 5.0", "SHS 150 x 150 x 8.0", "SHS 150 x 150 x 10.0", "SHS 200 x 200 x 5.0", "SHS 200 x 200 x 6.0", "SHS 200 x 200 x 8.0", "SHS 200 x 200 x 10.0"]
+    }
+  },
+  {
+    "reason": "Aalco's stainless bar figure is 2 to 5 % from the size.",
+    "sizes": {
+      "ss_flat": ["Flat 80 x 8.0"],
+      "ss_round_bar": ["Round 4 3/4\"", "Round 150.0", "Round 450.0"]
+    }
+  }
+]
