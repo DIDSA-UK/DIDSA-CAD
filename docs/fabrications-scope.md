@@ -16,6 +16,7 @@
 | D5 | "Fabrication" in the menus; searching "weldment" finds it |
 | D6 | Server, then Flutter, then VR, as for the 3D sketch |
 | D7 | A plane square to a line, through a point **or at a percentage along the line** (30 Dec 2026: "I would usually create a plane using on point and normal to line"; "nx has a plane normal to line and percentage along same line") |
+| D8 | Tables are built from the PDFs the owner supplied (30 Dec 2026: "Yes, build the tables from all these files"). One publisher is enough where there is no second. Aluminium and stainless sizes come in the first release. Tees wait for a proper table; American sections stay later |
 
 **The planner's own choices.** The owner, 30 Dec 2026, on the second and third: "Accept both choices."
 - **A plane square to a line is one tool** (session P): through any point, or along the line by percent or by mm from either end. Fabrications does not need it, because it always sets a section square to its line; Sweep does. The plane at a line's own end exists since 29 Dec (#593).
