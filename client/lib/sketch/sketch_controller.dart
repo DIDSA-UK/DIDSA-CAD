@@ -6207,6 +6207,17 @@ class SketchController extends ChangeNotifier {
     }
   }
 
+  /// The anchor Point a drag at ([x], [y]) moves through the move handle of the selected Text (the one Text whose handles are
+  /// drawn), or null.
+  String? _textMoveHandleAt(double x, double y, double radius) {
+    final selected = selection;
+    if (selected == null || selected.kind != SelectionKind.text) return null;
+    final text = texts[selected.id];
+    final handle = text == null ? null : textCenterHandle(text);
+    if (handle == null || Offset(x - handle.x, y - handle.y).distance > radius) return null;
+    return _isPointDragLocked(text!.anchorPointId) ? null : text.anchorPointId;
+  }
+
   /// The id, among [pointIds], whose Point sits nearest ([x], [y]) - shared
   /// by [dragTargetPointIdAt]/[dragGrabTargetAt]'s Circle (center/radius/
   /// four cardinal points) and Arc (center/start/end) cases, among others.
@@ -6236,6 +6247,12 @@ class SketchController extends ChangeNotifier {
   SketchSelection? dragGrabTargetAt(double x, double y, double radius) {
     if (_mode != SketchMode.select || !isUnderConstrained) return null;
     final hit = _entityAt(x, y, radius);
+    // The selected Text's move handle can stand between letters, where the Text itself is not hit. It is drawn over whatever is
+    // there, so only a Point comes before it.
+    if (hit?.kind != SelectionKind.point) {
+      final anchorId = _textMoveHandleAt(x, y, radius);
+      if (anchorId != null) return SketchSelection(kind: SelectionKind.point, id: anchorId);
+    }
     if (hit == null) return null;
     switch (hit.kind) {
       case SelectionKind.point:

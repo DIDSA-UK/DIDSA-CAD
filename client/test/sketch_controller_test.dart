@@ -9585,6 +9585,32 @@ void main() {
       expect(controller.textResizeLiveScale, closeTo(1.5, 1e-9));
     });
 
+    test('the move handle of the selected Text can be grabbed between letters', () async {
+      backend.dof = 2; // something is still free to move, so a drag is offered
+      controller.selectDrawTool(SketchTool.text);
+      await controller.handleCanvasTap(100, 100);
+      controller.exitToSelectMode();
+      final textId = controller.texts.keys.single;
+      final anchorId = controller.texts[textId]!.anchorPointId;
+      // Two "letters" at the ends of the box, nothing in its middle.
+      SketchTextContourOffsets letter(double left) =>
+          SketchTextContourOffsets(outer: [(left, 0), (left + 6, 0), (left + 6, 10), (left, 10)]);
+      controller.texts[textId] = controller.texts[textId]!.copyWith(
+        outline: SketchTextOutline(contours: [letter(0), letter(18)], box: const [(0, 0), (24, 0), (24, 10), (0, 10)]),
+      );
+
+      // Not selected: no handle is drawn there, and there is nothing to grab.
+      expect(controller.dragGrabTargetAt(112, 105, 1), isNull);
+
+      await controller.handleCanvasTap(102, 103); // selects it, on its left letter
+      expect(controller.selection?.id, textId);
+
+      final target = controller.dragGrabTargetAt(112, 105, 1)!;
+      expect(target.kind, SelectionKind.point);
+      expect(target.id, anchorId);
+      expect(controller.dragGrabTargetAt(112, 115, 1), isNull); // away from the handle
+    });
+
     test('a negligible resize drag (dropped back where it started) is a no-op - no PATCH, no undo '
         'entry', () async {
       final textId = await placeDefaultTextAtOrigin();
