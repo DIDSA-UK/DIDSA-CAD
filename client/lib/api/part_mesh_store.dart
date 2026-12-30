@@ -9,14 +9,14 @@ class PartMeshStore {
   /// More than one, because a tool being edited asks for the part without its feature, then with it again.
   static const int _answersKept = 4;
 
-  /// Of each body the newest mesh and the one before it are kept, however big; older ones only while they have no more triangles and edge
-  /// segments than this together (some 100 MB). Else every change of one very big body would leave another copy of it behind.
-  static const int _olderKept = 100000;
+  /// The triangles and edge segments kept beside those of the newest answer (some 130 MB), the newest first: every change of one very big body
+  /// would else leave another copy of it behind.
+  static const int _olderKept = 150000;
 
   String? _place;
 
-  /// The newest last. By `mesh_key`.
-  final List<Map<String, BodyMeshDto>> _answers = [];
+  /// The newest last.
+  final List<Map<String, MeshDto>> _answers = [];
 
   /// What is held for [place], as it is now: a later answer does not take anything out of it.
   Map<String, MeshDto> at(String place) {
@@ -24,42 +24,33 @@ class PartMeshStore {
       clear();
       _place = place;
     }
-    return {
-      for (final answer in _answers)
-        for (final MapEntry(:key, :value) in answer.entries) key: value.mesh,
-    };
+    return {for (final answer in _answers) ...answer};
   }
 
   /// An answer for a part that is no longer the one asked about is not kept.
   void keep(String place, List<BodyMeshDto> bodies) {
     if (place != _place) return;
-    _answers.add({
+    final answer = {
       for (final body in bodies)
-        if (body.meshKey case final key?) key: body,
-    });
+        if (body.meshKey case final key?) key: body.mesh,
+    };
+    if (answer.isEmpty) return;
+    // Coarse stand-ins are only some of the bodies, drawn beside the last whole answer: that one stays the newest.
+    final coarse = _answers.isNotEmpty && bodies.every((body) => body.source == 'coarse');
+    _answers.insert(coarse ? _answers.length - 1 : _answers.length, answer);
     if (_answers.length > _answersKept) _answers.removeAt(0);
-    _dropOldVersions();
-  }
 
-  void _dropOldVersions() {
-    // The coarse stand-in of a body is no older version of it: it has a `source` of its own.
-    final versions = <(String, String), Set<String>>{};
-    final dropped = <String>{};
-    var older = 0;
-    for (final answer in _answers.reversed) {
-      for (final MapEntry(:key, value: body) in answer.entries) {
-        final seen = versions.putIfAbsent((body.source, body.bodyId), () => {});
-        if (!seen.add(key) || seen.length <= 2) continue;
-        final size = body.mesh.triangleIndices.length + body.mesh.edges.length ~/ 6;
-        if (older + size > _olderKept) {
-          dropped.add(key);
-        } else {
-          older += size;
-        }
-      }
-    }
-    for (final answer in _answers) {
-      answer.removeWhere((key, _) => dropped.contains(key));
+    final kept = {..._answers.last.keys};
+    var room = _olderKept;
+    for (final older in _answers.reversed.skip(1)) {
+      older.removeWhere((key, mesh) {
+        if (kept.contains(key)) return false;
+        final size = mesh.triangleIndices.length + mesh.edges.length ~/ 6;
+        if (size > room) return true;
+        room -= size;
+        kept.add(key);
+        return false;
+      });
     }
   }
 

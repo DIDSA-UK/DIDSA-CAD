@@ -241,8 +241,8 @@ void main() {
     expect(server.lastBody['known'], ['key-105.0', 'key-106.0', 'key-107.0', 'key-108.0']);
   });
 
-  group('of very big meshes', () {
-    BodyMeshDto body(String id, String key, {int triangles = 500000, String source = 'computed'}) => BodyMeshDto(
+  group('beside the newest answer, old meshes are kept up to a size:', () {
+    BodyMeshDto body(String id, String key, int triangles, {String source = 'computed'}) => BodyMeshDto(
           bodyId: id,
           source: source,
           meshKey: key,
@@ -251,26 +251,34 @@ void main() {
     late PartMeshStore store;
     setUp(() => store = PartMeshStore()..at('p'));
 
-    test('the newest two of a body are kept, and of small ones more', () {
+    test('a very big body does not leave its old meshes behind, whatever its id, and small ones do', () {
       for (var i = 0; i < 4; i++) {
-        store.keep('p', [body('same', 'same'), body('big', 'big-$i'), body('small', 'small-$i', triangles: 10)]);
+        store.keep('p', [body('same', 'same', 500000), body('big-$i', 'big-$i', 500000), body('small', 'small-$i', 10)]);
       }
-      expect(store.at('p').keys, unorderedEquals(['same', 'big-2', 'big-3', 'small-0', 'small-1', 'small-2', 'small-3']));
+      expect(store.at('p').keys, unorderedEquals(['same', 'big-3', 'small-0', 'small-1', 'small-2', 'small-3']));
     });
 
-    test('an answer without a body, or with its coarse stand-in, does not push it out', () {
-      store
-        ..keep('p', [body('a', 'a'), body('b', 'b')])
-        ..keep('p', [body('b', 'b-coarse', triangles: 10, source: 'coarse')])
-        ..keep('p', [body('a', 'a-rolled-back')]);
-      expect(store.at('p').keys, containsAll(['a', 'b', 'a-rolled-back']));
+    test('the oldest go first', () {
+      for (var i = 0; i < 4; i++) {
+        store.keep('p', [body('a', 'a-$i', 70000)]);
+      }
+      expect(store.at('p').keys, unorderedEquals(['a-1', 'a-2', 'a-3']));
     });
 
-    test('a slow answer that comes late does not push out the newer one', () {
+    test('a mesh that is another body\'s now stays', () {
       store
-        ..keep('p', [body('a', 'new')])
-        ..keep('p', [body('a', 'old')]);
-      expect(store.at('p').keys, unorderedEquals(['new', 'old']));
+        ..keep('p', [body('F#0', 'K', 500000)])
+        ..keep('p', [body('F#0', 'Q', 10), body('F#1', 'K', 500000)])
+        ..keep('p', [body('F#0', 'P', 10), body('F#1', 'K', 500000)]);
+      expect(store.at('p').keys, unorderedEquals(['K', 'Q', 'P']));
+    });
+
+    test('coarse stand-ins, or none of them, do not make the whole answer an old one', () {
+      store
+        ..keep('p', [body('a', 'a', 500000), body('gear', 'gear', 500000)])
+        ..keep('p', [body('gear', 'gear-coarse', 10, source: 'coarse')])
+        ..keep('p', []);
+      expect(store.at('p').keys, unorderedEquals(['a', 'gear', 'gear-coarse']));
     });
   });
 
