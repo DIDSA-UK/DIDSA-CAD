@@ -412,7 +412,13 @@ void main() {
     final choosing = currentFilter();
     expect([choosing.sketchLine, choosing.sketchCircle, choosing.sketchArc, choosing.sketchSpline], everyElement(isTrue));
     expect([choosing.vertex, choosing.edge, choosing.sketchPoint, choosing.sketchText], everyElement(isFalse));
+    controller.toggleDragMode(); // taps still choose, and pick nothing up
+    await tester.pump();
+    expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectionMode, isTrue);
     controller.endTextPathPick();
+    await tester.pump();
+    expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectionMode, isFalse);
+    controller.toggleDragMode();
     await tester.pump();
 
     controller.enterDimensionMode();

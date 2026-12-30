@@ -2418,7 +2418,10 @@ Stack(
   /// Not with a mouse: a mouse drags an entity by pressing on it and moving ([_handleEmbeddedGrabStart]), so the
   /// toggle's click-move-click is not used and the viewport stays in selection mode.
   bool get _dragModeActiveInOrbitView =>
-      _controller.mode == SketchMode.select && _controller.dragModeEnabled && !LayoutModeScope.mouseActiveOf(context);
+      _controller.mode == SketchMode.select &&
+      _controller.dragModeEnabled &&
+      (!_controller.isPickingTextPath || _controller.isEntityGrabbed) &&
+      !LayoutModeScope.mouseActiveOf(context);
 
   /// A mouse press-and-drag on a sketch entity in Orbit View ([PartViewport.onSketchGrabStart]): picks up the Point,
   /// Line or Text resize handle under the press. A dimension label under the press is handled by [_handleEmbeddedLabelGrabStart] first.

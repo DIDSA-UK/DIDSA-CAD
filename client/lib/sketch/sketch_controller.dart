@@ -3881,6 +3881,42 @@ class SketchController extends ChangeNotifier {
     return held;
   }
 
+  bool _staysOnFirstHalf(
+    SketchTextView text,
+    String lineId,
+    String firstId,
+    String secondId,
+    SketchPointView start,
+    SketchPointView end,
+    (double, double) cutAt,
+  ) {
+    bool joined(String half) => _isTextPathJoined([for (final id in text.fields.pathEntityIds) id == lineId ? half : id]);
+    final first = joined(firstId);
+    if (first != joined(secondId)) return first;
+    final anchor = points[text.anchorPointId];
+    if (anchor == null) return true;
+    return (anchor.x - cutAt.$1) * (end.x - start.x) + (anchor.y - cutAt.$2) * (end.y - start.y) < 0;
+  }
+
+  /// For the undo of a trim: the id of the Point that was [was], made again if the trim left it unused and so deleted.
+  Future<String> _pointAgain(SketchPointView was) async {
+    final id = _idNow(was.id);
+    if (points.containsKey(id)) return id;
+    final made = await _api.createPoint(_sketchId!, was.x, was.y, number: _api.numberOf(was.id));
+    points[made.id] = SketchPointView(id: made.id, x: made.x, y: made.y);
+    return _remadeIds[id] = made.id;
+  }
+
+  /// Deletes [pointId] unless something still uses it, which the server knows.
+  Future<void> _deletePointIfUnused(String pointId) async {
+    try {
+      await _api.deletePoint(_sketchId!, pointId);
+      points.remove(pointId);
+    } on ApiException {
+      // still used, or gone already
+    }
+  }
+
   /// The fonts a Text can have, in the order to show them: empty until [loadTextFonts] has an answer.
   List<TextFontDto> textFonts = const [];
   Future<List<TextFontDto>>? _textFontsRequest;
@@ -11338,7 +11374,7 @@ class SketchController extends ChangeNotifier {
     final remadeWithShape = {
       for (final id in cascade.polygons) ...?polygons[id]?.structuralConstraintIds,
       for (final id in [...cascade.slots, ...cascade.rectangles]) ...?_structuralConstraintIds[id],
-    }.where((id) => constraints[id] is! DistanceConstraintDto).toSet();
+    }.where((id) => switch (constraints[id]) { DistanceConstraintDto(:final provisional) => provisional, _ => true }).toSet();
     // Polygon/Slot/Rectangle have no SelectionKind (see the comment on
     // cascade.polygons' own deletion loop below), so they're captured
     // separately here rather than inside the toDelete switch below.
@@ -11724,7 +11760,30 @@ class SketchController extends ChangeNotifier {
   ) async {
     final idMap = <String, String>{};
 
+    // The Points a whole shape makes itself are not made here too, or the shape would get others and these would lie loose on it. Not so one
+    // that something else, made before the shape, also stands on.
+    final madeByShape = {
+      for (final polygon in capturedPolygons) ...polygon.vertexPointIds.skip(1),
+      for (final (slot, _) in capturedSlots) ...[slot.aPointId, slot.bPointId, slot.cPointId, slot.dPointId],
+      for (final rectangle in capturedRectangles) if (rectangle.centerPointId case final id?) id,
+    }.difference({
+      for (final line in capturedLines) ...[line.startPointId, line.endPointId],
+      for (final circle in capturedCircles) ...[circle.centerPointId, circle.radiusPointId],
+      for (final arc in capturedArcs) ...[arc.centerPointId, arc.startPointId, arc.endPointId],
+      for (final ellipse in capturedEllipses) ...[ellipse.centerPointId, ellipse.majorPointId],
+      for (final arc in capturedEllipseArcs) ...[arc.centerPointId, arc.majorPointId],
+      for (final polygon in capturedPolygons) ...[polygon.centerPointId, polygon.vertexPointIds.first],
+      for (final (slot, _) in capturedSlots) ...[slot.center1PointId, slot.center2PointId],
+      for (final rectangle in capturedRectangles) ...rectangle.cornerPointIds,
+    });
+    void mapMade(Iterable<String> old, Iterable<String> now) {
+      for (final (i, id) in old.indexed) {
+        if (madeByShape.contains(id)) idMap[id] = now.elementAt(i);
+      }
+    }
+
     for (final point in capturedPoints) {
+      if (madeByShape.contains(point.id)) continue;
       final created = await _api.createPoint(_sketchId!, point.x, point.y, number: _api.numberOf(point.id));
       idMap[point.id] = created.id;
       points[created.id] = SketchPointView(id: created.id, x: created.x, y: created.y);
@@ -11911,6 +11970,7 @@ class SketchController extends ChangeNotifier {
         referenceCircles: polygon.circumscribedCircleId != null, number: _api.numberOf(polygon.id),
       );
       idMap[polygon.id] = created.id;
+      mapMade(polygon.vertexPointIds, created.vertexPointIds);
       idMap.addAll(Map.fromIterables(polygon.lineIds, created.lineIds));
       if (polygon.radialLineIds.length == created.radialLineIds.length) {
         idMap.addAll(Map.fromIterables(polygon.radialLineIds, created.radialLineIds));
@@ -11976,6 +12036,10 @@ class SketchController extends ChangeNotifier {
         slot.line1Id: created.line1Id,
         slot.line2Id: created.line2Id,
       });
+      mapMade(
+        [slot.aPointId, slot.bPointId, slot.cPointId, slot.dPointId],
+        [created.aPointId, created.bPointId, created.cPointId, created.dPointId],
+      );
       _noteStructural(created.id, created.structuralConstraintIds);
       slots[created.id] = SketchSlotView(
         id: created.id,
@@ -12033,6 +12097,7 @@ class SketchController extends ChangeNotifier {
         construction: rectangle.construction, number: _api.numberOf(rectangle.id),
       );
       idMap[rectangle.id] = created.id;
+      if ((rectangle.centerPointId, created.centerPointId) case (final old?, final now?)) mapMade([old], [now]);
       idMap.addAll(Map.fromIterables(rectangle.lineIds, created.lineIds));
       for (final (old, now) in [
         (rectangle.diagonalLineId, created.diagonalLineId),
@@ -15042,9 +15107,16 @@ class SketchController extends ChangeNotifier {
     final originalEndPointId = line.endPointId;
 
     await _runGuarded(() async {
+      final tapX = cursorX, tapY = cursorY;
+      LineSplitTrimResultDto? result;
       try {
-        final tapX = cursorX, tapY = cursorY;
-        final result = await _api.splitTrimLine(_sketchId!, lineId, tapX, tapY);
+        result = await _api.splitTrimLine(_sketchId!, lineId, tapX, tapY);
+      } on ApiException catch (e) {
+        if (e.statusCode != 422) rethrow;
+        // Not bracketed by two interior crossings - fall through to the
+        // original single-endpoint trim/extend below, unmodified.
+      }
+      if (result != null) {
         lines.remove(lineId);
         for (final split in [result.line1, result.line2]) {
           lines[split.id] = SketchLineView(
@@ -15054,18 +15126,10 @@ class SketchController extends ChangeNotifier {
             construction: split.construction,
           );
         }
-        // The two new boundary Points (one per split line, at each
-        // crossing) aren't in `points` yet - `_solveAndTrackDof` below
-        // fully refreshes `points` from the backend's own authoritative
-        // solve response (see its own doc comment), so they land correctly
-        // without needing to be staged here first.
         final newLine1Id = result.line1.id;
         final newLine2Id = result.line2.id;
         _pushUndo(() async {
-          await _api.deleteLine(_sketchId!, newLine1Id);
-          lines.remove(newLine1Id);
-          await _api.deleteLine(_sketchId!, newLine2Id);
-          lines.remove(newLine2Id);
+          // Before the halves go: the server deletes a Point with the last thing that uses it.
           final restored = await _api.createLine(
             _sketchId!,
             originalStartPointId,
@@ -15080,22 +15144,29 @@ class SketchController extends ChangeNotifier {
           );
           await _moveTextsToCurve(newLine1Id, restored.id);
           await _moveTextsToCurve(newLine2Id, restored.id);
+          for (final id in [newLine1Id, newLine2Id]) {
+            await _api.deleteLine(_sketchId!, id);
+            lines.remove(id);
+          }
         });
-        // A text stays on the half its anchor is on. The first half has the line's start.
-        bool isOnFirst(SketchTextView text) {
-          final anchor = points[text.anchorPointId];
-          if (anchor == null) return true;
-          return (anchor.x - tapX) * (end.x - start.x) + (anchor.y - tapY) * (end.y - start.y) < 0;
+        if (texts.values.any((text) => text.fields.pathEntityIds.contains(lineId))) {
+          // The two new Points at the crossings: which half joins the other curves of a path depends on where they are.
+          for (final split in [result.line1, result.line2]) {
+            for (final id in [split.startPointId, split.endPointId]) {
+              if (points.containsKey(id)) continue;
+              final point = await _api.getPoint(_sketchId!, id);
+              points[id] = SketchPointView(id: id, x: point.x, y: point.y);
+            }
+          }
+          // A text stays on the half that is joined to its other curves, or else on the one its anchor is on. The first has the line's start.
+          final onFirst = {
+            for (final text in texts.values) text.id: _staysOnFirstHalf(text, lineId, newLine1Id, newLine2Id, start, end, (tapX, tapY)),
+          };
+          await _moveTextsToCurve(lineId, newLine1Id, only: (text) => onFirst[text.id]!);
+          await _moveTextsToCurve(lineId, newLine2Id, only: (text) => !onFirst[text.id]!);
         }
-
-        await _moveTextsToCurve(lineId, newLine1Id, only: isOnFirst);
-        await _moveTextsToCurve(lineId, newLine2Id, only: (text) => !isOnFirst(text));
         await _solveAndTrackDof();
         return;
-      } on ApiException catch (e) {
-        if (e.statusCode != 422) rethrow;
-        // Not bracketed by two interior crossings - fall through to the
-        // original single-endpoint trim/extend below, unmodified.
       }
 
       final toStartSq =
@@ -15106,19 +15177,19 @@ class SketchController extends ChangeNotifier {
       final movedPointOldX = movedPointId == line.startPointId ? start.x : end.x;
       final movedPointOldY = movedPointId == line.startPointId ? start.y : end.y;
 
-      final result = await _api.trimLine(_sketchId!, lineId, movedPointId);
-      lines[result.line.id] = SketchLineView(
-        id: result.line.id,
-        startPointId: result.line.startPointId,
-        endPointId: result.line.endPointId,
-        construction: result.line.construction,
+      final trimmed = await _api.trimLine(_sketchId!, lineId, movedPointId);
+      lines[trimmed.line.id] = SketchLineView(
+        id: trimmed.line.id,
+        startPointId: trimmed.line.startPointId,
+        endPointId: trimmed.line.endPointId,
+        construction: trimmed.line.construction,
       );
-      points[result.movedPoint.id] = SketchPointView(
-        id: result.movedPoint.id,
-        x: result.movedPoint.x,
-        y: result.movedPoint.y,
+      points[trimmed.movedPoint.id] = SketchPointView(
+        id: trimmed.movedPoint.id,
+        x: trimmed.movedPoint.x,
+        y: trimmed.movedPoint.y,
       );
-      if (result.createdNewPoint) {
+      if (trimmed.createdNewPoint) {
         // The shared-Point case: the trimmed Line (same id, per
         // `trim_or_extend_line`) now points at a brand-new Point instead of
         // `movedPointId`, which is left untouched (still possibly shared
@@ -15128,12 +15199,8 @@ class SketchController extends ChangeNotifier {
         // Point, then recreates the Line fresh between the two *original*
         // endpoints, same fresh-id-on-recreation convention as
         // [_restoreDeletedEntities].
-        final newPointId = result.movedPoint.id;
+        final newPointId = trimmed.movedPoint.id;
         _pushUndo(() async {
-          await _api.deleteLine(_sketchId!, lineId);
-          lines.remove(lineId);
-          await _api.deletePoint(_sketchId!, newPointId);
-          points.remove(newPointId);
           final restored = await _api.createLine(
             _sketchId!,
             movedPointId,
@@ -15147,6 +15214,10 @@ class SketchController extends ChangeNotifier {
             construction: restored.construction,
           );
           await _moveTextsToCurve(lineId, restored.id);
+          final pruned = await _api.deleteLine(_sketchId!, lineId);
+          lines.remove(lineId);
+          if (!pruned.contains(newPointId)) await _api.deletePoint(_sketchId!, newPointId);
+          points.remove(newPointId);
         });
       } else {
         // The unshared-endpoint case: `movedPointId` itself moved in place,
@@ -15201,10 +15272,6 @@ class SketchController extends ChangeNotifier {
       if (result.createdNewPoint) {
         final newPointId = result.movedPoint.id;
         _pushUndo(() async {
-          await _api.deleteArc(_sketchId!, arcId);
-          arcs.remove(arcId);
-          await _api.deletePoint(_sketchId!, newPointId);
-          points.remove(newPointId);
           final restored = await _api.createArc(
             _sketchId!,
             centerPointId,
@@ -15221,6 +15288,10 @@ class SketchController extends ChangeNotifier {
             construction: restored.construction,
           );
           await _moveTextsToCurve(arcId, restored.id);
+          final pruned = await _api.deleteArc(_sketchId!, arcId);
+          arcs.remove(arcId);
+          if (!pruned.contains(newPointId)) await _api.deletePoint(_sketchId!, newPointId);
+          points.remove(newPointId);
         });
       } else {
         _pushUndo(() async {
@@ -15251,7 +15322,8 @@ class SketchController extends ChangeNotifier {
     final circle = circles[circleId];
     if (circle == null) return;
     final centerPointId = circle.centerPointId;
-    final radiusPointId = circle.radiusPointId;
+    final radiusPoint = points[circle.radiusPointId];
+    if (radiusPoint == null) return;
     final originalConstruction = circle.construction;
 
     await _runGuarded(() async {
@@ -15271,12 +15343,10 @@ class SketchController extends ChangeNotifier {
       );
       final newArcId = arcDto.id;
       _pushUndo(() async {
-        await _api.deleteArc(_sketchId!, newArcId);
-        arcs.remove(newArcId);
         final restored = await _api.createCircle(
           _sketchId!,
           centerPointId,
-          radiusPointId,
+          await _pointAgain(radiusPoint),
           construction: originalConstruction,
         );
         _noteStructural(restored.id, restored.structuralConstraintIds);
@@ -15288,8 +15358,11 @@ class SketchController extends ChangeNotifier {
           cardinalPointIds: restored.cardinalPointIds,
         );
         await _moveTextsToCurve(newArcId, restored.id);
+        await _api.deleteArc(_sketchId!, newArcId);
+        arcs.remove(newArcId);
       });
-      await _moveTextsToCurve(circleId, newArcId);
+      // What held an anchor on the circle also kept its radius Point.
+      if ((await _moveTextsToCurve(circleId, newArcId)).isNotEmpty) await _deletePointIfUnused(radiusPoint.id);
       await _solveAndTrackDof();
     });
   }
@@ -15355,10 +15428,6 @@ class SketchController extends ChangeNotifier {
       final newArcId = ellipseArcDto.id;
       var pins = const <ConstraintDto>[];
       _pushUndo(() async {
-        await _api.deleteEllipseArc(_sketchId!, newArcId);
-        ellipseArcs.remove(newArcId);
-        lines.remove(ellipseArcDto.majorAxisLineId);
-        lines.remove(ellipseArcDto.minorAxisLineId);
         final restored = await _api.createEllipse(
           _sketchId!,
           centerPointId,
@@ -15392,8 +15461,13 @@ class SketchController extends ChangeNotifier {
           construction: true,
         );
         await _moveTextsToCurve(newArcId, restored.id, pins: pins);
+        await _api.deleteEllipseArc(_sketchId!, newArcId);
+        ellipseArcs.remove(newArcId);
+        lines.remove(ellipseArcDto.majorAxisLineId);
+        lines.remove(ellipseArcDto.minorAxisLineId);
       });
       pins = await _moveTextsToCurve(ellipseId, newArcId); // no Point can be held on an ellipse arc
+      if (pins.isNotEmpty) await _deletePointIfUnused(ellipse.minorPointId);
       await _solveAndTrackDof();
     });
   }

@@ -9785,6 +9785,46 @@ void main() {
       expect(controller.constraints.values.whereType<PointOnLineConstraintDto>().map((pin) => pin.lineId), [restored, restored]);
     });
 
+    test('a line trimmed in two leaves the half that is joined to the other curves of a path', () async {
+      // Text on the first line, whose place along the second is past the cut: its half further out is joined to nothing.
+      final [first, second] = await drawLines(const [Offset(95, 30), Offset(0, 0), Offset(100, 0)]);
+      final textId = await placeTextAt(90, 40);
+      await controller.setTextFields(textId, {'path_entity_ids': <String>[first, second]});
+      backend.splitTrimTargets = ((30.0, 0.0), (70.0, 0.0));
+      controller.enterTrimMode();
+      await controller.handleCanvasTap(40, 0);
+
+      final half = controller.lines.values.singleWhere((line) => line.id != first && line.startPointId == controller.lines[first]!.endPointId);
+      expect(backend.texts[textId]!['path_entity_ids'], [first, half.id]);
+
+      await controller.undo();
+
+      expect(controller.lines, hasLength(2));
+      expect(backend.texts[textId]!['path_entity_ids'], [first, controller.lines.keys.singleWhere((id) => id != first)]);
+    });
+
+    test('undoing a trim makes the circle before the arc goes, on a Point the trim left unused', () async {
+      final circle = await drawCircle();
+      final radiusPointId = controller.circles[circle]!.radiusPointId;
+      final was = controller.points[radiusPointId]!;
+      backend
+        ..curveTrimTargetPoint = (100.0, 150.0)
+        ..prunedPointIdsOnNextDelete = [radiusPointId];
+      controller.enterTrimMode();
+      await controller.handleCanvasTap(135.4, 64.6);
+      expect(controller.points, isNot(contains(radiusPointId)));
+      backend.requestLog.clear();
+
+      await controller.undo();
+
+      final restored = controller.circles.values.single;
+      final radiusPoint = controller.points[restored.radiusPointId]!;
+      expect((radiusPoint.x, radiusPoint.y), (was.x, was.y));
+      final made = backend.requestLog.indexWhere((request) => request.startsWith('POST') && request.endsWith('/circles'));
+      final deleted = backend.requestLog.indexWhere((request) => request.startsWith('DELETE') && request.contains('/arcs/'));
+      expect(made, inInclusiveRange(0, deleted));
+    });
+
     test('undoing the deletion of a whole rectangle makes its constraints once, and its text follows it again', () async {
       controller.selectDrawTool(SketchTool.rectangle);
       await controller.handleCanvasTap(200, 200);
@@ -9804,6 +9844,7 @@ void main() {
       }
 
       final before = kinds();
+      final places = backend.points.length;
       controller.selectClick = SelectClick.toggle;
       controller.closeRibbon();
       for (final id in [...shape.cornerPointIds, shape.centerPointId!]) {
@@ -9819,6 +9860,7 @@ void main() {
 
       expect(controller.errorMessage, isNull);
       expect(kinds(), before);
+      expect(backend.points, hasLength(places), reason: 'no second centre');
       expect(backend.texts[textId]!['path_entity_ids'], [controller.rectangles.values.single.lineIds.first]);
     });
 
