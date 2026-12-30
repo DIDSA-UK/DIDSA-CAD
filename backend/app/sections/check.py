@@ -85,9 +85,10 @@ def _flanges(h: float, web_clear: float, at_tip: float, outstand: float, root: f
     _need(at_tip > 0, "The flanges slope away to nothing before their tips.")
     _need(web_clear > 0, "The flanges are too thick to leave a web.")
     lean = math.atan(slope)
-    # How far along its two faces a radius reaches: the corner at the web opens with the slope, the one at the tip closes.
-    root_reach = root * math.tan((math.pi / 2 - lean) / 2)
-    toe_reach = toe * math.tan((math.pi / 2 + lean) / 2)
+    # How far along its two faces a radius reaches. The corners at the web and at the tip are alternate angles: both arcs turn a slope less than a
+    # right angle.
+    reach = math.tan((math.pi / 2 - lean) / 2)
+    root_reach, toe_reach = root * reach, toe * reach
     _need(2 * root_reach <= web_clear + _TOL, "The root radius does not fit up the web.")
     _need(toe_reach <= at_tip + _TOL, "The toe radius is more than the flange is thick at its tip.")
     _need(root_reach + toe_reach <= outstand * math.hypot(1, slope) + _TOL, "The radii do not fit along the flange.")

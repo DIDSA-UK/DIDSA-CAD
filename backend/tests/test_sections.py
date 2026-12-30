@@ -86,6 +86,21 @@ def test_dimensions_that_are_not_those_of_the_shape_are_refused(shape, dims):
     assert error.value.detail["type"] == "invalid_section"
 
 
+def test_a_toe_radius_as_big_as_a_sloped_tip_takes_fits():
+    """The corner at a sloped tip is more than a right angle, so its arc needs less than its radius of each face."""
+    dims = {"h": 100, "b": 50, "tw": 5, "tf": 7, "r1": 8, "r2": 5, "slope": 0.08}  # 5 thick at the tip
+    check_dims("channel", dims)
+    check_dims("channel", {**dims, "r2": 5.4})  # reaches 4.99
+    with pytest.raises(HTTPException):
+        check_dims("channel", {**dims, "r2": 5.6})
+
+
+def test_flats_lie_flat():
+    for family in SECTIONS.families:
+        if family.id.endswith("flat"):
+            assert all(size.dims["h"] <= size.dims["b"] for size in family.sizes), family.id
+
+
 def test_sharp_corners_and_parallel_flanges_are_allowed():
     check_dims("tube_rect", {**FITS["tube_rect"], "ro": 0, "ri": 0})
     check_dims("channel", {**FITS["channel"], "r1": 0, "r2": 0, "slope": 0})
@@ -187,8 +202,8 @@ def area_mm2(shape: str, d: dict) -> float:
         # tf is measured half way along the flange, so the slope does not change the flange's area, only the angle each radius turns through.
         lean = math.atan(d["slope"])
         flat = d["h"] * d["tw"] + 2 * (d["b"] - d["tw"]) * (d["tf"] - d["slope"] * d["tw"] / 2)
-        root, toe = math.pi / 2 - lean, math.pi / 2 + lean
-        return flat + 2 * d["r1"] ** 2 * (math.tan(root / 2) - root / 2) - 2 * d["r2"] ** 2 * (math.tan(toe / 2) - toe / 2)
+        turn = math.pi / 2 - lean  # both arcs, at the web and at the tip
+        return flat + 2 * (d["r1"] ** 2 - d["r2"] ** 2) * (math.tan(turn / 2) - turn / 2)
     if shape == "bar_round":
         return math.pi / 4 * d["d"] ** 2
     assert shape == "bar_rect"

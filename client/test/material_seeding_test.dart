@@ -69,6 +69,14 @@ void main() {
     expect(MaterialStore.byId('seed-test-only'), isNull);
   });
 
+  test('a built-in deleted after an unreadable library does not come back', () async {
+    SharedPreferences.setMockInitialValues({'material_library': 'not json'});
+    await MaterialStore.load();
+    await MaterialStore.delete('seed-test-only');
+    await MaterialStore.load();
+    expect(MaterialStore.byId('seed-test-only'), isNull);
+  });
+
   test('reset to defaults brings every built-in back, deleted ones too', () async {
     SharedPreferences.setMockInitialValues({});
     await MaterialStore.load();

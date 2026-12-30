@@ -60,6 +60,8 @@ class MaterialStore {
       // state break the app" spirit every other *Store/*Preferences class's
       // own defensive fallback already follows.
       _materials = seedBuilder(DateTime.now());
+      // Shown, so offered: one deleted from here must not be added again.
+      await _markOffered(prefs, _materials);
       return;
     }
     await _addNewBuiltIns(prefs);

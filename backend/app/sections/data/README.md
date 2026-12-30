@@ -30,6 +30,8 @@ A size has `name`, `dims` (mm; which ones, per shape: `../check.py`), `kg_m` as 
   250 and 300 mm angles (at the heel) is not drawn.
 - **Aluminium and stainless sizes** come with a mass and no radii: their corners are sharp. Gauge sizes are converted with the wire gauge table in
   BMS; inch sizes at 25.4 mm.
+- **A flat lies flat:** `h` is its thickness and `b` its width.
+- **Alloys** are named for a whole family, not for each size: a size may be listed in only one of them (say 6063-T6 and not 6082-T6).
 - **Stainless UPE** radius is (hi - d)/2 from the datasheet's two heights.
 - **UB 533x312x165 and x196:** AM's `r` column disagrees with its own `d` column and mass; the radius is taken from `d`.
 - **Left out:** UC 305x305x454 (AM's mass column reads 545, which its own name contradicts); tees (no table to hand); American sections (not wanted);

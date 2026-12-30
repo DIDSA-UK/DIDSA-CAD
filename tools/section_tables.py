@@ -79,9 +79,9 @@ def area(shape: str, d: dict) -> float:
     if shape == "channel":
         h, b, tw, tf, r1, r2, s = (d[x] for x in ("h", "b", "tw", "tf", "r1", "r2", "slope"))
         lean = math.atan(s)
-        root, toe = math.pi / 2 - lean, math.pi / 2 + lean  # the angle each radius turns through
+        turn = math.pi / 2 - lean  # the angle each radius turns through, at the web and at the toe alike
         flat = h * tw + 2 * (b - tw) * (tf - s * tw / 2)
-        return flat + 2 * r1**2 * (math.tan(root / 2) - root / 2) - 2 * r2**2 * (math.tan(toe / 2) - toe / 2)
+        return flat + 2 * (r1**2 - r2**2) * (math.tan(turn / 2) - turn / 2)
     if shape == "bar_round":
         return math.pi / 4 * d["d"] ** 2
     return d["h"] * d["b"]
@@ -490,7 +490,7 @@ SHAPES = {
 def aalco_dims(kind: str, m: list[float]) -> dict:
     """A stock list gives a size and a mass only: corners are sharp."""
     if kind == "flat":
-        return {"h": m[0], "b": m[1]}
+        return {"h": min(m), "b": max(m)}  # it lies flat: the height is the thickness
     if kind == "round_bar":
         return {"d": m[0]}
     if kind == "square_bar":
@@ -558,7 +558,7 @@ def write(family, name, standard, edition, sources, shape, materials, sizes, den
             off = area(shape, dims) * (density[0] if isinstance(density, list) else density) / 1000
             log.append(f"{family}: OFF {size_name}: {off:.3f} calculated, {kg} published ({(off / kg - 1) * 100:+.1f} %)")
         out.append({"name": size_name, "dims": dims, "kg_m": kg, "common": common})
-    order = ("h", "d", "b", "t", "tw", "tf")
+    order = ("b", "h") if shape == "bar_rect" else ("h", "d", "b", "t", "tw", "tf")
     out.sort(key=lambda s: ([s["dims"].get(k, 0) for k in order], s["kg_m"]))
     head = {"id": family, "name": name, "region": "Europe", "standard": standard, "edition": edition, "sources": sources, "shape": shape, "materials": materials}
     body = ",\n".join("    " + json.dumps(size, ensure_ascii=False) for size in out)
@@ -652,7 +652,7 @@ for family, name, rows, equal_legs in (("angle_equal", "Equal angle", equal, Tru
     write(family, name, "EN 10056-1", "2017", [SRC_AM, SRC_BLUE, SRC_STOCK], "angle", STEEL_OPEN,
           [(n, d, g, (d["h"], d["b"], d["t"]) in stock_angles) for n, d, g in rows + only_blue], steel)
 
-flats = [(f"Flat {short(w)}x{short(t)}", {"h": w, "b": t}, kg, True) for (w, t), kg in stock_flats.items()]
+flats = [(f"Flat {short(w)}x{short(t)}", {"h": min(w, t), "b": max(w, t)}, kg, True) for (w, t), kg in stock_flats.items()]
 write("flat", "Flat bar", "EN 10058", "as stocked", [SRC_STOCK], "bar_rect", STEEL_OPEN, flats, steel)
 rounds = {n: (d, kg) for n, d, kg in am_round}
 rounds.update({f"Round {short(d)}": ({"d": d}, kg) for d, kg in stock_round.items()})
