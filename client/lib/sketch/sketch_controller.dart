@@ -6207,15 +6207,15 @@ class SketchController extends ChangeNotifier {
     }
   }
 
-  /// The anchor Point a drag at ([x], [y]) moves through the move handle of the selected Text (the one Text whose handles are
-  /// drawn), or null.
+  /// The anchor Point a drag at ([x], [y]) moves through a selected Text's move handle, or null.
   String? _textMoveHandleAt(double x, double y, double radius) {
-    final selected = selection;
-    if (selected == null || selected.kind != SelectionKind.text) return null;
-    final text = texts[selected.id];
-    final handle = text == null ? null : textCenterHandle(text);
-    if (handle == null || Offset(x - handle.x, y - handle.y).distance > radius) return null;
-    return _isPointDragLocked(text!.anchorPointId) ? null : text.anchorPointId;
+    for (final text in _selectedTexts) {
+      final handle = textCenterHandle(text);
+      if (handle != null && Offset(x - handle.x, y - handle.y).distance <= radius && !_isPointDragLocked(text.anchorPointId)) {
+        return text.anchorPointId;
+      }
+    }
+    return null;
   }
 
   /// The id, among [pointIds], whose Point sits nearest ([x], [y]) - shared
@@ -9118,24 +9118,31 @@ class SketchController extends ChangeNotifier {
     return (x: box[2].$1, y: box[2].$2);
   }
 
-  /// Finds a Text resize handle at ([x], [y]) - checked by both canvases
-  /// *before* [dragGrabTargetAt] (see that method's own doc comment for
-  /// why: this handle sits outside the glyph fill [_entityAt]'s hit-test
-  /// only ever checks, so it would never otherwise be reachable). Only
-  /// ever looks at the *currently selected* Text (mirrors why the handle
-  /// is only ever drawn for that one Text in the first place - see
-  /// sketch_canvas.dart/sketch_geometry_3d.dart's own rendering), not
-  /// every Text in the sketch.
+  /// The selected Texts: the ones whose handles are drawn.
+  Iterable<SketchTextView> get _selectedTexts => [
+        for (final selected in _selectionSet)
+          if (selected.kind == SelectionKind.text)
+            if (texts[selected.id] case final text?) text,
+      ];
+
+  /// Finds a selected Text's resize handle at ([x], [y]) - checked by both canvases *before* [dragGrabTargetAt], because this
+  /// handle sits outside the letters, which is all that method's hit-test sees.
   String? textResizeHandleGrabTargetAt(double x, double y, double radius) {
     if (_mode != SketchMode.select) return null;
-    final selected = selection;
-    if (selected == null || selected.kind != SelectionKind.text) return null;
-    final text = texts[selected.id];
-    if (text == null) return null;
-    final handle = textResizeHandle(text);
-    if (handle == null) return null;
-    final distSq = math.pow(x - handle.x, 2) + math.pow(y - handle.y, 2);
-    return distSq <= radius * radius ? text.id : null;
+    for (final text in _selectedTexts) {
+      final handle = textResizeHandle(text);
+      if (handle != null && Offset(x - handle.x, y - handle.y).distance <= radius) return text.id;
+    }
+    return null;
+  }
+
+  /// Whether a drag from ([x], [y]) would take a selected Text's resize or move handle. A click there may clear the selection
+  /// (nothing need be hit between letters), so a mouse press must not be taken for one before it is known not to be a drag.
+  bool isOnTextHandle(double x, double y, double radius) {
+    if (textResizeHandleGrabTargetAt(x, y, radius) != null) return true;
+    if (_mode != SketchMode.select || !isUnderConstrained) return false;
+    // A Point under the move handle is taken before it (see [dragGrabTargetAt]), so a press there is an ordinary one.
+    return _textMoveHandleAt(x, y, radius) != null && _entityAt(x, y, radius)?.kind != SelectionKind.point;
   }
 
   /// Starts a Text resize-handle drag - see the section doc comment above

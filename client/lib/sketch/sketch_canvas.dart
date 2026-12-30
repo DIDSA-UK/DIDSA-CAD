@@ -144,6 +144,10 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
   Offset? _mouseGrabDownScreen;
   bool _mouseGrabActive = false;
 
+  /// A mouse press on a selected Text's handle, whose click waits for the release: taken at once it could clear the selection, and
+  /// with it the handle that a drag was about to take.
+  bool _mouseClickDeferred = false;
+
   /// Desktop input D2: a middle double-click zooms to fit (the Zoom to fit
   /// button).
   final MiddleDoubleClickDetector _middleDoubleClick = MiddleDoubleClickDetector();
@@ -849,8 +853,16 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
         // Desktop input D2: a mouse box select starts on drag, not after a
         // hold - see [_mouseMarqueeDownScreen]. Checked before the tap,
         // which may change what's under the press.
-        _mouseMarqueeDownScreen = _marqueeMayStartAt(event.localPosition, transform, byMouse: true) ? event.localPosition : null;
-        _dispatchTap(transform);
+        final controller = widget.controller;
+        _mouseClickDeferred = controller.isOnTextHandle(
+          controller.cursorX,
+          controller.cursorY,
+          controller.hitRadiusForPixelsPerUnit(transform.pixelsPerUnit),
+        );
+        _mouseMarqueeDownScreen = !_mouseClickDeferred && _marqueeMayStartAt(event.localPosition, transform, byMouse: true)
+            ? event.localPosition
+            : null;
+        if (!_mouseClickDeferred) _dispatchTap(transform);
         _mouseGrabDownScreen = widget.controller.mode == SketchMode.select && !widget.controller.isEntityGrabbed
             ? event.localPosition
             : null;
@@ -936,6 +948,7 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
             event.buttons & kPrimaryMouseButton != 0 &&
             (event.localPosition - grabDown).distance > _tapTravelThreshold) {
           _mouseGrabDownScreen = null;
+          _mouseClickDeferred = false; // a drag, not a click
           if (widget.controller.mode == SketchMode.select && !widget.controller.isEntityGrabbed) {
             widget.controller.moveCursorAbsoluteScreen(grabDown, transform);
             if (_tryGrabAtCursor(widget.controller, transform)) {
@@ -1019,6 +1032,10 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
     if (event.kind == PointerDeviceKind.mouse) {
       _mouseMarqueeDownScreen = null;
       _mouseGrabDownScreen = null;
+      if (_mouseClickDeferred) {
+        _mouseClickDeferred = false;
+        if (event is PointerUpEvent) _dispatchTap(transform);
+      }
       // Releasing the button drops what a mouse drag picked up.
       if (_mouseGrabActive) {
         _mouseGrabActive = false;
