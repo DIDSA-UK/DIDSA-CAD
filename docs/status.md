@@ -5083,3 +5083,8 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - While it is open the pickable mesh leaves the Wrap out, so a picked face is numbered as the server reads it. The result is drawn over it (`PartViewport.previewExtraBodies` for New body and Surface).
 - Done stays open while the server refuses; its message is in the panel.
 - Tests: `wrap_panel_test.dart`, the `Wrap` group in `part_screen_test.dart`. Open: a phone, and a run against a real server; no Pattern or Mirror entry for a Wrap yet.
+
+## 2026-12-30 — Text and Wrap: the code reviewed as one change
+
+- Fixed: a text stays on its curve when the curve is trimmed, whichever client trims it; a Wrap made as a surface is no target for a Cut or a join; a text moved onto a plate picked with it is built with the plate; Done in the Text panel with an empty Rotation. VR's part is in DIDSA-VR. What each was: `docs/text-tool-worker-briefs.md`, "Whole-plan review".
+- Tests: `test_text_path.py`, `test_text_shapes.py`, `test_wrap_feature.py`, `sketch_text_bar_test.dart`. Open: the check against the owner's decisions; a phone, a headset.
