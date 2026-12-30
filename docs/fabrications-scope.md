@@ -36,18 +36,18 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 | Cut list, masses, CSV, bars to buy | | Drawings, stress checks, prices |
 | Materials for the sections | | |
 | AI plans | | AI choosing sizes for a load |
-| A plane square to a line, anywhere along it | | Members copied by Mirror or Pattern in the cut list (the first release says how many are not counted) |
+| A plane square to a line, anywhere along it | | |
 
 ## 4. How it is built
 
 - **A feature in the part,** `FabricationFeature`: the sections it uses, its members, its joint choices.
 - **Each member is a body named `<feature>#<member id>`.** The member id is worked out from its sketch and line, so adding a line renames nothing, and a whole sketch can be taken: new lines in it become members by themselves. `base_feature_id` already cuts at the first `#`.
 - **The sizes used are copied into the feature.** A later change to our tables never changes a saved part.
-- **A member remembers which way up it is.** The section's height points up (Y); for an upright member it points along Z. That choice is made once and stored: worked out afresh each time, a leg leaned over by a degree would suddenly turn by 90.
+- **A member remembers which way up it is.** The section's height points up (Y); for an upright member it points along the line that meets it, so that a portal frame's post and beam stand alike, else along Z. That choice is made once and stored: worked out afresh each time, a leg leaned over by a degree would suddenly turn by 90.
 - **A joint choice is kept by the member ends that meet,** not by a number. If another member joins that corner later, the choice stays and the newcomer is cut back against the others. If one leaves, the rest keep the choice.
 - **Identical pieces are found by shape and built once** (investigation, 3.3: 200 members of 10 different pieces in half a second or less).
 - **Only bodies that changed are meshed and sent.** Today every body is, every time: 4 s and 22 MB for 200 members. This helps every part, not only frames (session M).
-- **A member's material** is its section's, unless the body was given its own; then comes the part's.
+- **A member's material** is the body's own if it was given one, else its section's, else the part's.
 - **The section catalogue is on the server,** with the formulas; both apps and the AI read it over the API.
 
 ## 5. What could go wrong
@@ -56,7 +56,7 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 |---|---|
 | **Speed,** above all on the Pi | Building is fast enough (investigation, 3.3). Meshing and sending is not: session M, before the app is built. The owner times the Pi with one command |
 | A joint that cannot be made | Every kind tried on 30 Dec worked. One that fails falls back to a flat cut with a warning; the frame still builds |
-| Bodies made from members by later tools (a hole, a mirror) | The body keeps its id and material. The cut list gives the piece as it is sawn, and says how many mirrored or patterned copies it does not count |
+| Bodies made from members by later tools | After a hole or a fillet the body keeps its id and material; the cut list gives the piece as it is sawn. A copy made by Mirror or Pattern is a new body: session L gives it its member's material and counts it |
 | Wrong table values | Two sources for each family, and a check of area against the published kg/m |
 | Users with the app already installed do not get new materials: the starter list is only written on first use (`client/lib/materials/material_seed_data.dart`) | Session B adds missing built-in ones once, without touching what the user changed or deleted |
 
