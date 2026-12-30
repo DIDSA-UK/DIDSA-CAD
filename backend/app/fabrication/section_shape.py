@@ -237,6 +237,57 @@ class Outline:
         """Points all along the loops, corners and the furthest points of arcs among them."""
         return np.array([p for loop in self.loops for p in _dense(loop)])
 
+    def support(self, x: float, y: float) -> float:
+        """How far the outside reaches along (x, y), which need not be a unit vector."""
+        loop, length = self.loops[0], math.hypot(x, y)
+        if isinstance(loop, Circle):
+            return loop.centre[0] * x + loop.centre[1] * y + loop.d / 2 * length
+        best = max(side.start[0] * x + side.start[1] * y for side in loop)
+        for side in loop:
+            if side.mid is not None and length > 0:
+                (cx, cy), r, angle = side.arc
+                turned = math.atan2(y, x) - math.atan2(side.start[1] - cy, side.start[0] - cx)
+                if (turned if angle > 0 else -turned) % (2 * math.pi) <= abs(angle):
+                    best = max(best, cx * x + cy * y + r * length)
+        return best
+
+    @cached_property
+    def eight_sides(self) -> np.ndarray:
+        """Rows (nx, ny, reach): the outside is within all of these half planes."""
+        ways = [(math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)) for k in range(8)]
+        return np.array([(x, y, self.support(x, y)) for x, y in ways])
+
+    def first_hits(self, points: np.ndarray, way: Point) -> np.ndarray:
+        """For lines through `points` (n, 2) along the unit vector `way`: how far along each the outside begins, or nan if it is missed."""
+        found = np.full(len(points), np.inf)
+        wx, wy = way
+        for loop in self.loops[:1]:
+            for side in [None] if isinstance(loop, Circle) else loop:
+                if side is not None and side.mid is None:
+                    ux, uy = side.tangent(False)
+                    across = wx * uy - wy * ux
+                    if abs(across) < 1e-9:
+                        continue
+                    x, y = side.start[0] - points[:, 0], side.start[1] - points[:, 1]
+                    t, along = (x * uy - y * ux) / across, (x * wy - y * wx) / across
+                    ok = (along >= -_TINY) & (along <= math.dist(side.start, side.end) + _TINY)
+                    found = np.where(ok, np.minimum(found, t), found)
+                    continue
+                (cx, cy), r = (loop.centre, loop.d / 2) if side is None else side.arc[:2]
+                x, y = cx - points[:, 0], cy - points[:, 1]
+                middle, off = x * wx + y * wy, x * wy - y * wx
+                half = np.sqrt(np.maximum(r * r - off * off, 0))
+                for t in (middle - half, middle + half):
+                    ok = np.abs(off) <= r
+                    if side is not None:
+                        angle = side.arc[2]
+                        begin = math.atan2(side.start[1] - cy, side.start[0] - cx)
+                        turned = np.arctan2(t * wy - y, t * wx - x) - begin
+                        turned = np.mod(turned if angle > 0 else -turned, 2 * math.pi)
+                        ok &= (turned <= abs(angle) + 1e-9) | (turned >= 2 * math.pi - 1e-9)
+                    found = np.where(ok, np.minimum(found, t), found)
+        return np.where(np.isinf(found), np.nan, found)
+
     @cached_property
     def polygons(self) -> list[np.ndarray]:
         return [np.array(_flat_points(loop, math.radians(7.5))) for loop in self.loops]
@@ -247,6 +298,22 @@ class Outline:
         for polygon in self.polygons:
             inside ^= inside_polygon(polygon, points)
         return inside
+
+    def meets(self, area: np.ndarray) -> bool:
+        """Whether a convex polygon (n, 2) covers any of the material."""
+        if len(area) < 3:
+            return False
+        if self.holds(area).any():
+            return True
+        a, b = area, np.roll(area, -1, axis=0)
+        for polygon in self.polygons:
+            c, d = polygon, np.roll(polygon, -1, axis=0)
+            side = lambda p, q, r: (q[..., 0] - p[..., 0]) * (r[..., 1] - p[..., 1]) - (q[..., 1] - p[..., 1]) * (r[..., 0] - p[..., 0])
+            a1, b1 = a[:, None], b[:, None]
+            crossing = (side(a1, b1, c) * side(a1, b1, d) < 0) & (side(c, d, a1) * side(c, d, b1) < 0)
+            if crossing.any():
+                return True
+        return bool(inside_polygon(area, self.polygons[0][:1])[0])  # all of it
 
     def crossings(self, start: Point, way: Point) -> list[Crossing]:
         """Where the line through `start` along `way` crosses the outside, in order."""
@@ -477,7 +544,8 @@ def _dense(loop: Loop) -> list[Point]:
     for side in loop:
         if side.mid is None:
             (x0, y0), (x1, y1) = side.start, side.end
-            points += [(x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12) for i in range(12)]
+            n = min(64, max(12, math.ceil(math.dist(side.start, side.end) / 2)))
+            points += [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) for i in range(n)]
         else:
             points += side.points(math.radians(7.5)) + _arc_extremes(side)
     return points
