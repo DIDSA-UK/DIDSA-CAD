@@ -97,6 +97,7 @@ The rules are in `docs/how-we-build.md`, section 8. For this plan:
 - **No support for older files or older servers is wanted** (owner, 30 Dec 2026): no migration, no fallback for a missing field in a saved file beyond a plain default, no feature flag.
 - A Text is one entity with one real Point, its anchor. Its outlines are never saved: the server works them out, and `GET .../texts/{id}/preview` gives them as polygons, placed in the sketch.
 - A font file may be edited only if its licence reserves no name: read the first line of its licence file.
+- A profile carries `islands`: the pieces of a Text that stand in its holes (the middle of an "o" cut in a plate, the "c" in "©"). Whatever fills a profile goes through `with_islands(profiles)` (`backend/app/sketch/profile.py`), or those pieces are lost; whatever only follows an outline leaves them out.
 - `backend/app/sketch/text_geometry.py` is the only file in `app/sketch` that may import OCCT.
 - No code goes from `backend/` to `client/`.
 

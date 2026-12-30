@@ -98,13 +98,14 @@ class _TextValueBarContentState extends State<_TextValueBarContent> {
   void didUpdateWidget(_TextValueBarContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     final text = widget.controller.texts[widget.textId]!;
-    void follow(TextEditingController field, String was, String now) {
-      if (field.text == was && was != now) field.text = now;
+    if (_contentText.text == _shown.content && _shown.content != text.content) _contentText.text = text.content;
+    // By value: "20" as typed is the 20.0 that was then saved.
+    void follow(TextEditingController field, double was, double now) {
+      if (was != now && double.tryParse(field.text) == was) field.text = now.toString();
     }
 
-    follow(_contentText, _shown.content, text.content);
-    follow(_heightText, _shown.size.toString(), text.size.toString());
-    follow(_rotationText, _shown.rotationDegrees.toString(), text.rotationDegrees.toString());
+    follow(_heightText, _shown.size, text.size);
+    follow(_rotationText, _shown.rotationDegrees, text.rotationDegrees);
     if (_font == _shown.font) _font = text.font;
     _shown = text;
   }

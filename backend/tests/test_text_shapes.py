@@ -13,7 +13,7 @@ from OCC.Core.GProp import GProp_GProps
 
 from app.main import app
 from app.sketch.models import Plane, Sketch
-from app.sketch.profile import ProfileStatus, detect_profile
+from app.sketch.profile import Profile, ProfileStatus, _classify_nesting, detect_profile, with_islands
 from app.sketch.text_fonts import FONT_ALLOWLIST
 from app.sketch.text_geometry import text_to_polygons, text_to_shape
 from tests.conftest import TEST_API_KEY
@@ -107,31 +107,84 @@ def _sketch_with_text(content: str, font: str = "Open Sans", *, in_a_rectangle: 
     return sketch
 
 
-def _holes(result) -> list[int]:
-    return [len(loop.inner_loops) for loop in result.loops]
-
-
 @pytest.mark.parametrize(
-    "content, font, holes",
+    "content, font, islands",
     [
-        ("©", "Open Sans", [1, 0]),  # the ring, and the c in it
-        ("®", "Open Sans", [1, 1]),  # the ring, and an R with its own hole
-        ("0", "IBM Plex Mono", [1, 0]),  # a zero with a dot in it
+        ("©", "Open Sans", [0]),  # the ring, and the c in it
+        ("®", "Open Sans", [1]),  # the ring, and an R with its own hole
+        ("0", "IBM Plex Mono", [0]),  # a zero with a dot in it
     ],
 )
-def test_a_glyph_with_something_in_its_middle_keeps_it(content, font, holes):
+def test_a_glyph_with_something_in_its_middle_keeps_it(content, font, islands):
     result = detect_profile(_sketch_with_text(content, font))
 
-    assert result.status == ProfileStatus.MULTIPLE_LOOPS
-    assert _holes(result) == holes
+    assert result.status == ProfileStatus.CLOSED_LOOP
+    assert len(result.profile.inner_loops) == 1
+    assert [len(island.inner_loops) for island in result.profile.islands] == islands
 
 
-def test_the_middles_of_letters_cut_in_a_rectangle_are_kept():
+def test_the_middles_of_letters_cut_in_a_rectangle_come_with_the_rectangle():
     result = detect_profile(_sketch_with_text("boI", in_a_rectangle=True))
 
+    assert result.status == ProfileStatus.CLOSED_LOOP  # one shape: nothing to choose between
+    assert len(result.profile.inner_loops) == 3
+    assert [island.text_hole_index for island in result.profile.islands] == [0, 0]
+    assert result.profile in with_islands([result.profile]) and len(with_islands([result.profile])) == 3
+
+
+def test_a_circle_drawn_in_the_middle_of_a_letter_is_a_shape_of_its_own():
+    sketch = _sketch_with_text("O")
+    center = sketch.add_point(4.0, 3.6)
+    circle = sketch.add_circle(center.id, sketch.add_point(5.0, 3.6).id)
+
+    result = detect_profile(sketch)
+
     assert result.status == ProfileStatus.MULTIPLE_LOOPS
-    assert _holes(result) == [3, 0, 0]  # the rectangle with three letters out of it, and the middles of the b and the o
-    assert all(island.text_hole_index == 0 for island in result.loops[1:])
+    assert [circle.id] in [loop.line_ids for loop in result.loops]
+
+
+def _bar_and_text(content: str, y: float) -> Sketch:
+    sketch = Sketch(id="s", plane=Plane.XY)
+    corners = [sketch.add_point(x, y_).id for x, y_ in ((-5, 0), (80, 0), (80, 20), (-5, 20))]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        sketch.add_line(a, b)
+    sketch.add_text(content, "Open Sans", 10.0, sketch.add_point(0.0, y).id)
+    return sketch
+
+
+@pytest.mark.parametrize("content", ["HI", "I", "MAL", "o"])
+def test_letters_over_the_edge_of_a_plate_are_refused(content):
+    assert detect_profile(_bar_and_text(content, -1.0)).status == ProfileStatus.OVERLAPPING_LOOPS
+
+
+def test_a_letter_that_runs_into_its_neighbour_is_not_a_hole_in_it():
+    def glyph(index: int, x0: float, y0: float, x1: float, y1: float) -> Profile:
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        return Profile(sketch_id="s", point_ids=[], line_ids=["t"], text_vertices=corners, text_contour_index=index)
+
+    result = _classify_nesting(Sketch(id="s", plane=Plane.XY), [glyph(0, 0, 0, 10, 10), glyph(1, 8, 2, 14, 8)])
+
+    assert result.status == ProfileStatus.OVERLAPPING_LOOPS
+
+
+def test_letters_beside_a_plate_are_not_refused():
+    assert detect_profile(_bar_and_text("HI", -9.0)).status == ProfileStatus.MULTIPLE_LOOPS
+
+
+def test_a_disc_in_the_opening_of_a_c_is_not_an_overlap():
+    sketch = _sketch_with_text("C")
+    [(outline, _)] = text_to_polygons("C", "Open Sans", 10.0)
+    x, y = sum(p[0] for p in outline) / len(outline), sum(p[1] for p in outline) / len(outline)
+    sketch.add_circle(sketch.add_point(x + 0.8, y).id, sketch.add_point(x + 2.8, y).id)
+
+    assert detect_profile(sketch).status == ProfileStatus.MULTIPLE_LOOPS
+
+
+@pytest.mark.parametrize("font", FONT_ALLOWLIST)
+def test_no_font_draws_a_character_that_is_refused(font):
+    refused = [c for c in PRINTABLE if detect_profile(_sketch_with_text(c, font)).status not in (ProfileStatus.CLOSED_LOOP, ProfileStatus.MULTIPLE_LOOPS)]
+
+    assert refused == []
 
 
 # --- Solids -------------------------------------------------------------------
@@ -201,3 +254,52 @@ def test_text_solids_have_the_right_volume(font, content, kind):
 
     # Within a thousandth of the LETTERS, not of the plate, which would hide a missing one.
     assert _volume(part_id) == pytest.approx(expected, abs=letters * 0.001)
+
+
+def _plate_with_text(content: str = "Bo") -> tuple[str, dict, str]:
+    part_id = _post("/document/parts", {"name": "Label"})["id"]
+    sketch = _sketch_feature(part_id)
+    _rectangle(sketch["sketch_id"])
+    _text(sketch["sketch_id"], content, "Open Sans")
+    line_id = client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines").json()[-1]["id"]  # the first two are its axes
+    return part_id, sketch, line_id
+
+
+def _letters_area(content: str = "Bo") -> float:
+    return _exact_area(text_to_shape(content, "Open Sans", 10.0))
+
+
+def test_picking_the_plate_keeps_the_middles_of_its_letters():
+    part_id, sketch, line_id = _plate_with_text()
+    ref = {"sketch_id": sketch["sketch_id"], "entity_type": "line", "entity_id": line_id}
+    body = {"sketch_feature_id": sketch["id"], "extrude_type": "boss", "start_distance": 0, "end_distance": 2, "target_body_ids": [], "profile_refs": [ref]}
+    _post(f"/document/parts/{part_id}/extrude-features", body)
+
+    assert _volume(part_id) == pytest.approx((PLATE_AREA - _letters_area()) * 2, abs=_letters_area() * 0.001)
+
+
+def test_the_app_is_told_of_the_middles_inside_their_plate():
+    _part_id, sketch, _line_id = _plate_with_text()
+    answer = client.get(f"/sketch/sketches/{sketch['sketch_id']}/profile").json()
+
+    assert answer["status"] == "closed_loop"
+    assert len(answer["profile"]["islands"]) == 3  # two in the B, one in the o
+    assert all(island["text_vertices"] for island in answer["profile"]["islands"])
+
+
+def test_a_plate_with_letters_is_one_shape_to_a_draft():
+    """The kernel cannot taper most letters. What matters here is that it is not refused for having several shapes."""
+    part_id, sketch, _line_id = _plate_with_text()
+    body = {"sketch_feature_id": sketch["id"], "extrude_type": "boss", "start_distance": 0, "end_distance": 2, "target_body_ids": [], "draft_angle": 5}
+    response = client.post(f"/document/parts/{part_id}/extrude-features", json=body)
+
+    assert "single profile" not in response.text
+
+
+def test_a_surface_along_the_outline_has_no_walls_round_the_middles_of_letters():
+    part_id, sketch, _line_id = _plate_with_text()
+    _post(f"/document/parts/{part_id}/surface-features", {"sketch_feature_id": sketch["id"], "start_distance": 0, "end_distance": 2})
+    [mesh] = client.get(f"/document/parts/{part_id}/mesh").json()
+
+    xs = {round(x, 3) for x, *_ in mesh["mesh"]["vertices"]}
+    assert xs == {-5.0, 80.0}

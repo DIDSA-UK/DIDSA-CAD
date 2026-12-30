@@ -946,6 +946,9 @@ class ProfileResponse(BaseModel):
     # ProfileResponse. Empty for a simple profile with no holes; only ever
     # one level deep (see ProfileStatus.INVALID_NESTING).
     inner_loops: list["ProfileResponse"] = []
+    # The pieces of a Text standing in this profile's holes (the middle of an "o" cut in a plate). They come with it: not to be offered
+    # as profiles to pick.
+    islands: list["ProfileResponse"] = []
     # Bug fix: a Text-contour loop (`app.sketch.profile._text_profile`) has
     # no real Points to read `point_ids` from - its own tessellated (x, y)
     # polygon (`Profile.text_vertices`, already placed in sketch-local space)

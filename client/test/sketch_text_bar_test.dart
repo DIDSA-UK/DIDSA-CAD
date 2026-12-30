@@ -213,5 +213,27 @@ void main() {
       ]);
       expect(controller.texts['text-1']!.size, 31);
     });
+
+    testWidgets('a size typed and saved, then changed behind the panel, is not put back by Done', (tester) async {
+      final controller = await serverController();
+      await tester.pumpWidget(harness(controller));
+
+      await tester.enterText(find.byKey(const Key('textValueBarHeightField')), '20');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(controller.texts['text-1']!.size, 20);
+
+      await controller.setTextProperties('text-1', size: 31);
+      await tester.pumpAndSettle();
+      expect(find.text('31.0'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(patches, [
+        {'size': 20.0},
+        {'size': 31.0},
+      ]);
+      expect(controller.texts['text-1']!.size, 31);
+    });
   });
 }

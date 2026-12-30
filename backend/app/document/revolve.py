@@ -57,7 +57,7 @@ from app.document.thin_profile import (
     wall_section_open,
 )
 from app.document.wall_profile import sketch_gp_plane
-from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
+from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile, with_islands
 from app.sketch.store import get_sketch_or_404
 
 logger = logging.getLogger(__name__)
@@ -137,7 +137,7 @@ def resolve_revolve_from_bodies(
 
     solids = []
     provenance_by_profile: list[dict[str, dict[str, EdgeProvenanceEntry]] | None] = []
-    for profile in profiles:
+    for profile in with_islands(profiles):
         face = face_for_profile(sketch, profile, basis)
         revol_maker = BRepPrimAPI_MakeRevol(face, axis, angle_radians)
         if not revol_maker.IsDone():

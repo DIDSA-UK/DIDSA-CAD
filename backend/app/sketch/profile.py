@@ -60,18 +60,29 @@ class Profile:
     identify exactly which glyph/wire `app.document.extrude.
     wire_for_profile` should re-derive the *exact* (non-tessellated)
     curve for. `text_hole_index` is None for a contour's own outer loop,
-    or the index into that contour's own holes for one of its holes
-    (which is an outer profile itself when the glyph is a hole: the
-    middle of an "o" cut in a plate).
+    or the index into that contour's own holes for one of its holes.
+
+    `islands`: pieces of a Text left standing inside this profile's holes (the
+    middle of an "o" cut in a plate, the "c" in "©"). Each is a profile with
+    its own holes, but belongs to the shape round it: it is not in `loops`, is
+    never picked or counted by itself, and what fills the shape fills it too
+    (see `with_islands`). What only follows an outline leaves it out, as it
+    does the holes.
     """
 
     sketch_id: str
     point_ids: list[str]
     line_ids: list[str]
     inner_loops: list["Profile"] = field(default_factory=list)
+    islands: list["Profile"] = field(default_factory=list)
     text_vertices: list[tuple[float, float]] | None = None
     text_contour_index: int | None = None
     text_hole_index: int | None = None
+
+
+def with_islands(profiles: list[Profile]) -> list[Profile]:
+    """`profiles`, each followed by its islands: every separate piece of material to build."""
+    return [piece for profile in profiles for piece in (profile, *profile.islands)]
 
 
 @dataclass
@@ -303,7 +314,10 @@ def _classify_nesting(sketch: Sketch, loops: list[Profile]) -> ProfileDetectionR
     course: the middle of an "o" inside a rectangle, the "c" in "©", the dot
     in some fonts' zero. There, material and gap alternate with depth - a
     loop inside an odd number of others is a hole of the smallest of them,
-    one inside an even number is an outer profile of its own (an island).
+    one inside an even number is material again. If the loop round it is of the
+    same Text it is an island of the outer profile it stands in; any other (a
+    circle in the middle of an "o", a word inside a ring) is an outer profile
+    of its own, which can be picked.
 
     A loop whose *centroid* lies inside a single larger loop is only a
     valid hole if its *entire* boundary does too (checked by
@@ -355,7 +369,7 @@ def _classify_nesting(sketch: Sketch, loops: list[Profile]) -> ProfileDetectionR
     for loop, containers in zip(loops, containing_indices):
         if (
             containers
-            and not _same_text(loops[containers[0]], loop)  # a font's own outlines are taken as they are
+            and not _same_glyph(loops[containers[0]], loop)  # a font's own outlines are taken as they are
             and not _loop_fully_contains(sketch, loops[containers[0]], loop)
         ):
             return ProfileDetectionResult(
@@ -363,16 +377,47 @@ def _classify_nesting(sketch: Sketch, loops: list[Profile]) -> ProfileDetectionR
                 detail="An inner loop's boundary is not fully contained within its outer loop.",
             )
 
-    outer_loops = [loop for loop, containers in zip(loops, containing_indices) if len(containers) % 2 == 0]
+    # A glyph's first corner can lie outside a shape that covers most of the glyph ("HI" a little over the edge of a plate).
+    if any(
+        _is_text_profile(glyph)
+        and any(
+            j not in containers
+            and areas[j] > areas[i]
+            and not _is_text_profile(other)
+            and _loop_contains_point(sketch, other, _loop_centroid(sketch, glyph))
+            and _boundaries_meet(sketch, other, glyph)
+            for j, other in enumerate(loops)
+        )
+        for i, (glyph, containers) in enumerate(zip(loops, containing_indices))
+    ):
+        return ProfileDetectionResult(
+            status=ProfileStatus.OVERLAPPING_LOOPS,
+            detail="A letter lies partly inside and partly outside another loop.",
+        )
+
+    is_island = [
+        len(containers) % 2 == 0 and bool(containers) and _same_text(loops[containers[0]], loop)
+        for loop, containers in zip(loops, containing_indices)
+    ]
+    is_outer = [len(containers) % 2 == 0 and not island for containers, island in zip(containing_indices, is_island)]
+    outer_loops = [loop for loop, outer in zip(loops, is_outer) if outer]
     if not outer_loops:
         return ProfileDetectionResult(
             status=ProfileStatus.INVALID_NESTING,
             detail="Could not determine an outer profile among overlapping loops.",
         )
 
-    for loop, containers in zip(loops, containing_indices):
+    for loop, containers, island in zip(loops, containing_indices, is_island):
         if len(containers) % 2 == 1:
             loops[containers[0]].inner_loops.append(loop)
+        elif island:
+            around = next((j for j in containers if is_outer[j]), None)
+            if around is None:  # only outlines that cross each other can do this
+                return ProfileDetectionResult(
+                    status=ProfileStatus.OVERLAPPING_LOOPS,
+                    detail="Loops of a text overlap.",
+                )
+            loops[around].islands.append(loop)
 
     if len(outer_loops) == 1:
         outer = outer_loops[0]
@@ -417,6 +462,10 @@ def _profile_vertices(sketch: Sketch, profile: Profile) -> list[tuple[float, flo
 
 def _same_text(a: Profile, b: Profile) -> bool:
     return _is_text_profile(a) and _is_text_profile(b) and a.line_ids == b.line_ids
+
+
+def _same_glyph(a: Profile, b: Profile) -> bool:
+    return _same_text(a, b) and a.text_contour_index == b.text_contour_index
 
 
 def _point_for_nesting(sketch: Sketch, profile: Profile) -> tuple[float, float]:
@@ -530,6 +579,27 @@ def _loop_contains_point(sketch: Sketch, profile: Profile, point: tuple[float, f
             if x < x_intersect:
                 inside = not inside
     return inside
+
+
+def _boundaries_meet(sketch: Sketch, loop: Profile, glyph: Profile) -> bool:
+    """Whether `glyph`'s outline crosses `loop`'s, or runs inside it. It may do neither with its middle inside: a "C" round a disc."""
+    if any(_loop_contains_point(sketch, loop, vertex) for vertex in glyph.text_vertices):
+        return True
+    if _is_circle_profile(sketch, loop):
+        circle = sketch.entities[loop.line_ids[0]]
+        center, radius = sketch.points[circle.center_point_id], circle.radius(sketch.points)
+        angles = [2 * math.pi * i / 64 for i in range(64)]
+        boundary = [(center.x + radius * math.cos(t), center.y + radius * math.sin(t)) for t in angles]
+    elif _is_ellipse_profile(sketch, loop):
+        boundary = _ellipse_boundary_points(sketch, sketch.entities[loop.line_ids[0]])
+    else:
+        boundary = _profile_vertices(sketch, loop)
+    outline = glyph.text_vertices
+    return any(
+        _segments_intersect(a1, a2, b1, b2)
+        for a1, a2 in zip(outline, outline[1:] + outline[:1])
+        for b1, b2 in zip(boundary, boundary[1:] + boundary[:1])
+    )
 
 
 def _loop_fully_contains(sketch: Sketch, container: Profile, candidate: Profile) -> bool:

@@ -132,7 +132,7 @@ from app.sketch.models import (
     Spline,
     TextEntity,
 )
-from app.sketch.profile import OpenChainStatus, Profile, ProfileStatus, detect_open_chain, detect_profile
+from app.sketch.profile import OpenChainStatus, Profile, ProfileStatus, detect_open_chain, detect_profile, with_islands
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 from app.sketch.text_geometry import text_contour_wire
 
@@ -944,7 +944,7 @@ def _closed_wall_prisms(
     thickness, side = feature.thickness, feature.thickness_direction
     sections = []
     try:
-        for profile in profiles:
+        for profile in with_islands(profiles):
             sections.append(closed_wall_section(sketch, profile, basis, thickness, side))
             sections += [closed_wall_section(sketch, hole, basis, thickness, side, is_hole=True) for hole in profile.inner_loops]
         refuse_touching_sections(sections)
@@ -1430,8 +1430,8 @@ def _solid_for_extrude_feature(
     ):
         return _closed_wall_prisms(sketch, profiles, feature, basis, push)
     if not to_a_distance:
-        return _one_or_compound([push(face_for_profile(sketch, profile, basis)) for profile in profiles])
-    prism_results = [_prism_for_profile(sketch, profile, feature, basis, along) for profile in profiles]
+        return _one_or_compound([push(face_for_profile(sketch, profile, basis)) for profile in with_islands(profiles)])
+    prism_results = [_prism_for_profile(sketch, profile, feature, basis, along) for profile in with_islands(profiles)]
     solids = [shape for shape, _provenance in prism_results]
 
     if len(solids) == 1:

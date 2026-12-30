@@ -1974,6 +1974,10 @@ class ProfileLoopDto {
   final List<String> lineIds;
   final List<ProfileLoopDto> innerLoops;
 
+  /// The pieces of a Text standing in this loop's holes (the middle of an "o" cut in a plate). They come with it, so
+  /// they are filled like it and never offered as a choice of their own.
+  final List<ProfileLoopDto> islands;
+
   /// Bug fix: a Text-contour loop (`app.sketch.profile._text_profile`) has
   /// no real Points to read `pointIds` from - the backend's own
   /// `ProfileResponse.text_vertices` carries this loop's tessellated
@@ -1988,6 +1992,7 @@ class ProfileLoopDto {
     required this.pointIds,
     this.lineIds = const [],
     this.innerLoops = const [],
+    this.islands = const [],
     this.textVertices,
   });
 
@@ -2002,6 +2007,9 @@ class ProfileLoopDto {
         pointIds: (json['point_ids'] as List<dynamic>).cast<String>(),
         lineIds: (json['line_ids'] as List<dynamic>? ?? []).cast<String>(),
         innerLoops: (json['inner_loops'] as List<dynamic>? ?? [])
+            .map((loop) => ProfileLoopDto.fromJson(loop as Map<String, dynamic>))
+            .toList(),
+        islands: (json['islands'] as List<dynamic>? ?? [])
             .map((loop) => ProfileLoopDto.fromJson(loop as Map<String, dynamic>))
             .toList(),
         textVertices:

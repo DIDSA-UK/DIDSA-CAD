@@ -3458,6 +3458,7 @@ class SketchController extends ChangeNotifier {
     // same "ready to extrude" fill overlay every other closed loop does
     // (see `SketchCanvas._paintClosedProfileFill`/`_addLoopBoundary`).
     _closedProfileFills = result.profile.fillableLoops
+        .expand((loop) => [loop, ...loop.islands])
         .where((loop) => loop.pointIds.length >= 2 || loop.isTextLoop)
         .toList();
     _profileBranchPointIds = result.profile.branchPointIds;

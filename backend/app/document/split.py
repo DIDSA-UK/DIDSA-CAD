@@ -98,7 +98,7 @@ from app.document.models import Part, ResolvedPlane, SketchFeature, SplitFeature
 from app.document.origin_refs import axis_ref_direction
 from app.document.plane_geometry import signed_distance_to_plane, world_point_to_basis
 from app.sketch.models import Arc, EllipseArc, Line, Sketch, SketchEntity, SketchEntityRef, SketchEntityType, Spline
-from app.sketch.profile import OpenChain, OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
+from app.sketch.profile import OpenChain, OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile, with_islands
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 
 logger = logging.getLogger(__name__)
@@ -251,7 +251,7 @@ def _surface_block(
     profiles = select_profiles(candidates, surface_feature.profile_refs)
     blocks = [
         _two_sided_prism(face_for_profile(expanded_sketch, profile, basis), basis, direction, target_shape)
-        for profile in profiles
+        for profile in with_islands(profiles)
     ]
     if any(block is None for block in blocks):
         return None
