@@ -21,9 +21,10 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Merged 31 Dec, #622 |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
 | **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | | Merged 31 Dec, #626 |
-| **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | Now | In review |
-| **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
-| **H** | VR | Strongest, high | | DIDSA-VR | E merged | Check the brief against E |
+| **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | | Merged 31 Dec, #628 |
+| **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged; beside H1 | Checked against E; started |
+| **H1** | VR: the design table | Strongest, high | | DIDSA-VR | E merged | Started |
+| **H2** | VR: at true size in the room, and guests | Strongest, high | | DIDSA-VR | H1 merged | |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |
 
 **P, A and B run side by side.** P is useful on its own, so it does not wait for the rest. **M waits for P** because both change `router.py` and `document_api_client.dart`; **G waits for L** because a plan's dry run gives the cut list. D may run beside L and G, whose files are others.
@@ -490,9 +491,11 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 ## Brief F. The user's own sections
 
-**Goal.** Any closed 2D sketch can be a section, kept for other parts; AI can draw it from words or a picture. **The manager checks this brief against D and E before it starts. Not yours:** sections drawn in VR, a shared library on the server.
+**Goal.** Any closed 2D sketch can be a section, kept for other parts; AI can draw it from words or a picture. **Checked against D and E, 31 Dec 2026. Not yours:** sections drawn in VR, a shared library on the server.
 
 **Read:** the investigation, 4.4.
+
+**After E:** an own section must work wherever a catalogue one does in the app: the section sheet (`client/lib/fabrication/section_sheet.dart`), also when it is opened from the member card, and the card's drawing where a tap on a point or corner puts the line there (`section_places.dart`, 200 lines; `member_card.dart`). Scope, "As built (E)", says how the cards behave.
 
 **Where:** D's section sheet; `backend/app/fabrication/section_shape.py` (`own`); `backend/app/document/wrap_routes.py` 20-40 for how a sketch's closed shapes are asked for; `client/lib/materials/material_store.dart` (whole, 103 lines) as the pattern for a library kept in the app; how the AI screen hands a job to an outside assistant: `grep -n "external" client/lib/ai/ai_modelling_screen.dart`.
 
@@ -509,7 +512,9 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 ## Brief H. VR
 
-**Goal.** The same feature on the design table and at true size in the room. **The manager checks this brief against E before it starts, and splits it in two (table; room and lists) if it is more than one PR. Not yours:** own sections (they are shown and can be used, not made here); any change to DIDSA-CAD.
+**Goal.** The same feature on the design table and at true size in the room. **Checked against E, 31 Dec 2026, and split:** **H1** is build steps 1 to 5 and 7 (the table); **H2** is steps 6 and 8 (the room, guests), after H1. **Not yours:** own sections (they are shown and can be used, not made here); any change to DIDSA-CAD.
+
+**After E** (scope, "As built (E)"), do as the app does: a tap on a line that is a member opens the member's panel, and taking it out is in there; a tap on a corner of the section puts the line there (`anchor` 5 with a `shift`); "same for the others like this"; `PUT .../state` takes `"numbered": false` while a panel is open. A search is not needed. H1 also says in its report which DIDSA-VR commit it started from.
 
 **Read:** DIDSA-VR `CLAUDE.md`; `docs/design-table.md`, only 369-398 ("The 3D sketch") and 504-513 (the tools of Phase 6); the investigation, 4.2; C's and E's "As built" in the scope.
 
@@ -540,7 +545,9 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 **Fourth manager, 31 Dec 2026:** D2 is merged (#626) and E started; the owner authorised this manager to merge ("You are authorised to merge all PRs relating to the plan").
 
-**Next:** merge E when CI and both reviews pass. Then F and H after checking their briefs against E, the whole-plan review and the list of device checks. Not session I.
+E is merged (#628); the owner has not tried it yet. F and H1 are started.
+
+**Next:** merge F and H1 when CI and both reviews pass, then H2, then the whole-plan review (a fresh manager) and the list of device checks. Then F and H after checking their briefs against E, the whole-plan review and the list of device checks. Not session I.
 
 **Also open, not blocking:** the owner was asked whether the AI's Fabrications group should be off by default, and has not answered. 13 stainless tubes drawn sharp (needs their PDFs). The bevel pair cancel test fails now and then (not this plan's).
 
