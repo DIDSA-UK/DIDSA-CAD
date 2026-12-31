@@ -10544,6 +10544,7 @@ def _part_mesh(part_id: str, asked: PartMeshRequest) -> list[KeyedBodyMeshRespon
         ]
 
     bodies = compute_part_bodies(part, rollback_excluded)
+    names = body_names(part, bodies)
     responses = []
     for body_id, shape in bodies.items():
         owning_feature = part.get_feature(base_feature_id(body_id))
@@ -10558,7 +10559,7 @@ def _part_mesh(part_id: str, asked: PartMeshRequest) -> list[KeyedBodyMeshRespon
                 body_id,
                 "computed",
                 shape,
-                name=body_name(part, body_id),
+                name=names.get(body_id),
                 hidden=body_is_hidden(part, body_id, also_hidden),
                 is_surface=produces == Produces.SURFACE,
                 is_curve=produces == Produces.CURVE,
@@ -10586,6 +10587,7 @@ def _assembly_body_mesh_responses(part: Part, mesh_quality: MeshQuality) -> list
         return []
 
     bodies = compute_part_bodies(part, frozenset())
+    names = body_names(part, bodies)
     responses = []
     for body_id, shape in bodies.items():
         owning_feature = part.get_feature(base_feature_id(body_id))
@@ -10594,7 +10596,7 @@ def _assembly_body_mesh_responses(part: Part, mesh_quality: MeshQuality) -> list
                 body_id=body_id,
                 source="computed",
                 mesh=_mesh_vertex_data(tessellate_shape(shape, mesh_quality)),
-                name=body_name(part, body_id),
+                name=names.get(body_id),
                 hidden=body_is_hidden(part, body_id),
                 is_surface=owning_feature is not None
                 and resolve_feature_produces(owning_feature, part) == Produces.SURFACE,
@@ -11695,7 +11697,8 @@ def export_part_assembly_glb(part_id: str) -> Response:
 
 
 # Gear-family routes live in gears_routes.py; included last so every helper they import from this module exists.
-from app.document.fabrication import body_name, deleted_with  # noqa: E402
+from app.document.cut_list import body_names  # noqa: E402
+from app.document.fabrication import deleted_with  # noqa: E402
 from app.document.fabrication_routes import fabrication_feature_response, fabrication_router  # noqa: E402
 from app.document.gears_routes import gear_router  # noqa: E402
 from app.document.sketch_3d_routes import sketch_3d_feature_response, sketch_3d_router  # noqa: E402

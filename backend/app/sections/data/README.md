@@ -39,6 +39,7 @@ A size has `name`, `dims` (mm; which ones, per shape: `../check.py`), `kg_m` as 
 
 ## Densities the published masses are checked at
 
-Steel 7.85 g/cm3 (BB states it). Aluminium 2.70, worked out from AALCO's bar masses. Stainless 304L 7.90 and 316L 7.96, worked out from AALCO's
-square bar masses for each grade; 304 and 316 keep the app's 8.00. A size whose published mass is more than 1 % (or half its last printed figure)
+Steel 7.85 g/cm3 (BB states it). Aluminium 2.70, worked out from AALCO's bar masses. Stainless 304L 7.90, worked out from AALCO's square bar
+masses; 304 and 316 keep the app's 8.00. 316L / 1.4404 is 8.00 too (AGST Stahlhandel's data sheet "DIN EN 10088-3 Grade AISI 316L / EN 1.4404");
+AALCO's own 316L bar masses work out at 7.96, within the 1 % allowed here. A size whose published mass is more than 1 % (or half its last printed figure)
 from its dimensions is listed, with the reason, in `backend/tests/data/section_mass_exceptions.json`.

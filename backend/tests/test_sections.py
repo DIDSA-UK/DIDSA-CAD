@@ -178,7 +178,7 @@ def test_health_names_the_feature():
 # --- the tables themselves ------------------------------------------------------------------------------------------------------------------
 
 # What the publishers' masses are worked out with, g/cm3 (app/sections/data/README.md).
-MASS_DENSITIES = {"steel": [7.85], "aluminium": [2.70], "stainless": [7.90, 7.96, 8.00]}
+MASS_DENSITIES = {"steel": [7.85], "aluminium": [2.70], "stainless": [7.90, 8.00]}
 
 EXCEPTIONS = Path(__file__).parent / "data" / "section_mass_exceptions.json"
 

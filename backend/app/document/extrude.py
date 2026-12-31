@@ -1993,6 +1993,8 @@ def _apply_boss_or_cut(
             merged_is_fresh = False
 
         survivor_id = named_by[min(target_ids, key=lambda tid: feature_index[base_feature_id(tid)])]
+        if isinstance(bodies, PartBodies):
+            bodies.join(survivor_id, target_ids)
         for target_id in target_ids:
             del bodies[target_id]
         _register_solids(bodies, survivor_id, merged)
@@ -2022,7 +2024,7 @@ def _fuse_realized_instances(
     feature_index: dict[str, int],
     base_ids: list[str],
     realized_shapes: list[TopoDS_Shape],
-) -> None:
+) -> str:
     """Pattern/Mirror scoping's Phase 5 (`docs/pattern-mirror-scope.md`
     §2.10/§4, `MergeMode.FUSE_INTO_ONE`), shared by both `MirrorFeature`'s
     and `PatternFeature`'s own `compute_part_bodies` branches below: fuses
@@ -2063,9 +2065,12 @@ def _fuse_realized_instances(
             merged_is_fresh = False
 
     survivor_id = min(base_ids, key=lambda bid: feature_index[base_feature_id(bid)])
+    if isinstance(bodies, PartBodies):
+        bodies.join(survivor_id, base_ids)
     for base_id in base_ids:
         del bodies[base_id]
     _register_solids(bodies, survivor_id, merged)
+    return survivor_id
 
 
 def resolve_feature_tool_shape_as_it_ran(
@@ -2843,10 +2848,17 @@ def _apply_feature_to_bodies_impl(
         # the Phase 6 effective (source_body_ids + resolved source_
         # feature_ids) list, not the raw field, so a Feature-tree-picked
         # source's own real Body is absorbed into the fuse too.
+        source_ids = effective_mirror_source_body_ids(bodies, feature)
         if feature.merge == MergeMode.FUSE_INTO_ONE:
-            base_ids = effective_mirror_source_body_ids(bodies, feature)
-            _fuse_realized_instances(bodies, feature_index, base_ids, mirrored_shapes)
-        elif len(mirrored_shapes) == 1:
+            survivor_id = _fuse_realized_instances(bodies, feature_index, source_ids, mirrored_shapes)
+            if isinstance(bodies, PartBodies):
+                bodies.add_joined(survivor_id, source_ids, feature.id, 0, mirrored=True)
+            return
+        if isinstance(bodies, PartBodies):
+            for i, source_id in enumerate(source_ids):
+                body_id = feature.id if len(source_ids) == 1 else f"{feature.id}#{i}"
+                bodies.add_copy(body_id, source_id, feature.id, 0, mirrored=True)
+        if len(mirrored_shapes) == 1:
             # On-device feedback ("mirror about plane produced no
             # additional instances" for a Surface source): a mirrored
             # Surface has no solids to explode - see
@@ -2939,6 +2951,8 @@ def _apply_feature_to_bodies_impl(
             logger.warning("Skipping MoveBodyFeature %s: could not be resolved", feature.id)
             return
         if feature.make_copy:
+            if isinstance(bodies, PartBodies):
+                bodies.add_copy(feature.id, body_id, feature.id, 0, mirrored=False)
             _register_solids(bodies, feature.id, moved_shape)
         else:
             bodies[body_id] = moved_shape
@@ -3062,7 +3076,11 @@ def _apply_feature_to_bodies_impl(
             realized_shapes = [
                 shape for instances in per_source_instances.values() for shape in instances.values()
             ]
-            _fuse_realized_instances(bodies, feature_index, base_ids, realized_shapes)
+            survivor_id = _fuse_realized_instances(bodies, feature_index, base_ids, realized_shapes)
+            if isinstance(bodies, PartBodies):
+                for source_id, instances in per_source_instances.items():
+                    for index in instances:
+                        bodies.add_joined(survivor_id, [source_id], feature.id, index, mirrored=False)
         elif len(per_source_instances) == 1:
             # The pre-Phase-6 single-source shape, unchanged: every new
             # instance is a brand-new Body keyed by the pattern's own
@@ -3076,7 +3094,11 @@ def _apply_feature_to_bodies_impl(
             # index for Circular - not a freshly reindexed 0..N-1
             # either way, so a skip-instance picker can address the
             # exact same indices).
-            ((_, instances),) = per_source_instances.items()
+            ((source_id, instances),) = per_source_instances.items()
+            if isinstance(bodies, PartBodies):
+                for index in instances:
+                    body_id = feature.id if len(instances) == 1 else f"{feature.id}#{index}"
+                    bodies.add_copy(body_id, source_id, feature.id, index, mirrored=False)
             if len(instances) == 1:
                 ((_, only_shape),) = instances.items()
                 # On-device feedback ("pattern along z-axis produced no
@@ -3098,8 +3120,10 @@ def _apply_feature_to_bodies_impl(
             # rather than always prefixing a source index, so every
             # pre-Phase-6 single-source Pattern's own Body ids are
             # completely unaffected by this change).
-            for source_index, (_, instances) in enumerate(per_source_instances.items()):
+            for source_index, (source_id, instances) in enumerate(per_source_instances.items()):
                 for index, shape in instances.items():
+                    if isinstance(bodies, PartBodies):
+                        bodies.add_copy(f"{feature.id}#{source_index}_{index}", source_id, feature.id, index, mirrored=False)
                     _register_solids_or_shape(bodies, f"{feature.id}#{source_index}_{index}", shape)
         return
 

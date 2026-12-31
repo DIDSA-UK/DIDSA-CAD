@@ -108,7 +108,7 @@ List<CadMaterial> buildSeedMaterials(DateTime now) {
     m('Stainless Steel 17-4PH', stainless, 7.75, e: 196, poisson: 0.27, yieldMpa: 1170, tensileMpa: 1310, shearGPa: 77, cte: 10.8e-6, k: 18.0, cp: 460),
     // Densities worked out from the square bar masses in the Aalco Stocklist (issue 17). No strengths until a datasheet gives them.
     m('Stainless Steel 304L / 1.4307', stainless, 7.90),
-    m('Stainless Steel 316L / 1.4404', stainless, 7.96),
+    m('Stainless Steel 316L / 1.4404', stainless, 8.00),
 
     // Aluminum alloys
     m('Aluminum 6061-T6', aluminum, 2.70, e: 68.9, poisson: 0.33, yieldMpa: 276, tensileMpa: 310, shearGPa: 26, cte: 23.6e-6, k: 167, cp: 896),

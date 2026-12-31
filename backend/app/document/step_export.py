@@ -91,7 +91,7 @@ from OCC.Core.TopLoc import TopLoc_Location
 from OCC.Core.XCAFDoc import XCAFDoc_ColorSurf, XCAFDoc_DocumentTool
 
 from app.document.appearance import DEFAULT_LOOK
-from app.document.fabrication import body_name
+from app.document.cut_list import body_names
 from app.document.models import MaterialAssignment, Part
 
 # One Body's resolved look for STEP: the Body's own appearance, and the faces (by index, `TopExp_Explorer` order, the
@@ -212,8 +212,9 @@ def export_step(
             material_labels[key] = label
         return label
 
+    names = body_names(part, bodies) if part is not None else {}
     for body_id, shape in bodies.items():
-        section_name = body_name(part, body_id) if part is not None else None
+        section_name = names.get(body_id)
         if section_name is not None:
             shape = _of_its_own(shape)
         label = shape_tool.AddShape(shape, False)
@@ -223,7 +224,7 @@ def export_step(
             _set_body_colours(shape_tool, colour_tool, label, shape, look)
 
         if part is not None:
-            material = part.resolve_material(body_id)
+            material = part.resolve_material(body_id, bodies)
             if material is not None:
                 material_tool.SetMaterial(label, _material_label(material))
 
