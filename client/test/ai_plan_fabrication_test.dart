@@ -178,6 +178,12 @@ void main() {
     );
   });
 
+  test('one line may be written without the list', () {
+    final member = AiFabricationMember.fromJson(const {'lines': 'a-b', 'section': 'SHS 40x40x3'});
+
+    expect(member.lines, ['a-b']);
+  });
+
   test('the frame is made by the server from the step, with the sketch that was made', () async {
     final calls = <String>[];
     final bodies = <String, dynamic>{};

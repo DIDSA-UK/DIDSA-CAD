@@ -25,10 +25,11 @@ from app.document.models import (
 from app.fabrication.build import Fabrication
 from app.fabrication.cut_list import CutPiece, itemised
 from app.fabrication.joints import KINDS
-from app.fabrication.layout import lay_out
+from app.fabrication.layout import PieceSpec, lay_out
 from app.fabrication.state import FabricationState, InvalidState, state_from_dict
 from app.sections.catalogue import catalogue
 from app.sections.schemas import SectionFamily, SectionMaterial, SectionSize
+from app.sketch3d.models import Vec, dot, sub
 
 _LISTED = 12  # names in one message, and items of the cut list in the report
 _NEAREST = 5  # real names offered for a size that does not exist
@@ -135,6 +136,12 @@ def _nearest(asked: str, among: list[tuple[SectionFamily, SectionSize]]) -> list
     return list(names)[:_NEAREST]
 
 
+def _metal(asked: str) -> str | None:
+    """The metal of a material that names no grade: "aluminium", "stainless steel"."""
+    text = _squash(asked)
+    return _STAINLESS if "stainless" in text else _ALUMINIUM if "alumin" in text else _CARBON if "steel" in text else None
+
+
 def _find_material(asked: str) -> SectionMaterial | None:
     """The one written out in full, or by all of its grade."""
     grade = _grade(asked)
@@ -163,9 +170,22 @@ def _pick(section: str, family_id: str | None, material: str | None) -> _Picked:
 
     exact = _find_material(material) if material else None
     graded = _grade(material) if material and exact is None and re.fullmatch(r"s\d{3}[a-z0-9]*", _grade(material)) else None
-    kind = _class_of(exact.id) if exact is not None else _CARBON if graded else None
+    bare = bool(material) and not _grade(material)
+    kind = _class_of(exact.id) if exact is not None else _CARBON if graded else _metal(material) if bare else None
+
+    def sold(family: SectionFamily) -> list[SectionMaterial]:
+        by_id = {one.id: one for one in catalogue().materials}
+        return [by_id[one] for one in family.materials]
+
     if kind is not None:
         every = [one for one in every if _family_class(one[0]) == kind]
+        if family_id is not None and not every:
+            family = families[0]
+            raise PlanFabricationError(
+                "unknown_material",
+                f"there is no material \"{material}\" for {family.name.lower()} (family \"{family.id}\"); it is sold in "
+                f"{', '.join(one.name for one in sold(family))}",
+            )
     fitting = [one for one in named if kind is None or _family_class(one[0]) == kind]
     if not fitting:
         nearest = _nearest(section, every or [(family, size) for family in families for size in family.sizes])
@@ -176,10 +196,6 @@ def _pick(section: str, family_id: str | None, material: str | None) -> _Picked:
             "the user when none of them will do",
             suggestions=nearest,
         )
-
-    def sold(family: SectionFamily) -> list[SectionMaterial]:
-        by_id = {one.id: one for one in catalogue().materials}
-        return [by_id[one] for one in family.materials]
 
     notes: list[str] = []
     chosen = None
@@ -241,9 +257,9 @@ def _assigned(step: FabricationStep, lines: dict) -> tuple[dict[str, int], set[s
             assigned = dict.fromkeys(lines, index)
             whole = set(lines)
             continue
-        if isinstance(member.lines, str) or not member.lines:
+        if not member.lines:
             raise PlanFabricationError("invalid_step_payload", f"{field}: \"all\" or a list of lines, each \"<point>-<point>\"")
-        for asked in member.lines:
+        for asked in [member.lines] if isinstance(member.lines, str) else member.lines:
             ident = _line_of(asked, lines, field)
             assigned[ident] = index
             whole.discard(ident)
@@ -342,6 +358,12 @@ def _joints(step: FabricationStep, sketch: Sketch3DFeature, meetings: list, ids:
                 f"{field}: no members meet at \"{asked.at}\"" + (f"; they meet at {_listed(met)}" if met else ""),
                 field=field,
             )
+        if frozenset(here.ends) in points:
+            raise PlanFabricationError(
+                "invalid_joint",
+                f"{field}: there is a joint at \"{asked.at}\" already; give one for each point, with its \"type\" for all the lines there",
+                field=field,
+            )
         there = [end.rpartition(":")[0] for end in here.ends]
         order = []
         for name in asked.order:
@@ -424,6 +446,21 @@ def _warnings(frame: Fabrication, read: Read, name_of: dict[str, str], points: d
     return list(dict.fromkeys(found))
 
 
+def _from_start(piece: PieceSpec, line: str, a: Vec, b: Vec) -> float:
+    """How far along the line from `a` to `b` the piece's part of it begins. A bent run can go through a line backwards, so the order of its
+    pieces does not say."""
+    along = sub(b, a)
+    found = []
+    for k, frame in enumerate(piece.frames):
+        if piece.line_ids[k % len(piece.line_ids)] != line:  # an opened ring ends on the line it starts on
+            continue
+        forward = dot(frame.z, along) > 0
+        # The piece begins or ends on this straight part; else it has all of the line from `a`.
+        here = piece.start if forward and k == 0 else piece.end if not forward and k == len(piece.frames) - 1 else None
+        found.append(0.0 if here is None else dot(sub(here, a), along))
+    return min(found, default=0.0)
+
+
 def build(part: Part, step: FabricationStep, sketch: Sketch3DFeature, bodies: Bodies, default: MaterialAssignment | None = None) -> PlanFabrication:
     """`sketch`: the 3D sketch feature that `step.sketch` names, made from its plan step. `bodies`: those before the fabrication. `default`:
     the Part's material, which a member without one is of. Raises `PlanSketchError`."""
@@ -444,7 +481,13 @@ def build(part: Part, step: FabricationStep, sketch: Sketch3DFeature, bodies: Bo
         raise PlanFabricationError("fabrication_failed", frame.notes[0].message if frame.notes else "the frame could not be built")
 
     name_of = {member: _name_of(lines[ident]) for ident, member in ids.items()}
-    members = {ident: [piece.id for piece in frame.members if member in piece.line_ids] for ident, member in ids.items()}
+    places = {point.id: point.at for point in sketch.state.points}
+    specs = {piece.id: piece for piece in lay_out(read.lines, state.joints, state.gap).pieces}
+    members = {}
+    for ident, member in ids.items():
+        line = lines[ident]
+        of_line = [one.id for one in frame.members if member in one.line_ids]
+        members[ident] = sorted(of_line, key=lambda one: _from_start(specs[one], member, places[line.a], places[line.b]))
     total, items = _cut_list(frame, read, default)
     report = [total, *(f"cut list: {item}" for item in items)]
     met = {end for joint in frame.joints for end in joint.ends}

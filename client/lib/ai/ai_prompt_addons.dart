@@ -82,9 +82,9 @@ rounded, organic transitions over sharp machined-looking features.''',
         'step of real sections along them; plates, brackets and the like are\n'
         'ordinary steps, which can cut a member named "<local_id>/<name>-<name>".',
     fabricationOffText: '$_fabricationContext\n\n'
-        'The "fabrication" step is turned off in AI Settings -> Tools: say that it\n'
-        'would give real sections and a cut list, and model the stock as extruded\n'
-        'or swept cross-sections meanwhile.',
+        'The "fabrication" step is turned off in AI Settings -> Tools (it needs both\n'
+        'Fabrications and 3D Sketch on): say that it would give real sections and a\n'
+        'cut list, and model the stock as extruded or swept cross-sections meanwhile.',
     text: '''
 ## Manufacturing/design context: Weldments
 

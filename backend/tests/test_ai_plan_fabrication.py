@@ -333,6 +333,47 @@ def test_a_line_cut_in_two_has_a_second_piece() -> None:
     assert run(cross, frame(), delete(f"f/{cut}/2"))["ok"]
 
 
+@pytest.mark.parametrize("crossed_first", [True, False])
+@pytest.mark.parametrize("ends", [("b", "c"), ("c", "b")])
+def test_the_second_piece_is_counted_from_the_lines_start_however_a_bent_run_goes(ends: tuple[str, str], crossed_first: bool) -> None:
+    crossed, other = list(ends), ["a", "b"]
+    sketch = {
+        "local_id": "s",
+        "kind": "sketch_3d",
+        "points": {"a": [0, 0, 0], "b": [1000, 0, 0], "c": [1000, 1000, 0], "d": [-2000, 500, 0], "e": [4000, 500, 0]},
+        "lines": [*([crossed, other] if crossed_first else [other, crossed]), ["d", "e"]],
+    }
+    # The wide one goes through, and cuts b-c in two.
+    made = build(new_part(), sketch, frame(member(), member(["d-e"], "SHS 100x100x5"), joints=[{"at": "b", "type": "bend", "radius": 100}]))
+
+    start = {"b": 0, "c": 1000}[ends[0]]
+    first, second = (next(m for m in made["members"] if m["body_id"] == body) for body in made["member_bodies"]["b-c"])
+    far = [abs((one["start"][1] + one["end"][1]) / 2 - start) for one in (first, second)]
+    assert far[0] < far[1], far
+
+
+def test_one_line_may_be_written_without_the_list() -> None:
+    made = build(new_part(), TABLE, frame(member(), member(RAIL, "SHS 40x40x2.5")))
+    assert sections(made)[of_line(made, RAIL)["section"]] == "SHS 40x40x2.5"
+
+
+def test_two_joints_at_one_point_are_refused() -> None:
+    joint = {"at": "top_front_left", "type": "mitre"}
+    found = error(TABLE, frame(joints=[joint, joint]))
+    assert found["type"] == "invalid_joint" and "already" in found["message"], found
+
+
+def test_a_family_that_is_not_of_the_materials_metal() -> None:
+    found = error(TABLE, frame(member(material="304", family="shs_hot")))
+    assert found["type"] == "unknown_material" and "S355" in found["message"], found
+
+
+@pytest.mark.parametrize(("material", "offered"), [("Aluminium", "6082"), ("stainless steel", "304")])
+def test_a_metal_without_its_grade_is_offered_that_metals(material: str, offered: str) -> None:
+    found = error(TABLE, frame(member(section="SHS 50x50x3", material=material)))
+    assert found["type"] == "unknown_material" and offered in found["message"] and "S355" not in found["message"].split("(all")[0], found
+
+
 def test_a_members_body_is_built_by_the_real_calls() -> None:
     part = new_part()
     made = build(part, TABLE, frame())

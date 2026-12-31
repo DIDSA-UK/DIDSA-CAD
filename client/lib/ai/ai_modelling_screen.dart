@@ -552,7 +552,9 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
           _backendHasSketch3D = features.contains(kFeatureAiSketch3D);
           if (features.contains(kFeatureAiFabrication)) {
             try {
-              _sectionCatalogue = summarizeSectionCatalogue(await _documentApi.sectionCatalogueForPrompt());
+              // A turn waits for this, so not for as long as a Part may take.
+              final catalogue = await _documentApi.sectionCatalogueForPrompt(timeout: const Duration(seconds: 10));
+              _sectionCatalogue = summarizeSectionCatalogue(catalogue);
             } on Object {
               _sectionCatalogue = '';
               _backendFeaturesAsked = null; // the sizes are asked for again at the next turn

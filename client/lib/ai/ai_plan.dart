@@ -1280,7 +1280,9 @@ class AiFabricationMember {
   const AiFabricationMember({this.lines, required this.section, this.family, this.material, this.turn = 0});
 
   factory AiFabricationMember.fromJson(Map<String, dynamic> json) {
-    final lines = json['lines'] == 'all' ? null : _asStringList(json['lines']);
+    // One line may be written as it is, without the list.
+    final given = json['lines'];
+    final lines = given == 'all' ? null : _asStringList(given is String ? [given] : given);
     return AiFabricationMember(
       lines: lines != null && lines.length == 1 && lines.single == 'all' ? null : lines,
       section: json['section'] as String,

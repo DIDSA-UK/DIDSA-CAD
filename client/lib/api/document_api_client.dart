@@ -5591,9 +5591,10 @@ class DocumentApiClient {
       );
 
   /// The section catalogue (`GET /document/sections`) as it is sent, for the AI's prompt (`ai_section_summary.dart`).
-  Future<Map<String, dynamic>> sectionCatalogueForPrompt() => _send(
+  Future<Map<String, dynamic>> sectionCatalogueForPrompt({Duration? timeout}) => _send(
         () => _httpClient.get(_uri('/document/sections'), headers: _headers),
         (body) => body as Map<String, dynamic>,
+        timeout: timeout,
       );
 
   /// Creates a SweepFeature from an existing SketchFeature's closed Profile,
