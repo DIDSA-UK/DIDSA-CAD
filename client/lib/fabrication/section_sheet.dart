@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -8,17 +9,22 @@ import '../api/fabrication_api.dart';
 import '../api/sketch_api_client.dart' show ApiException;
 import '../layout/adaptive_sheet.dart';
 import '../materials/material_store.dart';
+import 'describe_section.dart';
 import 'fabrication_state.dart';
+import 'keep_section.dart';
+import 'own_section_files.dart';
+import 'own_sections.dart';
 import 'section_catalogue.dart';
 import 'section_drawing.dart';
 import 'section_preferences.dart';
 
-/// Asks for a section and its material. [current]: the one to begin with; else the one used last. Null when nothing is chosen.
-Future<SectionChoice?> showSectionSheet(BuildContext context, {required FabricationApi api, SectionChoice? current}) =>
+/// Asks for a section and its material. [current]: the one to begin with; else the one used last. Null when nothing is chosen. [own]: the
+/// server can draw and check sections of the user's own, so "My sections" can be added to.
+Future<SectionChoice?> showSectionSheet(BuildContext context, {required FabricationApi api, SectionChoice? current, bool own = true}) =>
     showAdaptiveSheet<SectionChoice>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => SectionSheet(api: api, current: current),
+      builder: (_) => SectionSheet(api: api, current: current, own: own),
     );
 
 /// The sizes that can be typed for a shape, in the order they are asked for. [optional] ones may be left at 0.
@@ -103,10 +109,11 @@ const List<String> _shapeOrder = ['tube_rect', 'tube_round', 'angle', 'channel',
 enum _Page { families, sizes, typing }
 
 class SectionSheet extends StatefulWidget {
-  const SectionSheet({super.key, required this.api, this.current});
+  const SectionSheet({super.key, required this.api, this.current, this.own = true});
 
   final FabricationApi api;
   final SectionChoice? current;
+  final bool own;
 
   @override
   State<SectionSheet> createState() => _SectionSheetState();
@@ -157,8 +164,8 @@ class _SectionSheetState extends State<SectionSheet> {
   Future<void> _load() async {
     setState(() => _loadError = null);
     try {
-      final (catalogue, prefs, _) =
-          await (widget.api.sections(), SectionPreferences.load(), MaterialStore.load()).wait;
+      final (catalogue, prefs, _, _) =
+          await (widget.api.sections(), SectionPreferences.load(), MaterialStore.load(), OwnSectionStore.load()).wait;
       if (!mounted) return;
       setState(() {
         _catalogue = catalogue;
@@ -167,7 +174,7 @@ class _SectionSheetState extends State<SectionSheet> {
       final first = widget.current ?? prefs.last ?? _starter(catalogue);
       if (first != null) _choose(first.section, material: first.material);
     } on ParallelWaitError<Object?, Object?> catch (e) {
-      final cause = switch (e.errors) { (final AsyncError a, _, _) => a.error, _ => e };
+      final cause = switch (e.errors) { (final AsyncError a, _, _, _) => a.error, _ => e };
       if (mounted) setState(() => _loadError = cause is ApiException ? cause.message : 'The sections could not be read');
     }
   }
@@ -197,7 +204,7 @@ class _SectionSheetState extends State<SectionSheet> {
   Future<void> _draw() async {
     final section = _section;
     final asked = ++_outlineAsked;
-    if (section == null || section.shape == 'own') {
+    if (section == null) {
       setState(() {
         _outline = null;
         _outlineError = null;
@@ -205,7 +212,7 @@ class _SectionSheetState extends State<SectionSheet> {
       return;
     }
     try {
-      final outline = await widget.api.outline(section.shape, section.dims);
+      final outline = await widget.api.outline(section.shape, section.dims, own: section.outline);
       if (!mounted || asked != _outlineAsked) return;
       setState(() {
         _outline = outline;
@@ -311,9 +318,9 @@ class _SectionSheetState extends State<SectionSheet> {
 
   // --- Going on ---
 
-  /// A size of the catalogue is good without its drawing; a typed one only when the server has drawn it.
+  /// A size of the catalogue is good without its drawing; a typed or drawn one only when the server has drawn it.
   bool get _canUse =>
-      _choice != null && _loadError == null && (_section!.source != 'typed' || _outlineError == null && _drawn == _section);
+      _choice != null && _loadError == null && (_section!.source == 'catalogue' || _outlineError == null && _drawn == _section);
 
   Future<void> _use() async {
     final choice = _choice;
@@ -325,37 +332,190 @@ class _SectionSheetState extends State<SectionSheet> {
   Future<void> _pickMaterial() async {
     final family = _section == null ? null : _catalogue?.family(_section!.family);
     final sold = family == null ? _catalogue!.materials.values.toList() : _catalogue!.materialsOf(family);
-    final soldIds = {for (final m in sold) m.materialId};
-    final library = [
-      for (final m in MaterialStore.all)
-        if (!soldIds.contains(m.id)) MaterialAssignmentDto(materialId: m.id, name: m.name, densityGCm3: m.densityGCm3),
-    ];
-    final picked = await showAdaptiveSheet<MaterialAssignmentDto>(
+    final picked = await pickSectionMaterial(context,
+        sold: sold, heading: family == null ? 'Usual for sections' : 'Sold in', selected: _material?.materialId);
+    if (picked != null && mounted) setState(() => _material = picked);
+  }
+
+  // --- My sections ---
+
+  void _say(String message) {
+    unawaited(showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      builder: (context) {
-        Widget row(MaterialAssignmentDto m) => ListTile(
-              key: ValueKey('section-material-${m.materialId}'),
-              title: Text(m.name),
-              trailing: m.materialId == _material?.materialId ? const Icon(Icons.check) : null,
-              subtitle: Text('${mmText(m.densityGCm3)} g/cm³'),
-              onTap: () => Navigator.of(context).pop(m),
-            );
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              _Heading(family == null ? 'Usual for sections' : 'Sold in'),
-              for (final m in sold) row(m),
-              if (library.isNotEmpty) const _Heading('Material library'),
-              for (final m in library) row(m),
+      builder: (context) => AlertDialog(
+        content: SingleChildScrollView(child: Text(message, key: const ValueKey('own-message'))),
+        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK'))],
+      ),
+    ));
+  }
+
+  Future<void> _describe() async {
+    final kept = await showDescribeSection(context, api: widget.api);
+    if (kept == null || !mounted) return;
+    setState(() {
+      _page = _Page.families;
+      _search.clear();
+    });
+    _choose(kept.section, material: kept.material);
+  }
+
+  /// The section in the panel below and in the chips is the library's, so both follow it.
+  Future<void> _changed(OwnSection now) async {
+    await _prefs?.replaceOwn(now.id, now.section);
+    if (!mounted) return;
+    if (_section?.source == 'own' && _section?.key == now.id) {
+      _choose(now.section, material: now.material);
+    } else {
+      setState(() {});
+    }
+  }
+
+  Future<void> _ownMenu(OwnSection section, String chosen) async {
+    switch (chosen) {
+      case 'edit':
+        final now = await showKeepSection(context, api: widget.api, existing: section);
+        if (now != null) await _changed(now);
+      case 'checked':
+        final now = section.copyWith(aiUnchecked: false);
+        await OwnSectionStore.update(now);
+        await _changed(now);
+      case 'export':
+        await _export([section], section.name);
+      case 'delete':
+        final yes = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text('Delete "${section.name}"?'),
+            content: const Text('It goes from My sections. Parts that use it keep it.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+              FilledButton(
+                key: const ValueKey('own-delete-yes'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Delete'),
+              ),
             ],
           ),
         );
+        if (yes != true) return;
+        await OwnSectionStore.delete(section.id);
+        await _prefs?.replaceOwn(section.id, null);
+        if (!mounted) return;
+        // What a part already has stays chosen.
+        final gone = _section?.source == 'own' && _section?.key == section.id && widget.current?.section != _section;
+        if (!gone) return setState(() {});
+        final next = _prefs?.last ?? _starter(_catalogue!);
+        if (next != null) _choose(next.section, material: next.material);
+    }
+  }
+
+  Future<void> _export(List<OwnSection> sections, String name) async {
+    try {
+      await saveSectionsFile(sectionsFileName(name), utf8.encode(OwnSectionStore.fileText(sections)));
+    } catch (e) {
+      if (mounted) _say('The file could not be saved: $e');
+    }
+  }
+
+  Future<void> _import() async {
+    final List<OwnSection> read;
+    try {
+      final text = await pickSectionsText();
+      if (text == null) return;
+      read = OwnSectionStore.readFile(text);
+    } on FormatException catch (e) {
+      if (mounted) _say(e.message);
+      return;
+    } catch (e) {
+      if (mounted) _say('The file could not be read: $e');
+      return;
+    }
+    var added = 0, had = 0;
+    final refused = <String>[];
+    for (final section in read) {
+      // The server checks each as it does a new one: the file may have been written by hand.
+      try {
+        await widget.api.outline('own', const {}, own: section.outline);
+      } on ApiException catch (e) {
+        refused.add('${section.name}: ${e.message}');
+        continue;
+      }
+      await OwnSectionStore.take(section) ? added++ : had++;
+    }
+    if (!mounted) return;
+    setState(() {});
+    _say([
+      'Added: $added',
+      if (had > 0) 'Already there: $had',
+      if (refused.isNotEmpty) 'Not added:\n${refused.join('\n')}',
+    ].join('\n'));
+  }
+
+  Widget _ownRow(OwnSection own) {
+    final section = own.section;
+    final facts = [own.material?.name, if (own.aiUnchecked) 'Drawn by AI, not checked'].nonNulls.join('  ·  ');
+    return ListTile(
+      key: ValueKey('section-own-${own.id}'),
+      dense: true,
+      leading: const ShapeIcon('own'),
+      title: Text(own.name),
+      subtitle: facts.isEmpty ? null : Text(facts),
+      selected: section == _section,
+      selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+      selectedColor: Theme.of(context).colorScheme.onSecondaryContainer,
+      trailing: PopupMenuButton<String>(
+        key: ValueKey('own-menu-${own.id}'),
+        tooltip: 'More for ${own.name}',
+        onSelected: (chosen) => unawaited(_ownMenu(own, chosen)),
+        itemBuilder: (context) => [
+          const PopupMenuItem(value: 'edit', child: Text('Name and material')),
+          if (own.aiUnchecked) const PopupMenuItem(value: 'checked', child: Text('I have checked its sizes')),
+          const PopupMenuItem(value: 'export', child: Text('Export')),
+          const PopupMenuItem(value: 'delete', child: Text('Delete')),
+        ],
+      ),
+      onTap: () {
+        FocusScope.of(context).unfocus();
+        _choose(section, material: own.material);
       },
     );
-    if (picked != null && mounted) setState(() => _material = picked);
+  }
+
+  List<Widget> _mine() {
+    final mine = OwnSectionStore.all;
+    if (mine.isEmpty && !widget.own) return const [];
+    return [
+      const SectionHeading(ownSectionFamily),
+      for (final own in mine) _ownRow(own),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Wrap(
+          children: [
+            if (widget.own) ...[
+              TextButton.icon(
+                key: const ValueKey('own-describe'),
+                onPressed: () => unawaited(_describe()),
+                icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                label: const Text('Describe or show a section'),
+              ),
+              TextButton.icon(
+                key: const ValueKey('own-import'),
+                onPressed: () => unawaited(_import()),
+                icon: const Icon(Icons.file_open_outlined, size: 18),
+                label: const Text('Import'),
+              ),
+            ],
+            if (mine.isNotEmpty)
+              TextButton.icon(
+                key: const ValueKey('own-export-all'),
+                onPressed: () => unawaited(_export(mine, 'my-sections')),
+                icon: const Icon(Icons.save_alt, size: 18),
+                label: const Text('Export all'),
+              ),
+          ],
+        ),
+      ),
+    ];
   }
 
   void _back() => setState(() {
@@ -477,11 +637,12 @@ class _SectionSheetState extends State<SectionSheet> {
     return ListView(
       key: const ValueKey('section-families'),
       children: [
-        if (prefs.recent.isNotEmpty) ...[const _Heading('Recent'), _chips(prefs.recent, 'recent')],
-        if (prefs.favourites.isNotEmpty) ...[const _Heading('Favourites'), _chips(prefs.favourites, 'favourite')],
+        if (prefs.recent.isNotEmpty) ...[const SectionHeading('Recent'), _chips(prefs.recent, 'recent')],
+        if (prefs.favourites.isNotEmpty) ...[const SectionHeading('Favourites'), _chips(prefs.favourites, 'favourite')],
+        ..._mine(),
         for (final metal in SectionMetal.values)
           if (byMetal[metal] case final families?) ...[
-            _Heading(metal.label),
+            SectionHeading(metal.label),
             for (final f in [...families]..sort((a, b) => place(a) != place(b) ? place(a) - place(b) : a.name.compareTo(b.name)))
               ListTile(
                 key: ValueKey('section-family-${f.id}'),
@@ -528,8 +689,8 @@ class _SectionSheetState extends State<SectionSheet> {
       itemCount: sizes.length + (parted ? 2 : 0),
       itemBuilder: (context, i) {
         if (!parted) return _sizeRow(family, sizes[i]);
-        if (i == 0) return const _Heading('Common');
-        if (i == common + 1) return const _Heading('Other sizes');
+        if (i == 0) return const SectionHeading('Common');
+        if (i == common + 1) return const SectionHeading('Other sizes');
         return _sizeRow(family, sizes[i <= common ? i - 1 : i - 2]);
       },
     );
@@ -556,15 +717,21 @@ class _SectionSheetState extends State<SectionSheet> {
 
   Widget _found() {
     final hits = _catalogue!.search(_search.text);
-    if (hits.isEmpty) {
+    final words = searchForm(_search.text).split(' ');
+    final mine = [
+      for (final own in OwnSectionStore.all)
+        if (words.every('${searchForm(own.name)} ${searchForm(ownSectionFamily)}'.contains)) own,
+    ];
+    if (hits.isEmpty && mine.isEmpty) {
       return const Center(
         child: Padding(padding: EdgeInsets.all(24), child: Text('No such size in the catalogue. "Type a size" makes one.')),
       );
     }
     return ListView.builder(
       key: const ValueKey('section-found'),
-      itemCount: hits.length,
-      itemBuilder: (context, i) => _sizeRow(hits[i].family, hits[i].size, withFamily: true),
+      itemCount: mine.length + hits.length,
+      itemBuilder: (context, i) =>
+          i < mine.length ? _ownRow(mine[i]) : _sizeRow(hits[i - mine.length].family, hits[i - mine.length].size, withFamily: true),
     );
   }
 
@@ -621,6 +788,7 @@ class _SectionSheetState extends State<SectionSheet> {
     final kg = _kgPerM;
     final walls = section == null ? '' : wallsText(section.dims);
     final favourite = choice != null && (_prefs?.isFavourite(choice) ?? false);
+    final unchecked = section?.source == 'own' && (OwnSectionStore.byId(section!.key)?.aiUnchecked ?? false);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
@@ -646,6 +814,9 @@ class _SectionSheetState extends State<SectionSheet> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(section.name, key: const ValueKey('section-chosen'), style: theme.textTheme.titleSmall),
+                  if (unchecked)
+                    Text('Drawn by AI, not checked',
+                        key: const ValueKey('section-unchecked'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
                   Text(
                     [
                       if (kg != null) '${kg.toStringAsFixed(2)} kg/m',
@@ -692,18 +863,6 @@ class _SectionSheetState extends State<SectionSheet> {
   }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        child: Text(text, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
-      );
-}
-
 /// A shape of section as a small picture.
 class ShapeIcon extends StatelessWidget {
   const ShapeIcon(this.shape, {super.key});
@@ -746,6 +905,19 @@ class _ShapePainter extends CustomPainter {
       case 'tee':
         lines([box.topLeft, box.topRight]);
         lines([box.topCenter, box.bottomCenter]);
+      case 'own':
+        // Any shape: an odd one.
+        canvas.drawPath(
+            Path()
+              ..addPolygon([
+                box.topLeft,
+                box.topCenter,
+                box.center,
+                box.centerRight,
+                box.bottomRight,
+                box.bottomLeft,
+              ], true),
+            stroke);
       default:
         lines([box.topLeft, box.topRight]);
         lines([box.topCenter, box.bottomCenter]);

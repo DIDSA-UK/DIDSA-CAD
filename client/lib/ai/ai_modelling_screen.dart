@@ -5,8 +5,6 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +26,7 @@ import '../viewport3d/relative_path_dialog.dart';
 import 'ai_component_file_summary.dart';
 import 'ai_existing_part_summary.dart';
 import 'ai_generation_mode.dart';
+import 'ai_image_prepare.dart';
 import 'ai_model_check.dart';
 import 'ai_part_manifest.dart';
 import 'ai_part_naming.dart';
@@ -49,16 +48,11 @@ import 'ai_scoping_prompt.dart';
 import 'ai_system_prompt_preferences.dart';
 import 'ai_validation_feedback.dart';
 
+export 'ai_image_prepare.dart' show aiImageMaxEdgePx;
+
 /// `GearPresetStore`'s discriminator for a saved AI Modelling plan -
 /// `02-scoping-conversation.md`'s "Bolt-on: save plan as preset" section.
 const String aiModellingPlanPresetKind = 'ai_modelling_plan';
-
-/// Workstream 10 (`10-image-input.md`): bounds an attached image's longest
-/// edge before it's base64-encoded and sent to a provider - large enough to
-/// keep real dimension callouts/small text legible, small enough to keep the
-/// upload/resend cost (the image rides along on every future turn too, per
-/// `AiChatMessage`'s own doc comment) reasonable.
-const int aiImageMaxEdgePx = 1568;
 
 /// AI Modelling workstream 2: the scoping-conversation chat screen
 /// (`docs/ai-modelling/02-scoping-conversation.md`). Reached from
@@ -912,39 +906,9 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     final prepared = <_PendingImage>[];
     String? error;
     for (final file in picked) {
-      // `path` is null for a `content://` pick on Android: those are compressed and read through their bytes instead.
-      final path = file.path;
       try {
-        Uint8List bytes;
-        String mimeType;
-        try {
-          final Uint8List? compressed;
-          if (path != null) {
-            compressed = await FlutterImageCompress.compressWithFile(
-              path,
-              minWidth: aiImageMaxEdgePx,
-              minHeight: aiImageMaxEdgePx,
-              quality: 85,
-              format: CompressFormat.jpeg,
-            );
-          } else {
-            compressed = await FlutterImageCompress.compressWithList(
-              await file.readAsBytes(),
-              minWidth: aiImageMaxEdgePx,
-              minHeight: aiImageMaxEdgePx,
-              quality: 85,
-              format: CompressFormat.jpeg,
-            );
-          }
-          if (compressed == null) throw StateError('compressWithFile returned null');
-          bytes = compressed;
-          mimeType = 'image/jpeg';
-        } catch (_) {
-          bytes = path != null ? await File(path).readAsBytes() : await file.readAsBytes();
-          mimeType = _mimeTypeForExtension(file.extension ?? '');
-        }
-        final oriented = _bakeExifOrientation(bytes, mimeType);
-        prepared.add(_PendingImage(bytes: oriented.$1, mimeType: oriented.$2, fileName: file.name));
+        final image = await prepareAiImage(path: file.path, read: file.readAsBytes, extension: file.extension ?? '');
+        prepared.add(_PendingImage(bytes: image.bytes, mimeType: image.mimeType, fileName: file.name));
       } catch (e) {
         error = 'Could not process "${file.name}": $e';
       }
@@ -956,48 +920,6 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       _imageError = error;
     });
   }
-
-  /// Bakes a still-present EXIF orientation tag into the image's actual
-  /// pixel data, returning (possibly re-encoded) bytes plus the mime type
-  /// that now matches them. Needed because neither of this screen's two
-  /// consumers of these bytes honour EXIF orientation on their own:
-  /// `Image.memory` (the chat bubble/attachment preview below) always
-  /// renders the stored pixel grid as-is, and a provider's vision call
-  /// (`extractImageDescription`) isn't guaranteed to either - so a portrait
-  /// phone photo saved with an EXIF "rotate 90"/"rotate 270" tag (rather
-  /// than physically rotated pixels, the common camera convention) can show
-  /// sideways in-app and get its geometry read with left/right or up/down
-  /// swapped by the vision model. `flutter_image_compress`'s own
-  /// `autoCorrectionAngle` (on by default) does this for the compressed
-  /// path on Android/iOS, but inconsistently across its own versions/
-  /// codecs (a known upstream flakiness, not this app's own bug) and not
-  /// at all for the raw-bytes fallback path (desktop, or a failed
-  /// compression) - so this runs unconditionally on every path instead of
-  /// trusting either. HEIC/HEIF source bytes fail to decode here (the
-  /// `image` package has no HEIC decoder) and are returned unchanged - no
-  /// worse than before this fix, since nothing corrected them previously
-  /// either.
-  static (Uint8List, String) _bakeExifOrientation(Uint8List bytes, String mimeType) {
-    try {
-      final decoded = img.decodeImage(bytes);
-      if (decoded == null) return (bytes, mimeType);
-      final oriented = img.bakeOrientation(decoded);
-      if (mimeType == 'image/png') {
-        return (Uint8List.fromList(img.encodePng(oriented)), mimeType);
-      }
-      return (Uint8List.fromList(img.encodeJpg(oriented, quality: 90)), 'image/jpeg');
-    } catch (_) {
-      return (bytes, mimeType);
-    }
-  }
-
-  static String _mimeTypeForExtension(String extension) => switch (extension.toLowerCase()) {
-        'png' => 'image/png',
-        'webp' => 'image/webp',
-        'heic' => 'image/heic',
-        'heif' => 'image/heif',
-        _ => 'image/jpeg',
-      };
 
   void _removePendingImage(int index) {
     setState(() {
@@ -4372,7 +4294,6 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// `local_id`, `body_id`, ...) worth surfacing instead of dropping them
   /// on the floor.
   String _formatStepError(Map<String, dynamic>? error) => formatAiStepError(error);
-
 
   Widget _stepStatusIcon(BuildContext context, TranslationStepStatus status) => switch (status) {
         TranslationStepStatus.pending => SizedBox(

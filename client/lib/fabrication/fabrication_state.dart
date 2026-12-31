@@ -41,6 +41,7 @@ class SteelSection extends _Json {
     required String shape,
     required Map<String, double> dims,
     String source = 'catalogue',
+    Map<String, dynamic>? outline,
   }) =>
       SteelSection({
         'key': key,
@@ -50,7 +51,7 @@ class SteelSection extends _Json {
         'shape': shape,
         'dims': dims,
         'source': source,
-        'outline': null,
+        'outline': outline,
       });
 
   String get key => json['key'] as String? ?? '';
@@ -63,6 +64,9 @@ class SteelSection extends _Json {
   /// In mm.
   Map<String, double> get dims =>
       {for (final e in ((json['dims'] as Map?) ?? const {}).entries) e.key as String: (e.value as num).toDouble()};
+
+  /// Of shape `own` only: its loops of lines and arcs, and where the origin of the sketch is in them.
+  Map<String, dynamic>? get outline => json['outline'] as Map<String, dynamic>?;
 }
 
 /// A section with the material it is bought in.

@@ -152,6 +152,7 @@ class AiProviderPreferences {
           model: _openAiModel,
           supportsStructuredOutput: true,
           supportsVision: true, // OpenAI cloud's own current models are multimodal
+          supportsPdf: true,
         );
       case 'anthropic':
         return AnthropicProvider(apiKey: _anthropicApiKey, model: _anthropicModel);

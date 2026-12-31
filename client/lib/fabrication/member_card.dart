@@ -85,13 +85,9 @@ class _MemberCardState extends State<MemberCard> {
     final section = _sectionOf(widget.ids.first)?.section;
     if (section == null || section == _drawn) return;
     _drawn = section;
-    if (section.shape == 'own') {
-      _outline = null;
-      return;
-    }
     unawaited(() async {
       try {
-        final outline = await tool.api.outline(section.shape, section.dims);
+        final outline = await tool.api.outline(section.shape, section.dims, own: section.outline);
         if (mounted && _drawn == section) setState(() => _setOutline(outline));
       } on ApiException {
         if (mounted && _drawn == section) setState(() => _drawn = _outline = null); // Asked for again with the next change.

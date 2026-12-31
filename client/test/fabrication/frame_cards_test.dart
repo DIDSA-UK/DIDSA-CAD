@@ -313,6 +313,27 @@ void main() {
     expect((choice('a').anchor, choice('a').shift.x), (9, -5));
   });
 
+  testWidgets('a section the user drew: drawn on the card, and the line put on the origin of their sketch', (tester) async {
+    final outline = {'loops': ownSection['from_plan']['loops'], 'origin': ownSection['from_plan']['origin']};
+    final drawn = SectionChoice(
+        SteelSection.of(
+            key: 'own-1', family: 'My sections', name: 'Strip', standard: null, shape: 'own', dims: const {}, source: 'own', outline: outline),
+        tube.material);
+    await show(tester, section: drawn);
+    await focus(tester, MemberFocus({_id('a')}));
+    expect(server.drawn.map((d) => d.$2['outline']), contains(equals(outline)));
+    final drawing = _key('member-place');
+    await tester.ensureVisible(drawing);
+    // 30 x 20 in the 150 high drawing with 18 left free at the edges; the origin is 11 left of and 4 below the middle.
+    const scale = (150 - 36) / 20;
+    await tester.tapAt(tester.getRect(drawing).center + const Offset(-11, 4) * scale);
+    await tester.pumpAndSettle();
+    expect(choice('a').anchor, 'origin');
+    expect(choice('a').shift.length, 0);
+    await tap(tester, 'member-mirror');
+    expect(choice('a').anchor, 'origin');
+  });
+
   testWidgets('several at once, and another section for all of them', (tester) async {
     await show(tester);
     await focus(tester, MemberFocus({_id('a'), _id('c')}));

@@ -42,7 +42,8 @@ typedef SectionPlace = ({Object anchor, vm.Vector2 shift, vm.Vector2 at});
 
 vm.Vector2 anchorAt(SectionOutline outline, Object anchor) => outline.anchors['$anchor'] ?? vm.Vector2.zero();
 
-/// Every place that can be tapped: the nine points, the centroid when it is not the middle, and the corners that are not one of the nine.
+/// Every place that can be tapped: the nine points, the centroid when it is not the middle, the origin of a drawn section, and the corners
+/// that are none of these.
 /// [corners]: false for several members of different sections, for which a corner of one means nothing.
 List<SectionPlace> sectionPlaces(SectionOutline outline, {bool corners = true}) {
   final places = <SectionPlace>[
@@ -51,6 +52,10 @@ List<SectionPlace> sectionPlaces(SectionOutline outline, {bool corners = true}) 
     if (outline.centroid.length > 0.05) (anchor: 'centroid', shift: vm.Vector2.zero(), at: outline.centroid),
   ];
   if (!corners) return places;
+  // Of a section the user drew: where the origin of their sketch is.
+  if (outline.anchors['origin'] case final at? when !places.any((p) => p.at.distanceTo(at) < 0.05)) {
+    places.add((anchor: 'origin', shift: vm.Vector2.zero(), at: at));
+  }
   return [
     ...places,
     for (final c in sectionCorners(outline))

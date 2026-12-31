@@ -51,6 +51,9 @@ enum FeatureContextMenuAction {
   sweep,
   wrap,
   fabrication,
+
+  /// A closed sketch kept as a section, for members of fabrications.
+  useAsSection,
   surface,
   redefineOrientation,
   pattern,
@@ -152,6 +155,7 @@ Future<FeatureContextMenuAction?> showFeatureContextMenu(
   bool canWrap = false,
   String? wrapDisabledReason,
   bool showFabrication = false,
+  bool showUseAsSection = false,
   bool showRedefineOrientation = false,
   bool showSurface = false,
   bool showPattern = false,
@@ -220,6 +224,15 @@ Future<FeatureContextMenuAction?> showFeatureContextMenu(
         action: FeatureContextMenuAction.fabrication,
         label: 'Fabrication',
         leading: SvgIcon('assets/icons/feature/feature_fabrication.svg'),
+      ),
+    if (showUseAsSection)
+      ActionSheetEntry(
+        action: FeatureContextMenuAction.useAsSection,
+        label: 'Use as a section',
+        icon: Icons.bookmark_add_outlined,
+        // A section needs what a wrap does: closed shapes.
+        enabled: canWrap,
+        disabledReason: wrapDisabledReason ?? 'Not available',
       ),
     if (showRedefineOrientation)
       const ActionSheetEntry(

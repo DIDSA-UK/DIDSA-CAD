@@ -113,6 +113,8 @@ import '../fabrication/frame_lines.dart';
 import '../fabrication/joint_card.dart';
 import '../fabrication/joint_words.dart' show FrameLayout;
 import '../fabrication/member_card.dart';
+import '../fabrication/keep_section.dart';
+import '../fabrication/own_sections.dart' show ownSectionFamily;
 import '../fabrication/section_preferences.dart';
 import '../fabrication/section_sheet.dart';
 import '../sketch3d/part_shapes.dart' show PartPlane;
@@ -21256,6 +21258,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       canWrap: isSketchFeature && wrapDisabledReason == null,
       wrapDisabledReason: wrapDisabledReason,
       showFabrication: (isSketchFeature || feature.type == 'sketch_3d') && _serverLists('fabrications'),
+      showUseAsSection: isSketchFeature && _serverLists('sections.own'),
       showRedefineOrientation: isSketchFeature,
       showSurface: isSketchFeature,
       showPattern: showPatternOrMirror,
@@ -21302,6 +21305,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await _proceedToSketchConsumingFeature(feature, _ProfilePickerTarget.wrap);
       case FeatureContextMenuAction.fabrication:
         await _startFabrication(wholeSketch: feature);
+      case FeatureContextMenuAction.useAsSection:
+        await _keepSketchAsSection(feature);
       case FeatureContextMenuAction.redefineOrientation:
         await _redefineSketchOrientation(feature);
       case FeatureContextMenuAction.surface:
@@ -22743,7 +22748,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_part == null || _busy) return;
     wholeSketch ??= _selected3DSketch;
     final lines = [for (final e in _selectedEntities) if (_frameLineOf(e) case final line?) line];
-    final section = await showSectionSheet(context, api: _fabricationApi);
+    final section = await showSectionSheet(context, api: _fabricationApi, own: _serverLists('sections.own'));
     if (section == null || !mounted || _part == null || _anyToolOpen) return;
     _exitAllPickerAndSelectModes();
     _openFabrication(section, sketch: wholeSketch?.id);
@@ -22784,7 +22789,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     var section = (last == null ? frame.state.sections.lastOrNull : frame.state.sectionByKey(last.section))?.choice;
     section ??= (await SectionPreferences.load()).last;
     if (!mounted) return false;
-    section ??= await showSectionSheet(context, api: _fabricationApi);
+    section ??= await showSectionSheet(context, api: _fabricationApi, own: _serverLists('sections.own'));
     if (section == null || !mounted) return false;
     _openFabrication(section, edit: frame);
     await _beginRollback({feature.id});
@@ -22898,7 +22903,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           ids: ids,
           layout: layout,
           keys: _frameCardKeys,
-          onSection: (current) => showSectionSheet(context, api: _fabricationApi, current: current),
+          onSection: (current) => showSectionSheet(context, api: _fabricationApi, current: current, own: _serverLists('sections.own')),
           onTakeOut: _takeOutMembers,
         );
       case CutListFocus():
@@ -23142,8 +23147,25 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _changeFabrication(_fabrication.state.withWholeSketch(_frameSketch(featureId), _fabrication.section!, _fabrication.newId));
   }
 
+  /// "Use as a section": the closed shapes of a sketch, kept in "My sections" under a name and a material. The part is not changed.
+  Future<void> _keepSketchAsSection(FeatureDto feature) async {
+    final part = _part;
+    if (part == null) return;
+    final SectionOutline outline;
+    try {
+      outline = await _fabricationApi.outlineFromSketch(part.id, feature.id);
+    } on ApiException catch (e) {
+      if (mounted) _showSnack(e.message);
+      return;
+    }
+    if (!mounted) return;
+    final kept = await showKeepSection(context, api: _fabricationApi, outline: outline);
+    if (kept != null && mounted) _showSnack('"${kept.name}" is kept in $ownSectionFamily');
+  }
+
   Future<void> _changeFabricationSection() async {
-    final section = await showSectionSheet(context, api: _fabricationApi, current: _fabrication.section);
+    final section =
+        await showSectionSheet(context, api: _fabricationApi, current: _fabrication.section, own: _serverLists('sections.own'));
     if (section != null && mounted && _fabrication.active) _fabrication.setSection(section);
   }
 

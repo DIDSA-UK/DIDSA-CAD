@@ -12,7 +12,8 @@ import 'dart:typed_data';
 /// turn).
 enum AiMessageRole { user, assistant }
 
-/// One attached image - bytes plus the mime type they were encoded as.
+/// One attached image - bytes plus the mime type they were encoded as - or a PDF (`application/pdf`), which only a provider with
+/// [AiProviderCapabilities.supportsPdf] can read.
 /// Split out of [AiChatMessage] in the multi-part/assembly overhaul's Phase
 /// B (`docs/ai-modelling/13-multi-part-assembly-overhaul.md`) so a message
 /// can carry more than one.
@@ -68,7 +69,10 @@ class AiProviderCapabilities {
   final bool supportsStructuredOutput;
   final bool supportsVision;
 
-  const AiProviderCapabilities({required this.supportsStructuredOutput, required this.supportsVision});
+  /// It reads a PDF sent as it is (a data sheet).
+  final bool supportsPdf;
+
+  const AiProviderCapabilities({required this.supportsStructuredOutput, required this.supportsVision, this.supportsPdf = false});
 }
 
 /// Raised for any provider call that fails - unreachable host, timeout, or a
