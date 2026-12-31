@@ -56,6 +56,7 @@ import 'svg_icon.dart';
 import 'triad.dart';
 import 'view_appearance_override.dart';
 import 'view_preferences.dart';
+import 'viewport_dots.dart';
 
 /// E2: the triangles of the live part's own bodies, in world space (at [transform], the focus transform they are drawn at, else as they are):
 /// what the tree's root row lights besides the placed instances. A hidden body, or all of them hidden, is not drawn, so not lit.
@@ -822,12 +823,25 @@ class PartViewport extends StatefulWidget {
   /// [transientCoarsePreviewBodies], not part of [bodies], so never picked.
   final List<BodyMeshDto> previewExtraBodies;
 
+  /// Those of [previewExtraBodies] that are chosen: drawn in the colour of what is selected.
+  final Set<String> previewChosenBodyIds;
+
   /// Whether [previewExtraBodies] are drawn with their edges, as [bodies] are: where members of a frame meet shows only by them.
   final bool previewExtraEdges;
 
   /// When set, only what it says yes to lights up under the cursor: what a tap would do nothing with stays dark. Null: everything the
   /// selection filter lets through.
   final bool Function(SelectionEntityRef entity)? hoverTakes;
+
+  /// Marks over the view that a tap in selection mode finds before anything under them. Where they are too close together some wait until
+  /// the view is nearer ([placeDots]).
+  final List<ViewportDot> dots;
+
+  /// A tap on one of [dots], with its id.
+  final ValueChanged<String>? onDotTap;
+
+  /// The camera's axes, told after each frame that turned it.
+  final ValueChanged<ViewCubeBasis>? onTurned;
 
   /// Pattern/Mirror scoping's skip-instances redesign: the body ids (from
   /// [bodies]) of every Pattern instance the user has currently marked
@@ -1255,8 +1269,12 @@ class PartViewport extends StatefulWidget {
     this.coarseOverlayMeshes = const {},
     this.transientCoarsePreviewBodies = const [],
     this.previewExtraBodies = const [],
+    this.previewChosenBodyIds = const {},
     this.previewExtraEdges = false,
     this.hoverTakes,
+    this.dots = const [],
+    this.onDotTap,
+    this.onTurned,
     this.skippedPreviewBodyIds = const {},
     this.hiddenReferencePlanes = const {},
     this.planesFirst = false,
@@ -2342,6 +2360,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         widget.coarseOverlayMeshes != oldWidget.coarseOverlayMeshes ||
         widget.transientCoarsePreviewBodies != oldWidget.transientCoarsePreviewBodies ||
         widget.previewExtraBodies != oldWidget.previewExtraBodies ||
+        !setEquals(widget.previewChosenBodyIds, oldWidget.previewChosenBodyIds) ||
         widget.skippedPreviewBodyIds != oldWidget.skippedPreviewBodyIds ||
         widget.renderMode != oldWidget.renderMode ||
         widget.bodyColourHex != oldWidget.bodyColourHex ||
@@ -3513,7 +3532,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       if (mesh.vertices.isEmpty) continue;
       final material = NormalDepthUnlitMaterial()
         ..alphaMode = AlphaMode.blend
-        ..baseColorFactor = vm.Vector4(1.0, 0.65, 0.0, 0.45);
+        ..baseColorFactor = widget.previewChosenBodyIds.contains(body.bodyId) ? _selectedColor : vm.Vector4(1.0, 0.65, 0.0, 0.45);
       final geometry = _previewFaceCache.obtain(
         EdgeBatchKey(partId: '', bodyId: body.bodyId, sectionSignature: ''),
         mesh,
@@ -6112,6 +6131,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         if (widget.tapDismissesOverlay) {
           widget.onClearSelection?.call();
           _lastTapToggledEntity = null;
+        } else if (_tappedDot(event.localPosition, event.kind) case final dot?) {
+          widget.onDotTap!(dot.id);
+          _lastTapToggledEntity = null;
         } else {
           _lastTapToggledEntity = _commitSelection();
         }
@@ -6258,6 +6280,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (navAction != null) return mouseNavCursor(navAction);
     if (_sectionDragHandle != null || _componentGizmoDragHandle != null || _planeResize != null) return SystemMouseCursors.grabbing;
     if (_activeSpaceCursor != null || widget.drawCursorMode && !widget.suppressDrawCursor) return SystemMouseCursors.precise;
+    if (_dotUnderCursor != null && widget.onDotTap != null) return SystemMouseCursors.click;
     return SystemMouseCursors.basic;
   }
 
@@ -6336,6 +6359,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   void _moveSelectionCursor(Offset position) {
     final firstPosition = _cursorPosition == null;
     _cursorPosition = position;
+    final dot = dotAt(_placedDots, position, kDotPointerReach)?.id;
+    if (dot != _dotUnderCursor) setState(() => _dotUnderCursor = dot);
     _cursorMoves.value++;
     _hoverStale = true;
     if (firstPosition) setState(() {}); // the crosshair is not in the tree yet
@@ -6348,6 +6373,31 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       _hoverRefreshScheduled = false;
       if (mounted) _refreshHover();
+    });
+  }
+
+  /// [PartViewport.dots] as they were drawn last.
+  List<PlacedDot> _placedDots = const [];
+  String? _dotUnderCursor;
+
+  /// The dot a tap at [at] is on: under the finger, or under the crosshair.
+  ViewportDot? _tappedDot(Offset at, PointerDeviceKind kind) {
+    if (widget.onDotTap == null) return null;
+    final cursor = _cursorPosition;
+    return dotAt(_placedDots, at, kind == PointerDeviceKind.mouse ? kDotPointerReach : kDotFingerReach) ??
+        (cursor == null ? null : dotAt(_placedDots, cursor, kDotPointerReach));
+  }
+
+  vm.Quaternion? _turnedTold;
+
+  void _tellTurned() {
+    final told = widget.onTurned;
+    if (told == null) return;
+    final now = _camera.orientation, before = _turnedTold;
+    if (before != null && (now - before).length < 1e-6) return;
+    _turnedTold = now.clone();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onTurned?.call(viewCubeBasis());
     });
   }
 
@@ -6391,7 +6441,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   void _recomputeHover() {
     _hoverStale = false;
     final cursor = _cursorPosition;
-    if (cursor == null) {
+    // A tap on a dot is for the dot: what is under it stays dark.
+    if (cursor == null || dotAt(_placedDots, cursor, kDotPointerReach) != null) {
       _hoverHit = null;
       return;
     }
@@ -8768,6 +8819,13 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         final pivotMarkerScreen =
             _touchPivot == null ? null : worldToScreen(_camera.cameraFor(size), size, _touchPivot!);
         final planeHandles = _planeHandlePlaces(size);
+        if (widget.dots.isEmpty) {
+          _placedDots = const [];
+        } else {
+          final camera = _camera.cameraFor(size);
+          _placedDots = placeDots(widget.dots, (at) => worldToScreenFocused(camera, size, widget.focusWorldTransformMatrix, at), size);
+        }
+        _tellTurned();
         final space = widget.spaceCursor;
         if (space != null) space.viewChanged(CameraSketchView(_camera, size));
         return Stack(
@@ -8819,7 +8877,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                 _pointerOverViewport = false;
                 _pointerExitedAt = event.localPosition;
                 // Also fired as the region is torn down with the viewport: nothing to tell then.
-                if (mounted) _reportHoverOccurrence();
+                if (!mounted) return;
+                if (_dotUnderCursor != null) setState(() => _dotUnderCursor = null);
+                _reportHoverOccurrence();
               },
               child: Listener(
                 // Also where nothing is painted: see [PartViewport.spaceCursor].
@@ -8964,6 +9024,19 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             // swallowing them) - the crosshair itself is IgnorePointer'd
             // regardless of draw order, so this reordering only changes who
             // paints on top, never who receives a tap.
+            if (_placedDots.isNotEmpty)
+              IgnorePointer(
+                child: CustomPaint(
+                  key: const ValueKey('viewport-dots'),
+                  size: size,
+                  painter: ViewportDotsPainter(
+                    placed: _placedDots,
+                    under: _dotUnderCursor,
+                    colour: const Color(0xFF1565C0),
+                    warning: const Color(0xFFD84315),
+                  ),
+                ),
+              ),
             if (widget.loftSeamHandles.any((h) => h != null) && widget.onLoftSeamChanged != null)
               LoftSeamOverlay(
                 camera: _camera.cameraFor(size),

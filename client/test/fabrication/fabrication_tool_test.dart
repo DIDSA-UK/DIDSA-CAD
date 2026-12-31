@@ -193,6 +193,120 @@ void main() {
     });
   });
 
+  group('members and joints', () {
+    MemberChoice first(FabricationState s) => s.choiceOf(_line('a').memberId);
+    void turn(double by, {Object? step}) {
+      final s = b.tool.state;
+      b.tool.change(s.withMembers([_line('a').memberId], (_, was) => was.withTurn(was.turn + by)), step: step);
+    }
+
+    test('taps on one button are one step back; another one, or none, begins the next', () async {
+      b.tool.open('p', _tube);
+      b.tap('a');
+      await b.tool.settled();
+      for (var i = 0; i < 3; i++) {
+        turn(5, step: 'turn');
+      }
+      turn(90);
+      await b.tool.settled();
+      expect(first(FabricationState(b.server.frames.values.single)).turn, 105);
+      b.tool.undo();
+      expect(first(b.tool.state).turn, 15);
+      b.tool.undo();
+      expect(first(b.tool.state).turn, 0);
+      b.tool.redo();
+      turn(5, step: 'turn');
+      b.tool.undo();
+      expect(first(b.tool.state).turn, 15, reason: 'Undo and Redo end a step');
+      await b.tool.settled();
+      expect(first(FabricationState(b.server.frames.values.single)).turn, 15);
+    });
+
+    test('a refused change of a member goes back, and stays out of Undo; a line tapped after it stays', () async {
+      b.tool.open('p', _tube);
+      b.tap('a');
+      await b.tool.settled();
+      final gate = Completer<void>();
+      b.server.before = (call) async {
+        if (!call.startsWith('state')) return null;
+        b.server.before = null;
+        await gate.future;
+        return json({'detail': {'type': 'fabrication_failed'}}, 422);
+      };
+      turn(90);
+      await Future<void>.delayed(Duration.zero);
+      b.tap('c');
+      gate.complete();
+      await b.tool.settled();
+      expect(b.stored, ['a', 'c']);
+      expect(first(b.tool.state).turn, 0);
+      expect(b.tool.error, isNotNull);
+      b.tool.undo();
+      expect(b.wanted, ['a']);
+      expect(first(b.tool.state).turn, 0);
+      b.tool.undo();
+      expect(b.wanted, isEmpty, reason: 'the refused change is no step');
+      await b.tool.settled();
+    });
+
+    test('what is typed after a refused number is a step of its own', () async {
+      b.tool.open('p', _tube);
+      b.tap('a');
+      await b.tool.settled();
+      turn(90);
+      await b.tool.settled();
+      b.server.before = (call) async {
+        if (!call.startsWith('state')) return null;
+        b.server.before = null;
+        return json({'detail': {'type': 'fabrication_failed'}}, 422);
+      };
+      turn(1, step: 'turn');
+      expect(b.tool.unsent, isTrue);
+      await b.tool.settled();
+      expect(b.tool.unsent, isFalse);
+      turn(5, step: 'turn');
+      b.tool.undo();
+      expect(first(b.tool.state).turn, 90);
+      await b.tool.settled();
+    });
+
+    test('the open card goes with its member', () async {
+      b.tool.open('p', _tube);
+      for (final l in ['a', 'b', 'c']) {
+        b.tap(l);
+      }
+      await b.tool.settled();
+      final ids = [_line('a').memberId, _line('b').memberId];
+      b.tool.setFocus(MemberFocus({ids[0], ids[1]}));
+      b.tap('a');
+      await b.tool.settled();
+      expect((b.tool.focus! as MemberFocus).ids, {ids[1]});
+      b.tap('b');
+      await b.tool.settled();
+      expect(b.tool.focus, isNull);
+    });
+
+    test('the card of a joint follows it when an end is gone, and goes when the joint does', () async {
+      String end(String line, String side) => '${_line(line).memberId}:$side';
+      b.server.corners = [
+        {'ends': [end('a', 'b'), end('b', 'a'), end('c', 'a')], 'at': [0, 0, 0], 'kind': 'mitre', 'order': null},
+      ];
+      b.tool.open('p', _tube);
+      for (final l in ['a', 'b', 'c']) {
+        b.tap(l);
+      }
+      await b.tool.settled();
+      b.tool.setFocus(JointFocus(b.tool.answer!.joints.single.ends));
+      b.tap('c');
+      await b.tool.settled();
+      expect((b.tool.focus! as JointFocus).ends, [end('a', 'b'), end('b', 'a')]);
+      expect(b.tool.focusedJoint, isNotNull);
+      b.tap('b');
+      await b.tool.settled();
+      expect(b.tool.focus, isNull);
+    });
+  });
+
   group('when it goes wrong', () {
     /// Answers the first call that sends a second line with [detail], once [gate] opens.
     Completer<void> refuseTheSecond(Map<String, dynamic> detail) {
@@ -357,6 +471,31 @@ void main() {
       expect(b.server.frames, hasLength(1));
       expect(b.stored, ['a', 'b']);
       expect(b.server.calls, ['create 1', 'state 2']);
+    });
+
+    test('undone after a call without an answer: unsaved until the server has it right', () async {
+      b.tool.open('p', _tube);
+      b.server.after = (_) async => throw http.ClientException('gone');
+      b.tap('a');
+      await b.tool.settled();
+      b.tool.undo();
+      await b.tool.settled();
+      expect(b.server.frames, hasLength(1));
+      expect(b.tool.unsent, isTrue);
+      b.server.after = null;
+      b.tool.redo();
+      await b.tool.settled();
+      expect(b.tool.unsent, isFalse);
+
+      b.server.after = (_) async => throw http.ClientException('gone');
+      b.tap('b');
+      await b.tool.settled();
+      expect(b.stored, ['a', 'b']);
+      b.server.after = null;
+      b.tool.undo();
+      await b.tool.settled();
+      expect(b.stored, ['a']);
+      expect(b.tool.unsent, isFalse);
     });
 
     test('nor left behind by Cancel', () async {

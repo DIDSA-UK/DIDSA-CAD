@@ -169,6 +169,55 @@ void main() {
     expect(b.membersLostWith({'x'}), 1);
   });
 
+  group('what is chosen', () {
+    late FabricationState three;
+    String at(int i) => memberIdOf(three.sources[i].id);
+    setUp(() => three = FabricationState.empty.withLines([_line('a'), _line('b'), _line('c')], _tube, _newId));
+
+    test('for several members at once, and nothing is kept for one that is as usual again', () {
+      final turned = three.withMembers([at(0), at(2)], (id, was) => was.withTurn(was.turn - 90));
+      expect([for (var i = 0; i < 3; i++) turned.choiceOf(at(i)).turn], [270, 0, 270]);
+      expect(turned.withMembers([at(0)], (_, was) => was.withPlace(1, vm.Vector2(2, 3))).choiceOf(at(0)).shift, vm.Vector2(2, 3));
+      expect(turned.withMembers([at(0), at(2)], (_, was) => was.withTurn(0)).sections, hasLength(1));
+    });
+
+    test('a member of another section; its own again needs no choice', () {
+      String? sourceOf(String id) => three.sources.firstWhere((s) => memberIdOf(s.id) == id).id;
+      final other = three.withMemberSections({at(1): _flat}, sourceOf);
+      expect(other.sectionByKey(other.choiceOf(at(1)).section!)!.choice, _flat);
+      expect(other.sections, hasLength(2));
+      final back = other.withMemberSections({at(1): _tube}, sourceOf);
+      expect(back.choiceOf(at(1)).section, isNull);
+      expect(back.sections, hasLength(1), reason: 'no member has the other one any more');
+    });
+
+    test('the joint in force at a corner is the one the server takes', () {
+      JointChoice joint(String kind, List<String> ends) => JointChoice.of(ends: ends, kind: kind);
+      final s = three.withJoint(joint('mitre', ['x:a', 'y:b'])).withJoint(joint('open', ['x:a', 'y:b', 'z:a']));
+      expect(s.joints.map((j) => j.kind), ['open'], reason: 'it names all that the first one did');
+      final two = three.withJoint(joint('open', ['x:a', 'y:b', 'z:a'])).withJoint(joint('mitre', ['x:a', 'y:b']));
+      expect(two.choiceFor(['x:a', 'y:b'])!.kind, 'mitre', reason: 'as many of its ends are here, and none is elsewhere');
+      expect(two.choiceFor(['x:a', 'y:b', 'z:a'])!.kind, 'open');
+      expect(two.choiceFor(['x:a', 'q:b']), isNull, reason: 'one end is no corner');
+      expect(two.withoutJoint(['x:a', 'y:b', 'z:a']).joints, isEmpty);
+    });
+
+    test('changes go on top of what another change made', () {
+      final before = three.withMembers([at(0)], (_, was) => was.withTurn(90));
+      final after = before
+          .withMembers([at(0)], (_, was) => was.withMirror(true))
+          .withJoint(JointChoice.of(ends: const ['x:a', 'y:b'], kind: 'open'))
+          .withGap(2);
+      // Meanwhile the line c went, and a turned by another 90.
+      final now = before.withoutSource(three.sources[2].id).withMembers([at(0)], (_, was) => was.withTurn(180));
+      final both = now.withChanges(before, after);
+      expect(both.sources, hasLength(2));
+      expect((both.choiceOf(at(0)).turn, both.choiceOf(at(0)).mirror), (180, true));
+      expect((both.joints.single.kind, both.gap), ('open', 2));
+      expect(both.withChanges(after, before).joints, isEmpty);
+    });
+  });
+
   group('the lines in view', () {
     SketchGeometry3D geometry(Map<String, (double, double)> lines, {Set<String> construction = const {}}) => SketchGeometry3D(
           lineSegments: [for (final (from, to) in lines.values) (vm.Vector3(from, 0, 0), vm.Vector3(to, 0, 0))],

@@ -142,9 +142,11 @@ def _warning(note: Note) -> dict:
     return {"code": note.code, "message": note.message, "member_ids": list(note.member_ids), "ends": list(note.ends)}
 
 
-def _response(part: Part, feature: FabricationFeature, read: Read, frame: Fabrication, stored: Part | None = None) -> FabricationFeatureResponse:
-    """`stored`: the Part as it is, where `part` is one that is only tried."""
-    item_of = item_numbers(stored or part, {feature.id: (read, frame)})
+def _response(
+    part: Part, feature: FabricationFeature, read: Read, frame: Fabrication, stored: Part | None = None, numbered: bool = True
+) -> FabricationFeatureResponse:
+    """`stored`: the Part as it is, where `part` is one that is only tried. `numbered`: with the numbers of the cut list."""
+    item_of = item_numbers(stored or part, {feature.id: (read, frame)}) if numbered else {}
     line_of = {line.id: line for line in read.lines}
 
     def member(one: Member) -> dict:
@@ -189,9 +191,9 @@ def _response(part: Part, feature: FabricationFeature, read: Read, frame: Fabric
     )
 
 
-def fabrication_feature_response(part: Part, feature: FabricationFeature) -> FabricationFeatureResponse:
+def fabrication_feature_response(part: Part, feature: FabricationFeature, numbered: bool = True) -> FabricationFeatureResponse:
     """The frame as it is in the Part now: for the feature list, too."""
-    return _response(part, feature, *made_frame(part, feature.state, bodies_before(part, feature)))
+    return _response(part, feature, *made_frame(part, feature.state, bodies_before(part, feature)), numbered=numbered)
 
 
 # --- The calls ------------------------------------------------------------------------------------------------------------------------------
@@ -280,9 +282,9 @@ def put_fabrication_state(part_id: str, feature_id: str, payload: FabricationSta
     candidate.state = read.with_ups(_without_strangers(edited, state, sent, read))
     if payload.dry_run:
         request.state.document_unchanged = True  # for `SessionHooks`
-        return _response(edited, candidate, dataclasses.replace(read, unsaved_up=frozenset()), frame, stored=part)
+        return _response(edited, candidate, dataclasses.replace(read, unsaved_up=frozenset()), frame, stored=part, numbered=payload.numbered)
     feature.state = candidate.state
-    return _feature_response(part, feature)
+    return _feature_response(part, feature, payload.numbered)
 
 
 _OPTIONS = TypeAdapter(list[FabricationJointOption])

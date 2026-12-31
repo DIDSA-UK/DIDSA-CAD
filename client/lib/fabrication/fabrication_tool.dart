@@ -5,6 +5,30 @@ import '../api/fabrication_api.dart';
 import '../api/sketch_api_client.dart' show ApiException;
 import 'fabrication_state.dart';
 
+/// What the panel is about besides the frame as a whole.
+sealed class FrameFocus {
+  const FrameFocus();
+}
+
+/// Where these [ends] of members meet.
+class JointFocus extends FrameFocus {
+  const JointFocus(this.ends);
+
+  final List<String> ends;
+}
+
+/// Lines that are members, by their member ids: never none.
+class MemberFocus extends FrameFocus {
+  const MemberFocus(this.ids);
+
+  final Set<String> ids;
+}
+
+/// The cut list and the bars to buy.
+class CutListFocus extends FrameFocus {
+  const CutListFocus();
+}
+
 /// One run of the Fabrication tool: the frame as the user wants it, and the calls that bring the server's to it. `PartScreen` owns one for
 /// its whole life; it decides when the tool opens and closes, and draws the members.
 ///
@@ -71,6 +95,19 @@ class FabricationTool extends ChangeNotifier {
   /// Why the last tap did nothing: until the next one that does.
   String? hint;
 
+  /// What is being changed or looked at: null for the frame itself, with taps that add lines.
+  FrameFocus? get focus => _focus;
+  FrameFocus? _focus;
+
+  void setFocus(FrameFocus? to) {
+    if (!active || closing || identical(to, _focus)) return;
+    _focus = to is MemberFocus && to.ids.isEmpty ? null : to;
+    _step = null;
+    hint = null;
+    pickingSketch = false;
+    notifyListeners();
+  }
+
   /// Done or Cancel is under way.
   bool closing = false;
   bool _cancelling = false;
@@ -102,6 +139,8 @@ class FabricationTool extends ChangeNotifier {
     _before = null;
     section = null;
     pickingSketch = false;
+    _focus = null;
+    _step = null;
     _state = _accepted = FabricationState.empty;
     answer = null;
     _undo.clear();
@@ -126,23 +165,38 @@ class FabricationTool extends ChangeNotifier {
     if (!_disposed) super.notifyListeners();
   }
 
-  /// Makes [next] the frame. False when it is that already.
-  bool change(FabricationState next) {
+  // What the last change was a part of.
+  Object? _step;
+
+  /// Makes [next] the frame. False when it is that already. Changes one after the other with the same [step] (a number as it is typed) are
+  /// undone together.
+  bool change(FabricationState next, {Object? step}) {
     if (!active || closing || next == _state) return false;
-    _undo.add(_state);
+    if (step == null || step != _step || _undo.isEmpty) _undo.add(_state);
+    _step = step;
+    _steps++;
     _redo.clear();
     _set(next);
     return true;
   }
 
-  void undo() {
+  /// Goes up with every step made, undone, redone or refused.
+  int get steps => _steps;
+  int _steps = 0;
+
+  /// [forget]: as if the step had never been made, so there is no Redo of it.
+  void undo({bool forget = false}) {
     if (!canUndo) return;
-    _redo.add(_state);
+    _step = null;
+    _steps++;
+    if (!forget) _redo.add(_state);
     _set(_undo.removeLast());
   }
 
   void redo() {
     if (!canRedo) return;
+    _step = null;
+    _steps++;
     _undo.add(_state);
     _set(_redo.removeLast());
   }
@@ -173,7 +227,11 @@ class FabricationTool extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get _behind => featureId == null ? !_state.isEmpty : _state != _accepted;
+  /// The server does not have, or may not have, all that was asked for.
+  bool get unsent => active && (_run != null || canRetry || _unsure || _behind);
+
+  // Unsure whether the last call was done: the frame is sent again even when it is back to what was taken before.
+  bool get _behind => featureId == null ? !_state.isEmpty : _unsure || _state != _accepted;
 
   void _start() {
     if (_run != null || !_behind) return;
@@ -241,11 +299,40 @@ class FabricationTool extends ChangeNotifier {
     featureId = taken.id;
     answer = taken;
     _accepted = taken.state;
+    _focus = _stillThere(_focus, taken);
   }
+
+  /// A member can be gone, and a joint can have lost or gained an end.
+  static FrameFocus? _stillThere(FrameFocus? focus, FabricationAnswer answer) {
+    switch (focus) {
+      case MemberFocus(:final ids):
+        final here = {for (final m in answer.members) ...m.lineIds}, left = ids.intersection(here);
+        return left.isEmpty ? null : (left.length == ids.length ? focus : MemberFocus(left));
+      case JointFocus(:final ends):
+        FrameJoint? best;
+        var most = 1;
+        for (final j in answer.joints) {
+          final shared = j.ends.where(ends.contains).length;
+          if (shared > most) (best, most) = (j, shared);
+        }
+        if (best == null) return null;
+        return best.ends.length == ends.length && most == ends.length ? focus : JointFocus(best.ends);
+      case CutListFocus() || null:
+        return focus;
+    }
+  }
+
+  /// The joint in [focus], as it is built.
+  FrameJoint? get focusedJoint => switch (_focus) {
+        JointFocus(:final ends) => answer?.joints.where((j) => j.ends.length == ends.length && j.ends.every(ends.contains)).firstOrNull,
+        _ => null,
+      };
 
   /// Leaves out what the server will not have of [sent], here and in the history. What was tapped since then stays, and is sent next.
   void _takeRefusal(FabricationRefused refused, FabricationState sent) {
     error = refused.message;
+    _step = null; // Its step goes: what is typed next is one of its own.
+    _steps++;
     final taken = {for (final s in _accepted.sources) s.id};
     final named = sent.sources.where((s) => s.id == refused.sourceId).toList();
     final bad = named.isNotEmpty ? named : [for (final s in sent.sources) if (!taken.contains(s.id)) s];
@@ -260,7 +347,12 @@ class FabricationTool extends ChangeNotifier {
       }
     } else {
       // A whole sketch took the place of its single lines, and a change to one names no source: back to what the server took last.
-      _state = _accepted.withChanges(sent, _state, not: ids);
+      final asked = _state;
+      _state = _accepted.withChanges(sent, asked, not: ids);
+      // What came after it has it, too.
+      for (var i = _undo.lastIndexOf(sent) + 1; i > 0 && i < _undo.length; i++) {
+        _undo[i] = _accepted.withChanges(sent, _undo[i], not: ids);
+      }
       for (final history in [_undo, _redo]) {
         history.removeWhere((state) => state == sent || state.sources.any((s) => ids.contains(s.id)));
       }

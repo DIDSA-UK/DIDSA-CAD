@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../viewport3d/keyboard_shortcuts.dart';
 import '../viewport3d/resizable_tool_panel.dart' show BottomToolPanelFrame;
 import 'fabrication_state.dart';
 import 'fabrication_tool.dart';
+import 'number_box.dart';
+import 'section_drawing.dart' show mmText;
 
 /// The Fabrication tool's panel. The lines are tapped in the view by the caller.
 class FabricationPanel extends StatelessWidget {
@@ -15,6 +19,8 @@ class FabricationPanel extends StatelessWidget {
     this.wholeSketchTaken = false,
     required this.onDone,
     required this.onCancel,
+    this.card,
+    this.onCutList,
   });
 
   final FabricationTool tool;
@@ -28,10 +34,19 @@ class FabricationPanel extends StatelessWidget {
   final VoidCallback onDone;
   final VoidCallback onCancel;
 
+  /// Shown in its place while [FabricationTool.focus] is on something: null when that is not to be seen yet.
+  final Widget? Function(FrameFocus focus)? card;
+
+  /// Null when the server has no cut list.
+  final VoidCallback? onCutList;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: tool, builder: (context, _) => _build(context));
 
   Widget _build(BuildContext context) {
+    if (tool.focus case final focus?) {
+      if (card?.call(focus) case final card?) return card;
+    }
     final theme = Theme.of(context);
     final answer = tool.answer;
     final members = answer?.members ?? const <FrameMember>[];
@@ -73,17 +88,32 @@ class FabricationPanel extends StatelessWidget {
             ),
             Row(children: [
               Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ActionChip(
-                    key: const ValueKey('fabrication-section'),
-                    avatar: const Icon(Icons.edit_outlined, size: 18),
-                    label: Text(tool.section?.section.name ?? 'Section', overflow: TextOverflow.ellipsis),
-                    tooltip: 'The section of the lines tapped next',
-                    onPressed: open ? onSection : null,
+                child: Row(children: [
+                  Flexible(
+                    child: ActionChip(
+                      key: const ValueKey('fabrication-section'),
+                      avatar: const Icon(Icons.edit_outlined, size: 18),
+                      label: Text(tool.section?.section.name ?? 'Section', overflow: TextOverflow.ellipsis),
+                      tooltip: 'The section of the lines tapped next',
+                      onPressed: open ? onSection : null,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey('fabrication-gap'),
+                    label: Text('Gap ${mmText(tool.state.gap)}'),
+                    tooltip: 'Left open for the weld at every joint without a gap of its own',
+                    onPressed: open ? () => unawaited(_askGap(context)) : null,
+                  ),
+                ]),
               ),
+              if (onCutList != null)
+                IconButton(
+                  key: const ValueKey('fabrication-cut-list'),
+                  tooltip: 'Cut list',
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  onPressed: open && members.isNotEmpty ? onCutList : null,
+                ),
               IconButton(
                 key: const ValueKey('fabrication-undo'),
                 tooltip: 'Undo',
@@ -132,6 +162,31 @@ class FabricationPanel extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _askGap(BuildContext context) async {
+    var gap = tool.state.gap;
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Gap at the joints'),
+        content: StatefulBuilder(
+          builder: (context, setState) => NumberBox(
+            key: const ValueKey('fabrication-gap-box'),
+            label: 'Gap',
+            value: gap,
+            empty: '0',
+            least: 0,
+            onChanged: (v) => setState(() => gap = v ?? 0),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+          FilledButton(key: const ValueKey('fabrication-gap-ok'), onPressed: () => Navigator.of(context).pop(true), child: const Text('OK')),
+        ],
+      ),
+    );
+    if (done ?? false) tool.change(tool.state.withGap(gap));
   }
 
   /// The lines that are gone, each with a way to take it out.

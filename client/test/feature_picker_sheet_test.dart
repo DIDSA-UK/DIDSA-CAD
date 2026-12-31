@@ -193,4 +193,68 @@ void main() {
       expect(await RecentFeatures.load(), [FeaturePickerAction.extrude]);
     });
   });
+
+  group('featuresFound', () {
+    List<String> found(String typed) => [for (final e in featuresFound(typed, (_) => true)) e.label];
+
+    test('by the name, the name that begins with it first', () {
+      expect(found('sur').first, 'Extrude Surface');
+      expect(found('loft'), ['Loft', 'Loft Surface']);
+      expect(found('split'), ['Split']);
+      expect(found('surface ext'), ['Extrude Surface']);
+      expect(found('xyz'), isEmpty);
+    });
+
+    test('by what other programs call it', () {
+      for (final (typed, label) in const [
+        ('weldment', 'Fabrication'), ('frame', 'Fabrication'), ('tube', 'Fabrication'), ('profile', 'Fabrication'), ('Beam', 'Fabrication'),
+        ('boss', 'Extrude'), ('pad', 'Extrude'), ('pocket', 'Extrude'), ('pipe', 'Sweep'), ('pipe', 'Fabrication'), ('round', 'Fillet'),
+        ('lathe', 'Revolve'), ('bevel', 'Chamfer'), ('hollow', 'Shell'), ('array', 'Pattern'), ('union', 'Merge'), ('datum', 'Plane'), ('thread', 'Helix'),
+      ]) {
+        expect(found(typed), contains(label), reason: typed);
+      }
+    });
+
+    test('nothing the server does not have, and every feature by its own name', () {
+      expect(featuresFound('tube', (_) => false), isEmpty);
+      for (final e in kFeatureGroups.expand((g) => g.entries)) {
+        expect(found(e.label), contains(e.label));
+      }
+    });
+  });
+
+  testWidgets('the search field: one list, Enter takes the first, the cross brings the groups back', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    FeaturePickerAction? picked;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => picked = await showFeaturePickerSheet(context, offered: (_) => true, recent: const [FeaturePickerAction.loft]),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final field = find.descendant(of: find.byKey(const ValueKey('picker-find')), matching: find.byType(TextField));
+    await tester.enterText(field, 'nothing');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('picker-found-none')), findsOneWidget);
+    await tester.enterText(field, 'weldment');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('picker-found-Fabrication')).hitTestable(), findsOneWidget);
+    expect(tester.getRect(find.byKey(const ValueKey('picker-found-Fabrication'))).bottom, lessThan(844 - 336));
+    expect(find.text('Modify'), findsNothing);
+    await tester.tap(find.byTooltip('Clear'));
+    await tester.pumpAndSettle();
+    expect(find.text('Modify'), findsOneWidget);
+    await tester.enterText(field, 'boss');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(picked, FeaturePickerAction.extrude);
+  });
 }

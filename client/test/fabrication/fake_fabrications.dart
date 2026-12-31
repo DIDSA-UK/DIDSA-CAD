@@ -12,6 +12,10 @@ import '../sketch3d/fake_sketch_http.dart' show json;
 final Map<String, dynamic> recorded = _fixture('answers');
 final Map<String, dynamic> sections = _fixture('sections');
 
+/// Also from a real server (this branch's): a table and a cage of twelve, the ways to make a corner of the table (without their meshes), its
+/// frame after that corner was changed, its cut list, and that with bars that are too short.
+final Map<String, dynamic> realFrames = _fixture('frames');
+
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('test/fabrication/fixtures/$name.json').readAsStringSync()) as Map<String, dynamic>;
 
@@ -43,6 +47,19 @@ class FakeFabrications {
   /// The lines of a sketch that can be members.
   List<String> Function(String sketchFeatureId) linesOf = (_) => const [];
 
+  /// Where members meet, whichever of them there are: `{ends, at, kind, order}`.
+  List<Map<String, dynamic>> corners = [];
+
+  /// The ways that every one of them can be made.
+  List<String> kinds = ['mitre', 'through', 'open'];
+  List<Map<String, dynamic>> warnings = [];
+
+  /// Members that are one piece with others.
+  List<List<String>> bent = [];
+
+  /// What the cut list was asked for.
+  final List<Map<String, dynamic>> listed = [];
+
   /// Lines that are not in their sketch any more: `<sketch>/<line>`.
   Set<String> gone = {};
 
@@ -55,7 +72,59 @@ class FakeFabrications {
   /// Called when a change is saved and before it is answered.
   Future<http.Response?> Function(String call)? after;
 
-  static final RegExp _path = RegExp(r'^/document/parts/[^/]+/fabrication-features(?:/([^/]+)(/state)?)?$');
+  static final RegExp _path = RegExp(r'^/document/parts/[^/]+/fabrication-features(?:/([^/]+)(/state|/joint-options)?)?$');
+  static final RegExp _cutListPath = RegExp(r'^/document/parts/[^/]+/cut-list(\.csv)?$');
+
+  List<Map<String, dynamic>> _joints(Map<String, dynamic> state, Set<String> members) => [
+        for (final corner in corners)
+          if ([for (final e in corner['ends'] as List) if (members.contains(memberOfEnd(e as String))) e] case final ends when ends.length > 1)
+            {
+              ...corner,
+              'ends': ends,
+              'radius': null,
+              'gap': state['gap'] ?? 0.0,
+              'chosen': false,
+              'possible': kinds,
+              for (final j in (state['joints'] as List?) ?? const [])
+                if (((j as Map)['ends'] as List).toSet().containsAll(ends)) ...{
+                  'kind': j['kind'],
+                  'order': j['order'] ?? corner['order'],
+                  'radius': j['radius'],
+                  if (j['gap'] != null) 'gap': j['gap'],
+                  'chosen': true,
+                },
+            },
+      ];
+
+  /// Every member is one piece of 500, all of them alike.
+  Map<String, dynamic> cutList(double stock) {
+    final bodies = [for (final id in frames.keys) for (final m in feature(id)['members'] as List) (m as Map)['body_id'] as String];
+    const of = {'section': 'SHS 50x50x3', 'standard': 'EN 10219-2', 'material': 'S235JRH Steel'};
+    final n = bodies.length;
+    return {
+      'items': [
+        if (n > 0)
+          {
+            'item': 1,
+            'quantity': n,
+            ...of,
+            'length_mm': 500.0,
+            'ends': [for (var i = 0; i < 2; i++) {'angle_deg': 0.0, 'plane_deg': 0.0, 'cut': 'square'}],
+            'mass_each_kg': 2.0,
+            'mass_total_kg': 2.0 * n,
+            'body_ids': bodies,
+            'handed': false,
+          },
+      ],
+      'bars': [
+        if (n > 0)
+          {...of, 'stock_mm': stock, 'quantity': 1, 'pieces': [for (var i = 0; i < n; i++) {'item': 1, 'length_mm': 500.0}], 'offcut_mm': stock - 500 * n},
+      ],
+      'too_long': <Object>[],
+      'totals': {'mass_kg': 2.0 * n, 'length_mm': 500.0 * n, 'bars': n > 0 ? 1 : 0, 'least_bars': n > 0 ? 1 : 0},
+      'not_counted': <Object>[],
+    };
+  }
 
   Map<String, dynamic> feature(String id) {
     final state = frames[id]!;
@@ -90,6 +159,12 @@ class FakeFabrications {
         };
       }
     }
+    final lines = members.keys.toSet();
+    for (final piece in bent) {
+      if (!piece.every(members.containsKey)) continue;
+      members[piece.first]!['line_ids'] = piece;
+      piece.skip(1).forEach(members.remove);
+    }
     return {
       'type': 'fabrication',
       'id': id,
@@ -97,15 +172,16 @@ class FakeFabrications {
         ...state,
         'members': {
           ...state['members'] as Map<String, dynamic>,
-          for (final m in members.keys)
+          for (final m in lines)
             m: (state['members'] as Map<String, dynamic>)[m] ??
                 {'section': null, 'up': [0.0, 1.0, 0.0], 'turn': 0.0, 'mirror': false, 'anchor': 5, 'shift': [0.0, 0.0]},
         },
       },
       'unsaved_up': unsavedUp.contains(id),
       'members': [...members.values],
-      'joints': <Object>[],
+      'joints': _joints(state, lines),
       'warnings': [
+        ...warnings,
         for (final _ in lost)
           {'code': 'line_lost', 'message': 'Its line is gone, so this member is left out', 'member_ids': <String>[], 'ends': <Object>[]},
       ],
@@ -138,15 +214,42 @@ class FakeFabrications {
     final path = request.url.path;
     if (path == '/document/sections') return json(sections);
     if (path == '/document/sections/outline') {
+      if ((jsonDecode(request.body) as Map<String, dynamic>)['shape'] == 'angle') return json(realFrames['angle_outline']);
       final dims = (jsonDecode(request.body) as Map<String, dynamic>)['dims'] as Map<String, dynamic>;
       if (dims['t'] is num && dims['h'] is num && (dims['t'] as num) * 2 >= (dims['h'] as num)) {
         return json({'detail': {'type': 'invalid_section', 'reason': 'The wall is too thick to leave a hole.'}}, 422);
       }
       return json(recorded['outline']);
     }
+    if (_cutListPath.firstMatch(path) case final match?) {
+      final asked = jsonDecode(request.body) as Map<String, dynamic>;
+      listed.add(asked);
+      if (await before?.call('cut-list') case final instead?) return instead;
+      if (match.group(1) != null) return http.Response('Item;Quantity\r\n1;3\r\n', 200);
+      return json(cutList((asked['stock_mm'] as num?)?.toDouble() ?? 6000));
+    }
     final match = _path.firstMatch(path);
     if (match == null) return null;
     final id = match.group(1);
+    if (match.group(2) == '/joint-options') {
+      final ends = ((jsonDecode(request.body) as Map<String, dynamic>)['ends'] as List).cast<String>();
+      if (await before?.call('options') case final instead?) return instead;
+      final joints = feature(id!)['joints'] as List;
+      final joint = joints.cast<Map<String, dynamic>>().where((j) => (j['ends'] as List).toSet().containsAll(ends)).firstOrNull;
+      return json([
+        if (joint != null)
+          for (final kind in kinds)
+            {
+              'ends': ends,
+              'kind': kind,
+              'order': kind == 'through' ? joint['order'] ?? [for (final e in ends) memberOfEnd(e)] : null,
+              'radius': null,
+              'chosen': kind == joint['kind'],
+              'warnings': <Object>[],
+              'bodies': [for (final e in ends) {'member_id': memberOfEnd(e), 'mesh': boxMeshJson()}],
+            },
+      ]);
+    }
     if (request.method == 'GET') return frames.containsKey(id) ? json(feature(id!)) : json({'detail': 'Unknown feature'}, 404);
     final state = (jsonDecode(request.body) as Map<String, dynamic>)['state'] as Map<String, dynamic>;
     final call = '${id == null ? 'create' : 'state'} ${(state['sources'] as List).length}';

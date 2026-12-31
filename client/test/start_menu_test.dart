@@ -19,11 +19,12 @@ void main() {
           icon: Icons.circle,
           tooltip: tooltip,
           selected: selected,
+          also: label == 'Extrude' ? 'boss pad' : '',
           onPressed: enabled ? () => ran.add(label) : null,
         );
     if (lens == AssemblyLens.part) {
       return [
-        RibbonTabData(id: 'features', label: 'Features', groups: [
+        RibbonTabData(id: 'features', label: 'Features', search: 'Search features', groups: [
           if (recent) RibbonGroup([command('Extrude')], title: 'Recently used', repeats: true),
           RibbonGroup([command('New Sketch')]),
           RibbonGroup([command('Extrude'), command('Fillet', enabled: false, tooltip: 'Needs an edge')], title: 'Modify'),
@@ -180,5 +181,43 @@ void main() {
     final actions = [for (final group in kFeatureGroups) for (final entry in group.entries) entry.action];
     expect(actions.toSet().length, actions.length, reason: 'no action listed twice');
     expect(actions.toSet(), FeaturePickerAction.values.toSet(), reason: 'no action missing from the table');
+  });
+
+  group('search', () {
+    final field = find.byKey(const ValueKey('start-find-part-features'));
+
+    testWidgets('over every group of the tab, by other words too', (tester) async {
+      recent = true;
+      await open(tester);
+      await tester.enterText(field, 'pad');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('start-tile-Extrude')), findsOneWidget);
+      expect(find.byKey(const ValueKey('start-recent-Extrude')), findsNothing);
+      expect(find.byKey(const ValueKey('start-tile-New Sketch')), findsNothing);
+      await tester.enterText(field, 'zzz');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('start-found-none')), findsOneWidget);
+      await tester.enterText(field, 'pad');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(shown?.label, 'Extrude');
+    });
+
+    testWidgets('what can not run now is found but Enter does not take it; another tab has no field and forgets it', (tester) async {
+      await open(tester);
+      await tester.enterText(field, 'fillet');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('start-tile-Fillet')), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('start-menu')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ribbon-tab-evaluate')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byKey(const ValueKey('start-tile-Measure')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ribbon-tab-features')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('start-tile-New Sketch')), findsOneWidget);
+    });
   });
 }

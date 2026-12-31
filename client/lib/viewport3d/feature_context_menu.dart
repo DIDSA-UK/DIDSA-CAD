@@ -295,7 +295,7 @@ Future<FeatureContextMenuAction?> showFeatureContextMenu(
 /// an enum + bottom sheet, matching [FeatureContextMenuAction]/
 /// [showFeatureContextMenu]'s own shape, so a later stage can add more
 /// entries here without restructuring this call site or the old build tree panel.
-enum BodyContextMenuAction { toggleVisibility, assignMaterial }
+enum BodyContextMenuAction { toggleVisibility, changeMember, assignMaterial }
 
 /// On-device feedback: a Body row's long-press used to toggle Hide/Show
 /// directly; this instead shows a bottom sheet in the same style as
@@ -305,9 +305,12 @@ enum BodyContextMenuAction { toggleVisibility, assignMaterial }
 Future<BodyContextMenuAction?> showBodyContextMenu(
   BuildContext context, {
   required bool isHidden,
+  bool isMember = false,
   Offset? at,
 }) {
   return showContextMenu<BodyContextMenuAction>(context, at: at, [
+    if (isMember)
+      const ActionSheetEntry(action: BodyContextMenuAction.changeMember, label: 'Change Member', icon: Icons.tune),
     ActionSheetEntry(
       action: BodyContextMenuAction.toggleVisibility,
       label: isHidden ? 'Show' : 'Hide',

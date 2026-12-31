@@ -5159,3 +5159,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Start, Fabrication with a 3D sketch selected takes the whole sketch. In the Assembly lens a tap only selects: nothing of a part is offered there.
 - The phone's selection drawer: its X has a row of its own (it was squeezed, and could be pressed only in a 16-pixel strip).
 - Pictures: `docs/fabrications-screenshots/d2-*.png`. Tests: `start_menu_test.dart`, `feature_picker_sheet_test.dart`, `part_screen_sketch_3d_test.dart`. Open: the lights in a real 3D view, and the double tap on a phone.
+
+## 2026-12-31 — Fabrications: joints, members, cut list and a search (`docs/fabrications-worker-briefs.md`, brief E)
+
+- A dot at each joint opens its card (pictures of that corner, who runs through, radius, gap, "Same for the others like this"); a tap on a member opens the member's (size, turn, mirror, where the line runs, take out). "Change Member" for any member tapped in the part.
+- Cut list with CSV and bars to buy: in the fabrication's panel and under Evaluate; rows and members light each other up. Undo and Redo cover it all.
+- Search in Add and in the Features tab of Start, also by other programs' words (`also` in `kFeatureGroups`). `PUT .../state` takes `numbered: false`.
+- What differs from the brief: `docs/fabrications-scope.md`, section 4, "As built (E)". Pictures: `docs/fabrications-screenshots/e-*.png` (the real app on a software renderer).
+- Tests: `client/test/fabrication/`, `viewport_dots_test.dart`, `test/live/fabrication_live_test.dart`. Open: a phone (finger on a dot, dragging the order), a real graphics card, the Pi.

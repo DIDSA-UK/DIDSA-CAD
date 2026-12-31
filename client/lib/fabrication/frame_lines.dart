@@ -16,6 +16,7 @@ class FrameLines {
   final Map<String, int> count2;
 
   final Map<SelectionEntityRef, FrameLine> _byEntity = {};
+  final Map<String, ({FrameLine line, vm.Vector3 a, vm.Vector3 b})> _byMember = {};
 
   static SelectionEntityRef entityOf(String featureId, String lineId) =>
       SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: featureId, sketchEntityId: lineId);
@@ -35,12 +36,16 @@ class FrameLines {
           }
         }
       }
-      if (standsFor == id) drawn.add((id, a, b));
-      _byEntity[entityOf(featureId, id)] = FrameLine.ofSketch(
+      final line = FrameLine.ofSketch(
         sketchFeatureId: featureId,
         sketchId: sketchIds[featureId],
         lineId: steadyLineId(standsFor, count2),
       );
+      _byEntity[entityOf(featureId, id)] = line;
+      if (standsFor == id) {
+        drawn.add((id, a, b));
+        _byMember[line.memberId] = (line: line, a: a, b: b);
+      }
     }
   }
 
@@ -50,6 +55,15 @@ class FrameLines {
   /// Null for what is no line of a sketch in view that can be a member: a construction line, an arc.
   FrameLine? lineOf(SelectionEntityRef entity) => _byEntity[entity];
 
+  /// The line of a sketch in view that is, or would be, the member [id]. Null for one on an edge.
+  FrameLine? lineOfMember(String id) => _byMember[id]?.line;
+
+  /// That line from its start to its end.
+  (vm.Vector3, vm.Vector3)? segmentOfMember(String id) => switch (_byMember[id]) {
+        final m? => (m.a, m.b),
+        null => null,
+      };
+
   /// The sketches that have a line for a member.
   late final List<String> sketchesWithLines = {for (final e in _byEntity.keys) e.sketchFeatureId}.toList();
 
@@ -57,14 +71,16 @@ class FrameLines {
   Set<FrameLine> linesOf(String featureId) =>
       {for (final e in _byEntity.entries) if (e.key.sketchFeatureId == featureId) e.value};
 
-  /// What lights up for [state]: its lines in view, and the edges it stands on.
-  Set<SelectionEntityRef> entitiesOf(FabricationState state) {
+  /// What lights up for [state]: its lines in view, and the edges it stands on; with [only], those of these members alone.
+  Set<SelectionEntityRef> entitiesOf(FabricationState state, {Set<String>? only}) {
     final sources = state.sources;
     final taken = LinesTaken(sources);
     return {
-      for (final e in _byEntity.entries) if (taken.takes(e.value)) e.key,
+      for (final e in _byEntity.entries)
+        if (taken.takes(e.value) && (only == null || only.contains(e.value.memberId))) e.key,
       for (final s in sources)
-        if (s.line?.edgeRef case final edge?) SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edge.bodyId, id: edge.index),
+        if (s.line?.edgeRef case final edge? when only == null || only.contains(memberIdOf(s.id)))
+          SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edge.bodyId, id: edge.index),
     };
   }
 }

@@ -21,9 +21,13 @@ class RibbonCommand {
     this.tooltip,
     this.shortcut,
     this.selected = false,
+    this.also = '',
   });
 
   final String label;
+
+  /// Other words that a search finds it by.
+  final String also;
 
   /// An `assets/icons/...` SVG, or a Material [icon] when there is none.
   final String? svg;
@@ -54,11 +58,14 @@ class RibbonGroup {
 
 /// A ribbon tab: its name and button groups.
 class RibbonTabData {
-  const RibbonTabData({required this.id, required this.label, required this.groups});
+  const RibbonTabData({required this.id, required this.label, required this.groups, this.search});
 
   final String id;
   final String label;
   final List<RibbonGroup> groups;
+
+  /// What the Start menu's search field over its commands says; null for none.
+  final String? search;
 }
 
 /// SOLIDWORKS' CommandManager: a row of tabs and, under it, the active tab's

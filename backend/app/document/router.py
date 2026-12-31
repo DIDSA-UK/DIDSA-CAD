@@ -1256,11 +1256,11 @@ def _sketch_has_lost_reference(part: Part, feature: SketchFeature) -> bool:
     return bool(_sketch_reference_state(part, feature)["has_lost_reference"])
 
 
-def _feature_response(part: Part, feature: Feature) -> FeatureResponse:
+def _feature_response(part: Part, feature: Feature, numbered: bool = True) -> FeatureResponse:
     """Builds `feature`'s response and, for a Feature holding `SubShapeRef`s, first stamps / re-validates them (`refresh_feature_subshape_refs`: signature adopted
-    on creation, index re-found after an upstream topology change, never silently rebound) and reports the lost / potentially-moved ones on the response."""
+    on creation, index re-found after an upstream topology change, never silently rebound) and reports the lost / potentially-moved ones on the response. `numbered`: a Fabrication's members with their numbers in the cut list."""
     state = refresh_feature_subshape_refs(part, feature)
-    response = _feature_response_unflagged(part, feature)
+    response = _feature_response_unflagged(part, feature, numbered)
     if state is not None:
         response.has_lost_reference = response.has_lost_reference or state.has_lost
         # Keep what the response already reports (a Sketch's lost world axis Lines, `_sketch_reference_state`).
@@ -1355,7 +1355,7 @@ def _resolved_sketch_origin(part: Part, feature: SketchFeature) -> tuple[float, 
         return None
 
 
-def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse:
+def _feature_response_unflagged(part: Part, feature: Feature, numbered: bool = True) -> FeatureResponse:
     if isinstance(feature, SketchFeature):
         resolved_origin = _resolved_sketch_origin(part, feature)
         basis = _resolved_sketch_basis(part, feature)
@@ -1694,7 +1694,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
     if isinstance(feature, BevelPairFeature):
         return _bevel_pair_feature_response(part, feature)
     if isinstance(feature, FabricationFeature):
-        return fabrication_feature_response(part, feature)
+        return fabrication_feature_response(part, feature, numbered)
     if isinstance(feature, WrapFeature):
         return WrapFeatureResponse(
             id=feature.id,

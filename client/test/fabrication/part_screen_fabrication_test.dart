@@ -4,6 +4,8 @@ import 'package:didsa_cad_client/fabrication/fabrication_state.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
+import 'package:didsa_cad_client/viewport3d/mouse_navigation.dart' show SelectClick;
+import 'package:didsa_cad_client/viewport3d/part_toolbar.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:vector_math/vector_math_64.dart';
+import 'package:vector_math/vector_math_64.dart' hide Colors;
 
 import '../sketch3d/fake_sketch_http.dart';
 import '../sketch3d/part_hand.dart';
@@ -125,6 +127,12 @@ void main() {
     return h;
   }
 
+  /// Taps a member and takes it out with its card.
+  Future<void> takeOut(PartHand h, String line) async {
+    await h.tapInView('s1', line);
+    await press(h, 'member-take-out');
+  }
+
   String count(WidgetTester tester) => tester.widget<Text>(_key('fabrication-count')).data!;
   List<String> stored() => [
         for (final s in FabricationState(server.frames.frames.values.single).sources)
@@ -145,7 +153,7 @@ void main() {
     expect(count(tester), endsWith('4.0 kg'));
     expect(h.viewport.previewExtraBodies, hasLength(2));
     expect(h.viewport.bodies, isEmpty, reason: 'a tap goes through a member to its line');
-    await h.tapInView('s1', 'a');
+    await takeOut(h, 'a');
     expect(stored(), ['b']);
     expect(h.viewport.previewExtraBodies, hasLength(1));
     await press(h, 'fabrication-done');
@@ -181,6 +189,14 @@ void main() {
     h.viewport.onBoxSelect!([line('a'), line('c'), line('d'), const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'box', id: 3)]);
     await h.settle();
     expect(stored(), ['edge 2', 'a', 'c']);
+    // The member on the edge has a card like any other.
+    await h.pick(edge);
+    expect(lit(h), {'edge 2'});
+    await press(h, 'member-turn-left');
+    final state = FabricationState(server.frames.frames.values.single);
+    expect(state.choiceOf(memberIdOf(state.sources.first.id)).turn, 90);
+    await press(h, 'member-take-out');
+    expect(stored(), ['a', 'c']);
     await press(h, 'fabrication-cancel');
     expect(server.frames.frames, isEmpty);
     expect(h.viewport.bodies.map((b) => b.bodyId), ['box']);
@@ -191,7 +207,7 @@ void main() {
     await press(h, 'fabrication-whole-sketch');
     expect(stored(), ['whole-[]']);
     expect(lit(h), {'a', 'b', 'c'});
-    await h.tapInView('s1', 'b');
+    await takeOut(h, 'b');
     expect(stored(), ['whole-[b]']);
     await press(h, 'fabrication-undo');
     expect(stored(), ['whole-[]']);
@@ -266,7 +282,7 @@ void main() {
   testWidgets('in the tree: one group of members by their names; opened again, a lost line is taken out', (tester) async {
     var h = await begin(tester);
     await press(h, 'fabrication-whole-sketch');
-    await h.tapInView('s1', 'a');
+    await takeOut(h, 'a');
     await press(h, 'fabrication-done');
     await h.editRow('Fabrication 1');
     await h.until(() => _key('fabrication-panel').evaluate().isNotEmpty);
@@ -311,7 +327,7 @@ void main() {
     await press(h, 'fabrication-done');
     await h.editRow('Fabrication 1');
     await h.until(() => _key('fabrication-panel').evaluate().isNotEmpty);
-    await h.tapInView('s1', 'a');
+    await takeOut(h, 'a');
     await press(h, 'fabrication-done');
     await tester.tap(find.text('Cancel').last);
     await h.settle();
@@ -338,7 +354,7 @@ void main() {
     await press(h, 'fabrication-done');
     await h.editRow('Fabrication 1');
     await h.until(() => _key('fabrication-panel').evaluate().isNotEmpty);
-    await h.tapInView('s1', 'a');
+    await takeOut(h, 'a');
     await press(h, 'fabrication-done');
     expect(find.textContaining('Fabrication 2 stays, but loses 1 of its 2 members'), findsOneWidget);
     await tester.tap(find.text('Delete'));
@@ -355,7 +371,7 @@ void main() {
     await h.editRow('Fabrication 1');
     await h.until(() => _key('fabrication-panel').evaluate().isNotEmpty);
     server.holdMeshes = null;
-    await h.tapInView('s1', 'a');
+    await takeOut(h, 'a');
     expect(h.viewport.previewExtraBodies, hasLength(1));
     gate.complete();
     await h.settle();
@@ -416,5 +432,229 @@ void main() {
     final create = kFeatureGroups[1];
     expect(create.entriesOn((_) => false).map((e) => e.action), isNot(contains(FeaturePickerAction.fabrication)));
     expect(create.entriesOn((f) => f == 'fabrications').map((e) => e.action), contains(FeaturePickerAction.fabrication));
+  });
+
+  // --- Joints, members and the cut list (brief E) ---
+
+  String id(String line) => memberIdOf('s1/$line');
+  SelectionEntityRef line(String l) => SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: 's1', sketchEntityId: l);
+  void withCorners() => server.frames.corners = [
+        {'ends': ['${id('a')}:b', '${id('b')}:a'], 'at': [600, 0, 0], 'kind': 'mitre', 'order': null},
+        {'ends': ['${id('b')}:b', '${id('c')}:a'], 'at': [600, 300, 0], 'kind': 'mitre', 'order': null},
+      ];
+
+  testWidgets('a dot at every joint; one with a warning has its own shape; a tap opens its card, Esc and an empty tap close it', (tester) async {
+    withCorners();
+    server.frames.warnings = [
+      {'code': 'odd', 'message': 'This corner is odd', 'member_ids': [id('b'), id('c')], 'ends': ['${id('b')}:b', '${id('c')}:a']},
+    ];
+    final h = await begin(tester);
+    expect(h.viewport.dots, isEmpty);
+    await press(h, 'fabrication-whole-sketch');
+    expect([for (final d in h.viewport.dots) (d.at.x, d.at.y, d.warning, d.chosen)], [(600, 0, false, false), (600, 300, true, false)]);
+    h.viewport.onDotTap!(h.viewport.dots[1].id);
+    await h.settle();
+    expect(_key('joint-card'), findsOneWidget);
+    expect(find.text('This corner is odd'), findsOneWidget);
+    expect(h.viewport.dots[1].chosen, isTrue);
+    expect(lit(h), {'b', 'c'});
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await h.settle();
+    expect(FabricationState(server.frames.frames.values.single).joints.single.kind, 'through');
+    expect(_key('joint-card'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await h.settle();
+    expect(_key('joint-card'), findsNothing);
+    expect(_key('fabrication-panel'), findsOneWidget, reason: 'the frame stays open');
+    expect(lit(h), {'a', 'b', 'c'});
+    h.viewport.onDotTap!(h.viewport.dots[0].id);
+    await h.settle();
+    h.viewport.onClearSelection!();
+    await h.settle();
+    expect(_key('joint-card'), findsNothing);
+    await press(h, 'fabrication-undo');
+    expect(FabricationState(server.frames.frames.values.single).joints, isEmpty);
+    await press(h, 'fabrication-done');
+    expect(h.viewport.dots, isEmpty);
+  });
+
+  testWidgets('a tap on a member is about it, a box over members about all of them, Ctrl adds and takes away', (tester) async {
+    final h = await begin(tester);
+    await h.tapInView('s1', 'a');
+    await h.tapInView('s1', 'b');
+    await h.tapInView('s1', 'a');
+    expect(tester.widget<Text>(_key('frame-card-title')).data, 'Member');
+    expect(lit(h), {'a'});
+    await h.tapInView('s1', 'b');
+    expect(lit(h), {'b'});
+    expect(h.viewport.previewChosenBodyIds, {'frame-1#${id('b')}'});
+    h.viewport.onSelectClick!(SelectClick.toggle);
+    await h.tapInView('s1', 'a');
+    expect(lit(h), {'a', 'b'});
+    await h.tapInView('s1', 'b');
+    expect(lit(h), {'a'});
+    h.viewport.onSelectClick!(SelectClick.touch);
+    h.viewport.onBoxSelect!([line('a'), line('b')]);
+    await h.settle();
+    expect(tester.widget<Text>(_key('frame-card-title')).data, '2 members');
+    await press(h, 'member-turn-left');
+    final state = FabricationState(server.frames.frames.values.single);
+    expect([state.choiceOf(id('a')).turn, state.choiceOf(id('b')).turn], [90, 90]);
+    // A line that is none yet is added, as before.
+    await h.tapInView('s1', 'c');
+    expect(stored(), ['a', 'b', 'c']);
+    expect(_key('member-card'), findsNothing);
+    expect(h.viewport.previewChosenBodyIds, isEmpty);
+    await press(h, 'fabrication-done');
+  });
+
+  testWidgets('from the menu of a member in the tree', (tester) async {
+    final h = await begin(tester);
+    await press(h, 'fabrication-whole-sketch');
+    await press(h, 'fabrication-done');
+    await h.showTree();
+    Finder row(String text) => find.descendant(of: find.byType(AssemblyTreeView), matching: find.textContaining(text));
+    await tester.tap(row('Bodies'));
+    await h.settle();
+    await tester.tap(row('Fabrication 1').first);
+    await h.settle();
+    await tester.tap(row('SHS 50x50x3 (2)'));
+    await h.settle();
+    await press(h, 'tree-bar-more');
+    await tester.tap(find.text('Change Member'));
+    await h.until(() => _key('member-card').evaluate().isNotEmpty);
+    expect(lit(h), {'b'});
+    await press(h, 'frame-card-close');
+    await press(h, 'fabrication-cancel');
+  });
+
+  testWidgets('from what is offered with members selected', (tester) async {
+    final h = await begin(tester);
+    await press(h, 'fabrication-whole-sketch');
+    await press(h, 'fabrication-done');
+    await h.pick(SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'frame-1#${id('b')}', id: 1));
+    expect(_key('selection-feature-Change Member'), findsOneWidget);
+    await h.pick(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'frame-1#${id('c')}', id: 1));
+    await press(h, 'selection-feature-Change Members');
+    await h.until(() => _key('member-card').evaluate().isNotEmpty);
+    expect(lit(h), {'b', 'c'});
+    await press(h, 'frame-card-close');
+    await press(h, 'fabrication-cancel');
+  });
+
+  testWidgets('the cut list in the tool: rows light up members and the other way round, and it follows a change', (tester) async {
+    server.apiFeatures = ['sketch_3d', 'fabrications', 'cut_list'];
+    final h = await begin(tester);
+    expect(tester.widget<IconButton>(_key('fabrication-cut-list')).onPressed, isNull, reason: 'nothing to cut yet');
+    await h.tapInView('s1', 'a');
+    await h.tapInView('s1', 'b');
+    await press(h, 'fabrication-cut-list');
+    await h.until(() => _key('cut-item-1').evaluate().isNotEmpty);
+    expect(h.viewport.dots, isEmpty);
+    await h.tapInView('s1', 'c');
+    expect(stored(), ['a', 'b'], reason: 'a tap adds nothing while the list is read');
+    await h.tapInView('s1', 'b');
+    expect(tester.widget<Material>(find.ancestor(of: _key('cut-item-1'), matching: find.byType(Material)).first).color, isNot(Colors.transparent));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await h.settle();
+    expect(find.text('1 × SHS 50x50x3'), findsOneWidget);
+    await press(h, 'frame-card-close');
+    await press(h, 'fabrication-done');
+  });
+
+  testWidgets('the cut list of the part, from the Start menu', (tester) async {
+    server.apiFeatures = ['sketch_3d', 'fabrications', 'cut_list'];
+    final h = await begin(tester);
+    await press(h, 'fabrication-whole-sketch');
+    await press(h, 'fabrication-done');
+    await h.start();
+    await press(h, 'ribbon-tab-evaluate');
+    await press(h, 'start-tile-Cut list');
+    await h.until(() => _key('cut-item-1').evaluate().isNotEmpty);
+    expect(_key('start-fab'), findsNothing, reason: 'as with any panel');
+    await tester.tap(_key('cut-item-1'));
+    await h.settle();
+    expect({for (final e in h.viewport.selectedEntities) (e.kind, e.bodyId)},
+        {for (final l in ['a', 'b', 'c']) (SelectionEntityKind.body, 'frame-1#${id(l)}')});
+    h.viewport.onClearSelection!();
+    await h.settle();
+    expect(h.viewport.selectedEntities, isEmpty);
+    await h.pick(SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'frame-1#${id('b')}', id: 1));
+    expect(h.viewport.selectedEntities, hasLength(3));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await h.settle();
+    expect(_key('cut-list-panel'), findsNothing);
+    expect(h.viewport.selectedEntities, isEmpty);
+    expect(_key('start-fab'), findsOneWidget);
+  });
+
+  testWidgets('the gap of the whole frame', (tester) async {
+    withCorners();
+    final h = await begin(tester);
+    await press(h, 'fabrication-whole-sketch');
+    await press(h, 'fabrication-gap');
+    await tester.enterText(find.descendant(of: _key('fabrication-gap-box'), matching: find.byType(TextField)), '1.5');
+    await press(h, 'fabrication-gap-ok');
+    expect(FabricationState(server.frames.frames.values.single).gap, 1.5);
+    expect(find.text('Gap 1.5'), findsOneWidget);
+    await press(h, 'fabrication-done');
+  });
+
+  testWidgets('Select Other takes its first tap back: the line, or the card', (tester) async {
+    final h = await begin(tester);
+    await h.tapInView('s1', 'a');
+    h.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: line('a'));
+    await h.settle();
+    expect(lit(h), isEmpty);
+    expect(tester.widget<IconButton>(_key('fabrication-undo')).onPressed, isNull);
+    await h.tapInView('s1', 'b'); // Only closes the list of others.
+    await h.tapInView('s1', 'b');
+    await h.tapInView('s1', 'c');
+    await h.tapInView('s1', 'b');
+    await h.tapInView('s1', 'c');
+    h.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: line('c'));
+    await h.settle();
+    expect(lit(h), {'b'});
+    expect(stored(), ['b', 'c']);
+    await press(h, 'frame-card-close');
+    await h.tapInView('s1', 'c'); // Closes the list of others.
+    await press(h, 'fabrication-undo');
+    expect(stored(), ['b']);
+    await h.tapInView('s1', 'c');
+    h.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: line('c'));
+    await h.settle();
+    expect(stored(), ['b']);
+    expect(server.frames.frames.values.single['members'], isNot(contains(memberIdOf('s1/c'))));
+    await press(h, 'fabrication-done');
+  });
+
+  testWidgets('a part is unsaved while the server lacks what was asked for', (tester) async {
+    final h = await begin(tester);
+    bool unsaved() => tester.widget<PartToolbar>(find.byType(PartToolbar, skipOffstage: false)).hasUnsavedChanges;
+    expect(unsaved(), isFalse);
+    server.frames.before = (call) async => http.Response('gone', 502);
+    await h.tapInView('s1', 'a');
+    expect(server.frames.frames, isEmpty);
+    expect(unsaved(), isTrue);
+    await press(h, 'fabrication-cancel');
+    expect(unsaved(), isFalse);
+  });
+
+  testWidgets('the gap that is in the box is the one that is taken', (tester) async {
+    final h = await begin(tester);
+    await press(h, 'fabrication-whole-sketch');
+    final box = find.descendant(of: _key('fabrication-gap-box'), matching: find.byType(TextField));
+    for (final (typed, gap) in [(['2'], 2.0), (['', '2'], 2.0), (['5', '2'], 2.0), (['5', ''], 0.0)]) {
+      await press(h, 'fabrication-gap');
+      for (final t in typed) {
+        await tester.enterText(box, t);
+        await tester.pump();
+      }
+      await press(h, 'fabrication-gap-ok');
+      expect(FabricationState(server.frames.frames.values.single).gap, gap, reason: '$typed');
+    }
+    await press(h, 'fabrication-done');
   });
 }
