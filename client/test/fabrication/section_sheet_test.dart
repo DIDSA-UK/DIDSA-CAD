@@ -1,0 +1,129 @@
+import 'package:didsa_cad_client/api/fabrication_api.dart';
+import 'package:didsa_cad_client/fabrication/fabrication_state.dart';
+import 'package:didsa_cad_client/fabrication/section_sheet.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../sketch3d/fake_sketch_http.dart' show json;
+import 'fake_fabrications.dart';
+
+Finder _key(String key) => find.byKey(ValueKey(key));
+
+void main() {
+  late FakeFabrications server;
+  late bool down;
+  SectionChoice? chosen;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    server = FakeFabrications();
+    down = false;
+    chosen = null;
+  });
+
+  Future<void> open(WidgetTester tester, {Size size = const Size(390, 844), SectionChoice? current}) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.reset);
+    final api = FabricationApi(
+        httpClient: MockClient((r) async => down ? json({'detail': 'no'}, 500) : (await server.handle(r)) ?? http.Response('', 404)));
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => chosen = await showSectionSheet(context, api: api, current: current),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, String key) async {
+    await tester.ensureVisible(_key(key));
+    await tester.pumpAndSettle();
+    await tester.tap(_key(key));
+    await tester.pumpAndSettle();
+  }
+
+  String facts(WidgetTester tester) => tester.widget<Text>(_key('section-facts')).data!;
+
+  for (final size in const [Size(390, 844), Size(1280, 800), Size(360, 560)]) {
+    testWidgets('family, size, use, at $size', (tester) async {
+      await open(tester, size: size);
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(_key('section-family-ipe'), 60, scrollable: find.descendant(of: _key('section-families'), matching: find.byType(Scrollable)));
+      await tap(tester, 'section-family-ipe');
+      await tap(tester, 'section-size-ipe-IPE 100');
+      expect(tester.widget<Text>(_key('section-chosen')).data, 'IPE 100');
+      expect(facts(tester), contains('kg/m'));
+      await tap(tester, 'section-use');
+      expect(chosen!.section.key, 'IPE 100');
+      expect(chosen!.material!.name, 'S235JR Steel');
+    });
+  }
+
+  testWidgets('the one used last is chosen: one tap goes on', (tester) async {
+    await open(tester);
+    await tester.enterText(_key('section-search'), '50x50x3');
+    await tester.pumpAndSettle();
+    await tap(tester, 'section-size-shs_cold-SHS 50x50x3');
+    await tap(tester, 'section-use');
+    final first = chosen;
+    expect(first!.section.name, 'SHS 50x50x3');
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(_key('section-recent-0'), findsOneWidget);
+    await tap(tester, 'section-use');
+    expect(chosen, first);
+  });
+
+  testWidgets('a favourite is there the next time', (tester) async {
+    await open(tester);
+    await tap(tester, 'section-favourite');
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(chosen, isNull);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(_key('section-favourite-0'), findsOneWidget);
+  });
+
+  testWidgets('a material the family is not sold in is offered after those it is', (tester) async {
+    await open(tester);
+    await tap(tester, 'section-material');
+    expect(find.text('Sold in'), findsOneWidget);
+    await tap(tester, 'section-material-seed-s355j2h-steel');
+    await tap(tester, 'section-use');
+    expect(chosen!.material!.materialId, 'seed-s355j2h-steel');
+  });
+
+  testWidgets('a typed size: drawn, refused with the reason, then used', (tester) async {
+    await open(tester);
+    await tap(tester, 'section-type');
+    await tester.enterText(_key('section-dim-h'), '60');
+    await tester.enterText(_key('section-dim-t'), '40');
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(find.text('The wall is too thick to leave a hole.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(_key('section-use')).onPressed, isNull);
+    await tester.enterText(_key('section-dim-t'), '4');
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    await tap(tester, 'section-use');
+    expect(chosen!.section.name, 'RHS 60x50x4');
+    expect(chosen!.section.source, 'typed');
+    expect(chosen!.section.dims, {'h': 60, 'b': 50, 't': 4, 'ro': 8, 'ri': 4});
+  });
+
+  testWidgets('no server: says so, and Try again reads it', (tester) async {
+    down = true;
+    await open(tester);
+    expect(_key('section-use'), findsNothing);
+    down = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(_key('section-use'), findsOneWidget);
+  });
+}

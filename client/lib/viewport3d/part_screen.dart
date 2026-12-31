@@ -102,7 +102,14 @@ import 'create_plane_context_sheet.dart';
 import 'create_plane_geometry_3d.dart';
 import 'create_plane_panel.dart';
 import 'curve_panel.dart';
+import '../api/fabrication_api.dart';
 import '../api/sketch_3d_api.dart';
+import '../fabrication/fabrication_panel.dart';
+import '../fabrication/fabrication_state.dart';
+import '../fabrication/fabrication_tool.dart';
+import '../fabrication/frame_lines.dart';
+import '../fabrication/section_preferences.dart';
+import '../fabrication/section_sheet.dart';
 import '../sketch3d/part_shapes.dart' show PartPlane;
 import '../sketch3d/sketch_3d_state.dart' show originId;
 import '../sketch3d/sketch_3d_geometry.dart';
@@ -250,6 +257,7 @@ enum _PathPickerTarget { sweep, sweptSurface }
 /// drift out of sync about which Feature types can seed a Mirror/Pattern.
 const _bodyProducingFeatureTypes = {
   'extrude',
+  'fabrication',
   'revolve',
   'sweep',
   'loft',
@@ -424,6 +432,7 @@ class PartScreen extends StatefulWidget {
 
   /// Overridable for tests: the calls of the 3D sketcher.
   final Sketch3DApi Function()? sketch3DApiFactory;
+  final FabricationApi Function()? fabricationApiFactory;
 
   /// Native Load: when set, [_loadPart] opens this existing Part (via
   /// [DocumentApiClient.getPart]) instead of the default "always start
@@ -548,6 +557,7 @@ class PartScreen extends StatefulWidget {
     this.documentApi,
     this.sketchApiFactory,
     this.sketch3DApiFactory,
+    this.fabricationApiFactory,
     this.initialPartId,
     this.initialHiddenFeatureIds = const [],
     this.initialSectionPlanes = const [],
@@ -1485,7 +1495,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Bodies section and [SelectionListDrawer] - see `body_naming.dart`.
   /// Recomputed on every build; cheap (a handful of Bodies/Features at
   /// most) and always needs to reflect the latest [_features]/[_bodies].
-  Map<String, String> get _bodyNames => bodyDisplayNames(_features, _computedBodyIds);
+  Map<String, String> get _bodyNames {
+    if (!identical(_bodyNamesFrom.$1, _features) || !identical(_bodyNamesFrom.$2, _bodies)) {
+      _bodyNamesFrom = (_features, _bodies);
+      _bodyNamesHeld = bodyDisplayNames(_features, _computedBodyIds, names: {
+        for (final b in _bodies)
+          if (b.name case final name?) b.bodyId: name,
+      });
+    }
+    return _bodyNamesHeld;
+  }
+
+  Map<String, String> _bodyNamesHeld = const {};
+  (List<FeatureDto>?, List<BodyMeshDto>?) _bodyNamesFrom = (null, null);
 
   /// [_bodyNames]'s Surfaces-section counterpart - "Surface 1"/"Surface 2"...
   /// display names for [_computedSurfaceIds], same shared naming/ordering
@@ -2462,6 +2484,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           hidden: nowHidden,
           isSurface: body.isSurface,
           isCurve: body.isCurve,
+          meshKey: body.meshKey,
+          name: body.name,
         ),
       );
     }
@@ -2481,6 +2505,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   bool get _sketchPicksActive =>
       _sketchPickerActive ||
       _wrap.pickingSketch ||
+      _fabrication.active ||
       _surfaceSketchPickerActive ||
       _revolveSketchPickerActive ||
       _sweepSketchPickerActive ||
@@ -3196,6 +3221,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _chamferActive ||
       _revolveActive ||
       _wrap.active ||
+      _fabrication.active ||
       _sweepActive ||
       _loftActive ||
       _planarSurfaceActive ||
@@ -3243,6 +3269,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           !_filletActive &&
           !_chamferActive &&
           !_revolveActive &&
+          !_fabrication.active &&
           !_sweepActive &&
           !_loftActive &&
           !_planarSurfaceActive &&
@@ -3289,6 +3316,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       !_chamferActive &&
       !_revolveActive &&
       !_wrap.active &&
+      !_fabrication.active &&
       !_sweepActive &&
       !_loftActive &&
       !_planarSurfaceActive &&
@@ -3434,6 +3462,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _chamferActive ||
       _revolveActive ||
       _wrap.active ||
+      _fabrication.active ||
       _sweepActive ||
       _loftActive ||
       _planarSurfaceActive ||
@@ -3639,6 +3668,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     if (_sending case final sending?) {
       sending.tapped(entity, _focusStack?.currentOccurrencePath ?? const []);
+      return;
+    }
+    if (_fabrication.active) {
+      _onFabricationTap(entity);
       return;
     }
     if (_tryHandleSketch3DTap(entity)) return;
@@ -4259,6 +4292,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _onBoxSelect(List<SelectionEntityRef> entities, {bool crossing = false, bool additive = false}) {
     if (_sending case final sending?) return sending.boxed(entities, _focusStack?.currentOccurrencePath ?? const []);
     if (_extrudePick != null) return; // One face or one direction, by a tap.
+    if (_fabrication.active) return _onFabricationBox(entities);
     entities = [for (final e in entities) if (!_isOf3DSketch(e)) e];
     if (_wrap.active) {
       // Wrap takes one face: a box round several picks none of them.
@@ -4354,6 +4388,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     if (_extrudePick != null) return; // Body picking is paused, the picks made so far with it.
+    if (_fabrication.active) return; // What is lit are the members.
     _gathering = const {};
     setState(() {
       // Pattern/Mirror scoping Phase 2: unlike every other flow here,
@@ -12586,6 +12621,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _api.insertBeforeProvider = _insertBeforeFor;
     _sketchApi = widget.sketchApiFactory?.call() ?? SketchApiClient();
     _sketch3DApi = (widget.sketch3DApiFactory?.call() ?? Sketch3DApi())..insertBeforeProvider = _insertBeforeFor;
+    _fabricationApi = (widget.fabricationApiFactory?.call() ?? FabricationApi())..insertBeforeProvider = _insertBeforeFor;
+    _fabrication.addListener(_onFabricationChanged);
     _storageService = widget.storageService ?? createStorageService();
     _assemblyDocumentClient = widget.assemblyDocumentClient ??
         AssemblyDocumentClient(storageService: _storageService, documentApiClient: _api);
@@ -13863,6 +13900,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           documentApi: widget.documentApi,
           sketchApiFactory: widget.sketchApiFactory,
           sketch3DApiFactory: widget.sketch3DApiFactory,
+          fabricationApiFactory: widget.fabricationApiFactory,
           storageService: widget.storageService,
           assemblyDocumentClient: widget.assemblyDocumentClient,
           canPersistFilePathForReuse: widget.canPersistFilePathForReuse,
@@ -14047,6 +14085,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           documentApi: widget.documentApi,
           sketchApiFactory: widget.sketchApiFactory,
           sketch3DApiFactory: widget.sketch3DApiFactory,
+          fabricationApiFactory: widget.fabricationApiFactory,
           storageService: widget.storageService,
           assemblyDocumentClient: widget.assemblyDocumentClient,
           canPersistFilePathForReuse: widget.canPersistFilePathForReuse,
@@ -14102,6 +14141,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           documentApi: widget.documentApi,
           sketchApiFactory: widget.sketchApiFactory,
           sketch3DApiFactory: widget.sketch3DApiFactory,
+          fabricationApiFactory: widget.fabricationApiFactory,
           storageService: widget.storageService,
           assemblyDocumentClient: widget.assemblyDocumentClient,
           canPersistFilePathForReuse: widget.canPersistFilePathForReuse,
@@ -14357,6 +14397,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (editDone != null && !editDone.isCompleted) editDone.complete(false);
     _api.insertBeforeProvider = null;
     _sketch3DApi.close();
+    _fabrication.dispose();
+    _fabricationApi.close();
     _viewportHoverThrottle.dispose();
     _treeHover.dispose();
     _viewportHoverPath.dispose();
@@ -15996,6 +16038,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final updatedLines = <String, List<LineDto>>{};
     final updatedArcs = <String, List<ArcDto>>{};
     final updatedPoints = <String, List<PointDto>>{};
+    final patternCount2 = <String, int>{};
     for (final feature in _features) {
       if (feature.sketch3D?.state case final state? when state.points.isNotEmpty) updated[feature.id] = sketch3DGeometry(state);
       final sketchId = feature.sketchId;
@@ -16050,6 +16093,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         // before converting to 3D geometry - see expandPatternMirrorDtos's
         // own doc comment.
         final patternInstances = await _sketchApi.listPatternInstances(sketchId);
+        for (final p in patternInstances) {
+          patternCount2[p.id] = p.count2;
+        }
         final mirrorInstances = await _sketchApi.listMirrorInstances(sketchId);
         final (points, lines, circles, arcs, ellipses, ellipseArcs) = expandPatternMirrorDtos(
           points: rawPoints,
@@ -16087,6 +16133,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _linesByFeatureId = updatedLines;
       _arcsByFeatureId = updatedArcs;
       _pointsByFeatureId = updatedPoints;
+      _sketchPatternCount2 = patternCount2;
       _recomputeVisibleSketchGeometries();
     });
   }
@@ -18441,6 +18488,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await _sweepSelectedFeature();
       case FeaturePickerAction.wrap:
         await _wrapSelectedFeature();
+      case FeaturePickerAction.fabrication:
+        await _startFabrication();
       case FeaturePickerAction.loft:
         _loftSelectedFeature();
       case FeaturePickerAction.planarSurface:
@@ -18873,6 +18922,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       (_revolveActive || _revolveSketchPickerActive, 'Revolve'),
       (_sweepActive || _sweepSketchPickerActive, 'Sweep'),
       (_wrap.active || _wrap.pickingSketch, 'Wrap'),
+      (_fabrication.active, 'Fabrication'),
       (_loftActive || _loftSketchPickerActive, 'Loft'),
       (_revolveSurfaceActive || _revolveSurfaceSketchPickerActive, 'Revolve Surface'),
       (_sweptSurfaceActive || _sweptSurfaceSketchPickerActive, 'Swept Surface'),
@@ -19809,10 +19859,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _openSketchWithAnimation(feature);
       if (!mounted) return;
       await _endRollback();
+      await _storeFabricationUps();
     } else if (feature.type == 'sketch_3d') {
       await _openSketch3DForEdit(feature);
       if (!mounted) return;
       await _endRollback();
+      await _storeFabricationUps();
     } else if (feature.type == 'extrude') {
       // Rollback is ended by _confirmExtrude/_cancelExtrude instead, once
       // the panel actually closes - it must stay engaged for the panel's
@@ -19848,6 +19900,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     } else if (feature.type == 'wrap') {
       // Rollback is ended by _confirmWrap/_cancelWrap.
       final opened = await _openWrapPanelForEdit(feature);
+      if (!opened) await _endRollback();
+    } else if (feature.type == 'fabrication') {
+      // Rollback is ended by _confirmFabrication/_cancelFabrication.
+      final opened = await _openFabricationForEdit(feature);
       if (!opened) await _endRollback();
     } else if (feature.type == 'sweep') {
       // Rollback is ended by _confirmSweep/_cancelSweep instead - mirrors
@@ -20841,6 +20897,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         ].join('\n');
     final n = primaryIds.length;
     final m = dependentIds.length;
+    final losing = _framesLosingMembers({...primarySet, ...dependentIds});
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -20850,7 +20907,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             '${m == 0 ? 'This will permanently delete:' : 'Deleting $n feature${n == 1 ? '' : 's'} will also remove '
                 '$m dependent feature${m == 1 ? '' : 's'}.'}\n\n'
             '${namesFor(primarySet)}'
-            '${m == 0 ? '' : '\n\nDependent features:\n${namesFor(dependentIds)}'}',
+            '${m == 0 ? '' : '\n\nDependent features:\n${namesFor(dependentIds)}'}'
+            '${losing.isEmpty ? '' : '\n\n${losing.join('\n')}'}',
           ),
         ),
         actions: [
@@ -21042,6 +21100,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       showWrap: isSketchFeature,
       canWrap: isSketchFeature && wrapDisabledReason == null,
       wrapDisabledReason: wrapDisabledReason,
+      showFabrication: (isSketchFeature || feature.type == 'sketch_3d') && _serverLists('fabrications'),
       showRedefineOrientation: isSketchFeature,
       showSurface: isSketchFeature,
       showPattern: showPatternOrMirror,
@@ -21083,6 +21142,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case FeatureContextMenuAction.wrap:
         _wrap.pendingFaceRef = null;
         await _proceedToSketchConsumingFeature(feature, _ProfilePickerTarget.wrap);
+      case FeatureContextMenuAction.fabrication:
+        await _startFabrication(wholeSketch: feature);
       case FeatureContextMenuAction.redefineOrientation:
         await _redefineSketchOrientation(feature);
       case FeatureContextMenuAction.surface:
@@ -22420,6 +22481,287 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     await _endRollback();
     if (!restored && mounted) _showSnack(WrapTool.notRestoredMessage);
   }
+
+  // --- Fabrication (docs/fabrications-worker-briefs.md, brief D) --------------
+  // Members along lines of sketches and straight edges of bodies. The frame, its undo and the calls are [FabricationTool]'s; here are the way
+  // in, what a tap is on, the members' meshes and the way out. As for Wrap, the pickable mesh ([_bodies]) leaves the frame out for the whole
+  // run and the members are drawn over it, so a tap goes through a member to the line in it.
+
+  late final FabricationApi _fabricationApi;
+  late final FabricationTool _fabrication = FabricationTool(
+    api: _fabricationApi,
+    onMade: (id) => _rollbackExcludedFeatureIds.add(id), // Its set is another one for each part.
+    onTaken: _refreshFabricationMembers,
+    findMade: (partId, sourceIds) async => [
+      for (final f in await _api.listFeatures(partId))
+        if (f.fabrication case final frame? when frame.state.sources.any((s) => sourceIds.contains(s.id))) frame,
+    ].firstOrNull,
+    delete: _api.deleteFeature,
+  );
+
+  /// The members as the server built them last.
+  List<BodyMeshDto> _fabricationBodies = const [];
+  Set<SelectionEntityRef>? _entitiesBeforeFabrication;
+
+  /// Of every pattern in the 2D sketches: a frame names a copy by row and column ([steadyLineId]).
+  Map<String, int> _sketchPatternCount2 = const {};
+
+  FrameLines? _frameLinesHeld;
+
+  /// The lines in view that can be members.
+  FrameLines get _frameLines {
+    final held = _frameLinesHeld;
+    if (held != null && identical(held.sketches, _visibleSketchGeometries) && identical(held.count2, _sketchPatternCount2)) return held;
+    return _frameLinesHeld = FrameLines(
+      sketches: _visibleSketchGeometries,
+      sketchIds: {
+        for (final f in _features)
+          if (f.sketchId case final id?) f.id: id,
+      },
+      count2: _sketchPatternCount2,
+    );
+  }
+
+  /// Edges, and every kind of sketch line, also those that cannot be a member: a tap on one says why.
+  static const _fabricationSelectionFilter = SelectionFilterState(
+    vertex: false,
+    edge: true,
+    face: false,
+    body: false,
+    sketchPoint: false,
+    sketchLine: true,
+    sketchCircle: true,
+    sketchText: false,
+    plane: false,
+    component: false,
+  );
+
+  FrameLine? _frameLineOf(SelectionEntityRef entity) => switch (entity.kind) {
+        SelectionEntityKind.sketchLine => _frameLines.lineOf(entity),
+        SelectionEntityKind.edge when entity.occurrenceId.isEmpty && isStraightEdge(_edgeSegments(entity.bodyId, entity.id)) =>
+          FrameLine.ofEdge(bodyId: entity.bodyId, edge: entity.id),
+        _ => null,
+      };
+
+  bool _fabricationTakes(SelectionEntityRef entity) => _frameLineOf(entity) != null;
+
+  /// The Add menu's Fabrication, and that of a sketch's own menu ([wholeSketch]).
+  Future<void> _startFabrication({FeatureDto? wholeSketch}) async {
+    if (_part == null || _busy) return;
+    final lines = [for (final e in _selectedEntities) if (_frameLineOf(e) case final line?) line];
+    final section = await showSectionSheet(context, api: _fabricationApi);
+    if (section == null || !mounted || _part == null || _anyToolOpen) return;
+    _exitAllPickerAndSelectModes();
+    _openFabrication(section);
+    if (wholeSketch != null) {
+      _takeWholeSketch(wholeSketch.id);
+    } else if (lines.isNotEmpty) {
+      _changeFabrication(_fabrication.state.withLines(lines, section, _fabrication.newId));
+    }
+  }
+
+  void _openFabrication(SectionChoice section, {FabricationAnswer? edit}) {
+    _entitiesBeforeFabrication = edit == null ? const {} : _selectedEntities;
+    setState(() {
+      _selectionMode = true;
+      _toolbarOpen = false;
+      _featureTreeVisible = false;
+      _selectionFilterOverrides.push(_fabricationSelectionFilter);
+      _fabricationBodies = const [];
+      _fabrication.open(_focusPartId, section, edit: edit);
+      // Hidden sketches show while lines are picked.
+      _refreshVisibilityDisplay();
+      _selectedEntities = _frameLines.entitiesOf(_fabrication.state);
+    });
+  }
+
+  Future<bool> _openFabricationForEdit(FeatureDto feature) async {
+    final frame = feature.fabrication;
+    if (frame == null) return false;
+    // Taps go on with the section of the line that came last.
+    final last = frame.state.sources.lastOrNull;
+    var section = (last == null ? frame.state.sections.lastOrNull : frame.state.sectionByKey(last.section))?.choice;
+    section ??= (await SectionPreferences.load()).last;
+    if (!mounted) return false;
+    section ??= await showSectionSheet(context, api: _fabricationApi);
+    if (section == null || !mounted) return false;
+    _openFabrication(section, edit: frame);
+    await _beginRollback({feature.id});
+    if (mounted) await _refreshFabricationMembers();
+    return true;
+  }
+
+  void _onFabricationChanged() {
+    if (!mounted || !_fabrication.active) return;
+    setState(() => _selectedEntities = _frameLines.entitiesOf(_fabrication.state));
+  }
+
+  bool _changeFabrication(FabricationState next) {
+    if (!_fabrication.change(next)) return false;
+    _markPartDirty();
+    return true;
+  }
+
+  Future<void> _refreshFabricationMembers() async {
+    final featureId = _fabrication.featureId;
+    final partId = _fabrication.partId;
+    if (featureId == null || partId == null || !mounted) return;
+    var members = const <BodyMeshDto>[];
+    if (_fabrication.answer?.members.isNotEmpty ?? false) {
+      try {
+        members = [
+          for (final body in await _api.getPartMesh(
+            partId,
+            rollbackExcludedFeatureIds: _rollbackExcludedFeatureIds.where((id) => id != featureId).toList(),
+            meshQuality: _meshQuality,
+          ))
+            if (baseFeatureId(body.bodyId) == featureId) body,
+        ];
+      } on ApiException catch (e) {
+        // The next change draws them.
+        if (mounted) setState(() => _errorMessage = e.message);
+        return;
+      }
+    }
+    if (!mounted || _fabrication.featureId != featureId) return;
+    setState(() => _fabricationBodies = members);
+  }
+
+  void _onFabricationTap(SelectionEntityRef entity) {
+    if (_fabrication.closing) return;
+    final line = _frameLineOf(entity);
+    if (line == null) {
+      final why = switch (entity.kind) {
+        SelectionEntityKind.sketchArc || SelectionEntityKind.sketchEllipseArc => 'An arc can not be a member: members are straight',
+        SelectionEntityKind.sketchCircle ||
+        SelectionEntityKind.sketchEllipse ||
+        SelectionEntityKind.sketchSpline =>
+          'A curve can not be a member: members are straight',
+        SelectionEntityKind.sketchLine => 'A construction line can not be a member',
+        SelectionEntityKind.edge when entity.occurrenceId.isNotEmpty => 'A member takes a line or an edge of the part being edited',
+        SelectionEntityKind.edge => 'That edge is curved: members are straight',
+        _ => null,
+      };
+      if (why != null) _fabrication.say(why);
+      return;
+    }
+    final state = _fabrication.state;
+    if (_fabrication.pickingSketch) {
+      if (line.sketchFeatureId case final sketch?) {
+        _fabrication.setPickingSketch(false);
+        _takeWholeSketch(sketch);
+      } else {
+        _fabrication.say('That is an edge: tap a line of a sketch');
+      }
+      return;
+    }
+    _changeFabrication(LinesTaken(state.sources).takes(line)
+        ? state.withoutLine(line)
+        : state.withLines([line], _fabrication.section!, _fabrication.newId));
+  }
+
+  /// A box adds the sketch lines in it. The edges only when there is no such line: round a sketch on a body it would take both.
+  void _onFabricationBox(List<SelectionEntityRef> entities) {
+    if (_fabrication.closing) return;
+    final lines = [for (final e in entities) if (_frameLineOf(e) case final line?) line];
+    final ofSketches = [for (final line in lines) if (line.sketchFeatureId != null) line];
+    _changeFabrication(
+        _fabrication.state.withLines(ofSketches.isEmpty ? lines : ofSketches, _fabrication.section!, _fabrication.newId));
+  }
+
+  bool _sketchTakenWhole(String sketchFeatureId) {
+    final state = _fabrication.state;
+    return state.wholeSourceOf(sketchFeatureId) != null &&
+        _frameLines.linesOf(sketchFeatureId).every(LinesTaken(state.sources).takes);
+  }
+
+  bool get _oneSketchTaken {
+    final sketches = _frameLines.sketchesWithLines;
+    return sketches.length == 1 && _sketchTakenWhole(sketches.single);
+  }
+
+  void _onWholeSketchPressed() {
+    final sketches = _frameLines.sketchesWithLines;
+    if (_fabrication.pickingSketch || sketches.length > 1) {
+      _fabrication.setPickingSketch(!_fabrication.pickingSketch);
+    } else if (sketches.length == 1) {
+      final sketch = sketches.single;
+      if (!_oneSketchTaken) return _takeWholeSketch(sketch);
+      _changeFabrication(_fabrication.state
+          .withoutSketch(_frameSketch(sketch), memberIds: _frameLines.linesOf(sketch).map((line) => line.memberId)));
+    }
+  }
+
+  FrameSketch _frameSketch(String featureId) => (featureId: featureId, sketchId: _featureById(featureId)?.sketchId);
+
+  void _takeWholeSketch(String featureId) {
+    if (_frameLines.linesOf(featureId).isEmpty) return _fabrication.say('That sketch has no straight line for a member');
+    if (_sketchTakenWhole(featureId)) return _fabrication.say('Every line of that sketch is in the frame');
+    _changeFabrication(_fabrication.state.withWholeSketch(_frameSketch(featureId), _fabrication.section!, _fabrication.newId));
+  }
+
+  Future<void> _changeFabricationSection() async {
+    final section = await showSectionSheet(context, api: _fabricationApi, current: _fabrication.section);
+    if (section != null && mounted && _fabrication.active) _fabrication.setSection(section);
+  }
+
+  /// Done: stays open, with what went wrong, when the server does not have the frame as it is.
+  Future<void> _confirmFabrication() async {
+    if (await _fabrication.finish() && mounted) await _leaveFabrication();
+  }
+
+  Future<void> _cancelFabrication() async {
+    if (await _fabrication.cancel() && mounted) await _leaveFabrication();
+  }
+
+  Future<void> _leaveFabrication() async {
+    await _runGuarded(_refreshFeatures, marksDirty: false);
+    if (!mounted) return;
+    setState(() {
+      _fabrication.close();
+      _selectedEntities = _entitiesBeforeFabrication ?? {};
+      _entitiesBeforeFabrication = null;
+      _featureTreeVisible = false;
+      _selectionFilterOverrides.pop();
+      _refreshVisibilityDisplay();
+    });
+    await _endRollback();
+    // Until the part's own mesh has them.
+    if (mounted) setState(() => _fabricationBodies = const []);
+  }
+
+  /// A line drawn in a sketch that a frame takes whole stands as the server chose. Sending the frame back keeps it so when the line is leant
+  /// over later.
+  Future<void> _storeFabricationUps() async {
+    final frames = [
+      for (final f in _features)
+        if (f.fabrication case final frame? when frame.unsavedUp && !_rollbackExcludedFeatureIds.contains(f.id)) frame,
+    ];
+    if (frames.isEmpty || !mounted) return;
+    final partId = _focusPartId;
+    await _runGuarded(() async {
+      for (final frame in frames) {
+        await _fabricationApi.putState(partId, frame.id, frame.state);
+      }
+      await _refreshFeatures();
+    });
+  }
+
+  /// For the question before a delete: the frames that stay but lose members, because a sketch or a body they stand on goes.
+  List<String> _framesLosingMembers(Set<String> going) {
+    final sketchIds = {
+      for (final f in _features)
+        if (going.contains(f.id))
+          if (f.sketchId case final id?) id,
+    };
+    return [
+      for (final (i, f) in _features.indexed)
+        if (f.fabrication case final frame? when !going.contains(f.id))
+          if (frame.membersLostWith(going, sketchIds: sketchIds) case final lost when lost > 0)
+            '${featureDisplayName(_features, i)} stays, but loses $lost of its ${frame.members.length} members',
+    ];
+  }
+
 
   // --- Phase 1 surfacing package: Planar Surface -----------------------------
   // The simplest of the five: no Boss/Cut, no target-body picking, no field
@@ -28900,7 +29242,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (toDeleteIds.contains(_features[i].id)) featureDisplayName(_features, i),
     ];
 
-    final confirmed = await showCascadeDeleteDialog(context, namesToDelete);
+    final confirmed = await showCascadeDeleteDialog(context, namesToDelete, notes: _framesLosingMembers({...toDeleteIds, feature.id}));
     if (!confirmed || !mounted) return;
 
     await _runGuarded(() async {
@@ -29408,6 +29750,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // The live part's rows go to [_onLiveTreeRowTap]; a read-only feature row under another part lands here.
       case AssemblyRowKind.originFolder:
       case AssemblyRowKind.bodiesFolder:
+      case AssemblyRowKind.bodyGroup:
       case AssemblyRowKind.planesFolder:
       case AssemblyRowKind.surfacesFolder:
       case AssemblyRowKind.curvesFolder:
@@ -29480,6 +29823,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // The live part's rows have their own handlers (P2).
       case AssemblyRowKind.originFolder:
       case AssemblyRowKind.bodiesFolder:
+      case AssemblyRowKind.bodyGroup:
       case AssemblyRowKind.planesFolder:
       case AssemblyRowKind.surfacesFolder:
       case AssemblyRowKind.curvesFolder:
@@ -29516,6 +29860,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // The live part's rows have their own handlers (P2).
       case AssemblyRowKind.originFolder:
       case AssemblyRowKind.bodiesFolder:
+      case AssemblyRowKind.bodyGroup:
       case AssemblyRowKind.planesFolder:
       case AssemblyRowKind.surfacesFolder:
       case AssemblyRowKind.curvesFolder:
@@ -32671,9 +33016,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       CadShortcut.cancel: _onEscapeKey,
       CadShortcut.confirm: _toolPanelKeys.confirm,
       CadShortcut.delete: _deleteKeyAction,
-      CadShortcut.undo: _lens == AssemblyLens.assembly && _componentTransformUndoStack.isNotEmpty && !_busy
+      CadShortcut.undo: _fabrication.active
+          ? (_fabrication.canUndo ? _fabrication.undo : null)
+          : _lens == AssemblyLens.assembly && _componentTransformUndoStack.isNotEmpty && !_busy
           ? () => unawaited(_undoLastAssemblyAction())
           : null,
+      CadShortcut.redo: _fabrication.active && _fabrication.canRedo ? _fabrication.redo : null,
       CadShortcut.save: idle(() => unawaited(_saveNativeFile())),
       CadShortcut.saveAs: idle(() => unawaited(_saveAsNativeFile())),
       CadShortcut.open: idle(() => unawaited(_onOpenPressed())),
@@ -32835,6 +33183,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         _chamferActive ||
                         _revolveActive ||
                         _wrap.active ||
+                        _fabrication.active ||
                         _sweepActive ||
                         _loftActive ||
                         _planarSurfaceActive ||
@@ -33221,6 +33570,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             feature('Sweep', 'feature_sweep', FeaturePickerAction.sweep),
             feature('Wrap', 'feature_wrap', FeaturePickerAction.wrap),
             feature('Loft', 'feature_loft', FeaturePickerAction.loft),
+            if (_serverLists('fabrications')) feature('Fabrication', 'feature_fabrication', FeaturePickerAction.fabrication),
           ]),
           RibbonGroup([
             feature('Fillet', 'feature_fillet', FeaturePickerAction.fillet),
@@ -33524,6 +33874,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                     !_chamferActive &&
                     !_revolveActive &&
                     !_wrap.active &&
+                    !_fabrication.active &&
                     !_sweepActive &&
                     !_loftActive &&
                     !_mirrorActive &&
@@ -34063,6 +34414,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final bodyIds = _computedBodyIds.toSet();
     final surfaceIds = _computedSurfaceIds.toSet();
     final curveIds = _computedCurveIds.toSet();
+    final frames = {
+      for (final (i, f) in features.indexed)
+        if (f.type == 'fabrication') f.id: (id: f.id, label: featureDisplayName(features, i)),
+    };
     return AssemblyLivePart(
       key,
       features: [
@@ -34080,7 +34435,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           ),
       ],
       // In the order of the display names (a LinkedHashMap: "Body 2" before "Body 10").
-      bodies: [for (final id in bodyNames.keys.where(bodyIds.contains)) item(id, bodyNames)],
+      bodies: [
+        for (final id in bodyNames.keys.where(bodyIds.contains))
+          switch (frames[baseFeatureId(id)]) {
+            null => item(id, bodyNames),
+            final group => AssemblyLiveItem(id, bodyNames[id]!, hidden: _bodies.any((b) => b.bodyId == id && b.hidden), group: group),
+          },
+      ],
       surfaces: [for (final id in surfaceNames.keys.where(surfaceIds.contains)) item(id, surfaceNames)],
       curves: [for (final id in curveNames.keys.where(curveIds.contains)) item(id, curveNames)],
       hiddenOriginItems: {for (final id in _hiddenOriginItems) id.toLowerCase()},
@@ -35587,7 +35948,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // preview overlay is currently live; see
                   // `docs/live-preview-pattern.md` if a concurrent live-edit
                   // flow combination is ever actually needed.
-                  previewExtraBodies: _wrap.extraBodies,
+                  previewExtraBodies: _fabricationBodies.isNotEmpty ? _fabricationBodies : _wrap.extraBodies,
+                  previewExtraEdges: _fabricationBodies.isNotEmpty,
+                  hoverTakes: _fabrication.active ? _fabricationTakes : null,
                   previewOverlayBodyId: _wrap.active
                       ? _wrap.overlayBodyId
                       : _filletActive
@@ -36663,6 +37026,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       onChanged: _onWrapValuesChanged,
                       onConfirm: _confirmWrap,
                       onCancel: _cancelWrap,
+                    ),
+                  ),
+                if (_fabrication.active)
+                  Positioned.fill(
+                    key: const ValueKey('fabrication-panel-slot'),
+                    child: FabricationPanel(
+                      tool: _fabrication,
+                      onSection: () => unawaited(_changeFabricationSection()),
+                      onWholeSketch: _frameLines.sketchesWithLines.isEmpty ? null : _onWholeSketchPressed,
+                      wholeSketchTaken: _oneSketchTaken,
+                      onDone: () => unawaited(_confirmFabrication()),
+                      onCancel: () => unawaited(_cancelFabrication()),
                     ),
                   ),
                 if (_sweepActive)

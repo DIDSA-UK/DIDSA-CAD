@@ -2479,6 +2479,7 @@ class _TreeRowState extends State<_TreeRow> {
         // X7: Origin has its own look (the axes' glyph, as Fusion's and SOLIDWORKS' origin), the other folders the plain folder.
         AssemblyRowKind.originFolder => _originFolderIcon,
         AssemblyRowKind.bodiesFolder ||
+        AssemblyRowKind.bodyGroup ||
         AssemblyRowKind.planesFolder ||
         AssemblyRowKind.surfacesFolder ||
         AssemblyRowKind.curvesFolder =>
@@ -2512,6 +2513,8 @@ class _TreeRowState extends State<_TreeRow> {
       case AssemblyRowKind.surfacesFolder:
       case AssemblyRowKind.curvesFolder:
         return Icon(Icons.folder_outlined, size: size, color: colour);
+      case AssemblyRowKind.bodyGroup:
+        return SvgIcon(assemblyTreeFeatureAsset('fabrication'), size: size, color: colour);
       case AssemblyRowKind.body:
         return SvgIcon('assets/icons/viewport/selection_body.svg', size: size, color: colour);
       case AssemblyRowKind.surface:

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../config.dart';
+import '../fabrication/fabrication_state.dart' show FabricationAnswer;
 import 'import_assembly_dto.dart';
 import 'sketch_3d_api.dart' show Sketch3DAnswer;
 import 'part_mesh_store.dart';
@@ -1331,6 +1332,9 @@ class FeatureDto {
   /// Only on a `"sketch_3d"` Feature: its points, lines and all else the server says about it. Its warnings are in [warnings] too, in words.
   final Sketch3DAnswer? sketch3D;
 
+  /// For a `fabrication`: all of it, as its own calls answer it.
+  final FabricationAnswer? fabrication;
+
   /// Boolean family, Subtract/Common - only present on a `"boolean"`
   /// Feature: which Bodies (1+ ids, the backend's `BooleanFeature.tool_
   /// body_ids`) are folded into/against [targetBodyIds] (also 1+ entries
@@ -1588,6 +1592,7 @@ class FeatureDto {
     this.helixPitchPoints = const [],
     this.spring,
     this.sketch3D,
+    this.fabrication,
     this.toolBodyIds = const [],
     this.consumeToolBodies = true,
     this.targetBodyId,
@@ -1758,6 +1763,8 @@ class FeatureDto {
             ((json['tool_feature_id'] as String?) != null ? [json['tool_feature_id'] as String] : const []),
         warnings: json['type'] == 'sketch_3d'
             ? [for (final w in Sketch3DAnswer.fromJson(json).warnings) w.words]
+            : json['type'] == 'fabrication'
+            ? [for (final w in FabricationAnswer(json).warnings) w.message]
             : (json['warnings'] as List?)?.cast<String>() ?? const [],
         directionRef: json['direction_ref'] == null
             ? null
@@ -1786,6 +1793,7 @@ class FeatureDto {
             : const [],
         spring: json['type'] == 'spring' ? SpringDto.fromJson(json) : null,
         sketch3D: json['type'] == 'sketch_3d' ? Sketch3DAnswer.fromJson(json) : null,
+        fabrication: json['type'] == 'fabrication' ? FabricationAnswer(json) : null,
         toolBodyIds: (json['tool_body_ids'] as List?)?.cast<String>() ?? const [],
         consumeToolBodies: json['consume_tool_bodies'] as bool? ?? true,
         targetBodyId: json['target_body_id'] as String?,
@@ -2000,6 +2008,9 @@ class BodyMeshDto {
   /// Differs whenever anything in [mesh] does, and says nothing about the rest. Null from an older server.
   final String? meshKey;
 
+  /// What the server calls it: a member of a fabrication by its section. Null for a body that has no name of its own.
+  final String? name;
+
   BodyMeshDto({
     required this.bodyId,
     required this.source,
@@ -2008,6 +2019,7 @@ class BodyMeshDto {
     this.isSurface = false,
     this.isCurve = false,
     this.meshKey,
+    this.name,
   });
 
   /// [held]: meshes already here, by [meshKey]. Such a body gets that same object, whether or not the server sent its mesh again.
@@ -2015,6 +2027,7 @@ class BodyMeshDto {
         bodyId: json['body_id'] as String,
         source: json['source'] as String,
         meshKey: json['mesh_key'] as String?,
+        name: json['name'] as String?,
         mesh: held[json['mesh_key']] ?? MeshDto.fromJson(json['mesh'] as Map<String, dynamic>),
         hidden: json['hidden'] as bool? ?? false,
         isSurface: json['is_surface'] as bool? ?? false,

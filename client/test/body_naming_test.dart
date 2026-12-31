@@ -56,6 +56,19 @@ void main() {
       expect(names[bodyIds[0]], isNot(names[bodyIds[1]]));
     });
 
+    test('a Body the server names keeps that name, numbered when it is shared, and is not counted', () {
+      final features = [_feature('boss-1'), _feature('frame', type: 'fabrication'), _feature('boss-2')];
+      final names = bodyDisplayNames(features, ['boss-1', 'frame#a', 'frame#b', 'frame#c', 'boss-2'],
+          names: {'frame#a': 'SHS 50x50x3', 'frame#b': 'Flat 50x3', 'frame#c': 'SHS 50x50x3'});
+      expect(names, {
+        'boss-1': 'Body 1',
+        'frame#a': 'SHS 50x50x3 (1)',
+        'frame#b': 'Flat 50x3',
+        'frame#c': 'SHS 50x50x3 (2)',
+        'boss-2': 'Body 2',
+      });
+    });
+
     test('a body_id with no matching Feature (defensive) still gets a name, sorted last', () {
       final features = [_feature('boss-1')];
       final names = bodyDisplayNames(features, ['boss-1', 'does-not-exist']);

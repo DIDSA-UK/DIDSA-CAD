@@ -822,6 +822,13 @@ class PartViewport extends StatefulWidget {
   /// [transientCoarsePreviewBodies], not part of [bodies], so never picked.
   final List<BodyMeshDto> previewExtraBodies;
 
+  /// Whether [previewExtraBodies] are drawn with their edges, as [bodies] are: where members of a frame meet shows only by them.
+  final bool previewExtraEdges;
+
+  /// When set, only what it says yes to lights up under the cursor: what a tap would do nothing with stays dark. Null: everything the
+  /// selection filter lets through.
+  final bool Function(SelectionEntityRef entity)? hoverTakes;
+
   /// Pattern/Mirror scoping's skip-instances redesign: the body ids (from
   /// [bodies]) of every Pattern instance the user has currently marked
   /// skip - rendered with a distinct, more-transparent grey tint (see
@@ -1248,6 +1255,8 @@ class PartViewport extends StatefulWidget {
     this.coarseOverlayMeshes = const {},
     this.transientCoarsePreviewBodies = const [],
     this.previewExtraBodies = const [],
+    this.previewExtraEdges = false,
+    this.hoverTakes,
     this.skippedPreviewBodyIds = const {},
     this.hiddenReferencePlanes = const {},
     this.planesFirst = false,
@@ -1610,6 +1619,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// since these Bodies are never part of [PartViewport.bodies] and must
   /// never be mistaken for real, hit-testable geometry.
   Map<String, Node> _transientMeshNodes = {};
+
+  /// The faces of [PartViewport.previewExtraBodies]: a frame of many members changes a few of them at a time.
+  final EdgeBatchCache<UnskinnedGeometry> _previewFaceCache = EdgeBatchCache<UnskinnedGeometry>();
   Map<ReferencePlaneKind, Node> _planeNodes = {};
   Map<String, Node> _sketchNodes = {};
   Map<String, Node> _createPlaneNodes = {};
@@ -2489,6 +2501,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         widget.previewOverlayBodyId != oldWidget.previewOverlayBodyId ||
         widget.previewOverlayMesh != oldWidget.previewOverlayMesh ||
         widget.coarseOverlayMeshes != oldWidget.coarseOverlayMeshes ||
+        widget.previewExtraEdges != oldWidget.previewExtraEdges ||
+        (widget.previewExtraEdges && widget.previewExtraBodies != oldWidget.previewExtraBodies) ||
         widget.renderMode != oldWidget.renderMode ||
         widget.sectionPlanes != oldWidget.sectionPlanes ||
         widget.bodiesHidden != oldWidget.bodiesHidden) {
@@ -3467,6 +3481,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       scene.remove(node);
     }
     _transientMeshNodes = {};
+    _previewFaceCache.beginPass();
+    try {
+      _addTransientPreviewNodes(scene);
+    } finally {
+      _previewFaceCache.endPass();
+    }
+  }
+
+  void _addTransientPreviewNodes(Scene scene) {
     if (!widget.renderMode.showsFilledFaces || widget.bodiesHidden) return;
     // Assembly support Phase 20: a not-yet-committed Feature preview is
     // still the focused Part's own local content (same reasoning as
@@ -3491,7 +3514,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       final material = NormalDepthUnlitMaterial()
         ..alphaMode = AlphaMode.blend
         ..baseColorFactor = vm.Vector4(1.0, 0.65, 0.0, 0.45);
-      final node = Node(mesh: Mesh(geometryFromMesh(mesh, doubleSidedWinding: true), material))..localTransform = focusTransform;
+      final geometry = _previewFaceCache.obtain(
+        EdgeBatchKey(partId: '', bodyId: body.bodyId, sectionSignature: ''),
+        mesh,
+        () => geometryFromMesh(mesh, doubleSidedWinding: true),
+      );
+      final node = Node(mesh: Mesh(geometry, material))..localTransform = focusTransform;
       scene.add(node);
       _transientMeshNodes['preview:${body.bodyId}'] = node;
     }
@@ -3671,7 +3699,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       final focusTransform = widget.focusWorldTransformMatrix ?? vm.Matrix4.identity();
       final sectionSig = sectionSignature(widget.sectionPlanes);
       var totalSegments = 0;
-      for (final body in widget.bodies) {
+      for (final body in [...widget.bodies, if (widget.previewExtraEdges) ...widget.previewExtraBodies]) {
         // See _syncMeshNode's identical substitution for why - keeps the
         // wireframe/shaded-with-edges overlay consistent with whichever mesh
         // (stable or preview) that Body's filled faces are actually showing.
@@ -7763,6 +7791,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (hit == null) return;
     // X4 (F4): not on an entity that is already selected (two coplanar overlays flicker as the hover node is rebuilt on every move).
     if (!hoverOverlayWanted(hit.entity, widget.selectedEntities)) return;
+    if (!(widget.hoverTakes?.call(hit.entity) ?? true)) return;
     final node = _buildEntityHighlightNode(hit.entity, _hoverColor);
     if (node == null) return;
     scene.add(node);

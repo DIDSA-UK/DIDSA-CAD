@@ -363,6 +363,36 @@ void main() {
       expect(model.isOpen('$k1#bodies'), isFalse, reason: 'Bodies starts collapsed');
     });
 
+    test('bodies of one frame are a group: shut at first, with their number, found and kept open', () {
+      final model = AssemblyTreeModel(tree: _tree('rover'));
+      const k = 'mast/arm/head';
+      const group = (id: 'f1', label: 'Fabrication 1');
+      AssemblyLivePart live(int members) => AssemblyLivePart(k, bodies: [
+            const AssemblyLiveItem('b1', 'Body 1'),
+            for (var i = 0; i < members; i++) AssemblyLiveItem('f1#$i', 'SHS ${i + 1}', group: group),
+            const AssemblyLiveItem('b2', 'Body 2'),
+          ]);
+      List<(String, int)> bodies() => [
+            for (final r in model.visibleRows())
+              if (r.kind == AssemblyRowKind.body || r.kind == AssemblyRowKind.bodyGroup) (r.label, r.depth),
+          ];
+      model.revealAndOpen(['mast', 'arm', 'head']);
+      model.setLivePart(live(3));
+      model.setOpen('$k#bodies', true);
+      final depth = bodies().first.$2;
+      expect(bodies(), [('Body 1', depth), ('Fabrication 1', depth), ('Body 2', depth)]);
+      final row = model.visibleRows().singleWhere((r) => r.kind == AssemblyRowKind.bodyGroup);
+      expect(row.count, 3);
+      expect(row.expandable, isTrue);
+      model.setOpen(row.key, true);
+      expect(bodies().sublist(1, 5), [('Fabrication 1', depth), ('SHS 1', depth + 1), ('SHS 2', depth + 1), ('SHS 3', depth + 1)]);
+      expect(model.keysToStore(), contains(row.key));
+      model.setLivePart(live(2));
+      expect(bodies(), hasLength(5));
+      model.setLivePart(live(0));
+      expect(model.openKeys, isNot(contains(row.key)));
+    });
+
     test('X6-7: a clear then a set of the same row drops the open folders its new data no longer has', () {
       final model = AssemblyTreeModel(tree: _tree('rover'));
       const k1 = 'mast/arm/head';

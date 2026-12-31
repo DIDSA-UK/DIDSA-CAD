@@ -23,6 +23,7 @@ String featureDisplayName(List<FeatureDto> features, int index) {
     'chamfer' => 'Chamfer',
     'revolve' => 'Revolve',
     'wrap' => 'Wrap',
+    'fabrication' => 'Fabrication',
     'sweep' => 'Sweep',
     'loft' => 'Loft',
     // Phase 1 surfacing package: five new surface-producing tools.
@@ -103,6 +104,7 @@ String assemblyTreeFeatureAsset(String type, {String? curveType}) => switch (typ
       'revolve' => 'assets/icons/feature/feature_revolve.svg',
       'sweep' => 'assets/icons/feature/feature_sweep.svg',
       'wrap' => 'assets/icons/feature/feature_wrap.svg',
+      'fabrication' => 'assets/icons/feature/feature_fabrication.svg',
       'loft' => 'assets/icons/feature/feature_loft.svg',
       // Phase 1 surfacing package: Revolve/Swept/Loft Surface reuse their
       // solid-tool sibling's own icon (same underlying construction

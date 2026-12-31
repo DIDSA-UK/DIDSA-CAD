@@ -79,6 +79,10 @@ enum AssemblyRowKind {
   surfacesFolder('surfaces_folder'),
   curvesFolder('curves_folder'),
 
+  /// The bodies of one fabrication, in the Bodies folder: its members, under a row of their own (key `K#bodies:<feature id>`). Only listed
+  /// for bodies that the host gave a group ([AssemblyLiveItem.group]).
+  bodyGroup('body_group'),
+
   /// What the live part's folders hold: its bodies, surfaces and curves (from `GET /mesh`), and the Origin's items (version 7: the origin
   /// point `K#point:origin`, the axes `K#axis:x` / `y` / `z`, the three default planes `K#plane:xy`...).
   body('body'),
@@ -96,7 +100,13 @@ enum AssemblyRowKind {
   const AssemblyRowKind(this.wire);
 
   /// One of the live part's folders (Origin, Bodies, Planes, Surfaces, Curves).
-  bool get isLiveFolder => this == originFolder || this == bodiesFolder || this == planesFolder || this == surfacesFolder || this == curvesFolder;
+  bool get isLiveFolder =>
+      this == originFolder ||
+      this == bodiesFolder ||
+      this == bodyGroup ||
+      this == planesFolder ||
+      this == surfacesFolder ||
+      this == curvesFolder;
 
   /// A body, surface or curve row (the bar: Hide / Show, Zoom, More).
   bool get isLiveItem => this == body || this == surface || this == curve;
@@ -285,7 +295,10 @@ class AssemblyLiveItem {
   final String id;
   final String label;
   final bool hidden;
-  const AssemblyLiveItem(this.id, this.label, {this.hidden = false});
+
+  /// For a body that is listed with others under a row of their own: that row's id (the feature's) and label.
+  final ({String id, String label})? group;
+  const AssemblyLiveItem(this.id, this.label, {this.hidden = false, this.group});
 
   factory AssemblyLiveItem.fromJson(Map<String, dynamic> j) =>
       AssemblyLiveItem(j['id'] as String, j['label'] as String, hidden: j['hidden'] == true);
@@ -710,6 +723,7 @@ const _nonMatchingKinds = {
   AssemblyRowKind.patternsFolder,
   AssemblyRowKind.originFolder,
   AssemblyRowKind.bodiesFolder,
+  AssemblyRowKind.bodyGroup,
   AssemblyRowKind.planesFolder,
   AssemblyRowKind.surfacesFolder,
   AssemblyRowKind.curvesFolder,
@@ -1065,12 +1079,13 @@ class AssemblyTreeModel {
   /// Whether [key] is a live folder (Origin, Bodies, Planes, Surfaces, Curves) of a row that was live before ([_formerLiveKeys]) and still exists.
   bool _formerLiveFolder(String key) {
     final i = key.lastIndexOf('#');
-    if (i < 0 || !_liveFolderSuffixes.contains(key.substring(i + 1))) return false;
+    if (i < 0 || !_isLiveFolderSuffix(key.substring(i + 1))) return false;
     final owner = key.substring(0, i);
     return _formerLiveKeys.contains(owner) && _ownerExists(owner);
   }
 
   static const _liveFolderSuffixes = {'origin', 'bodies', 'planes', 'surfaces', 'curves'};
+  static bool _isLiveFolderSuffix(String suffix) => _liveFolderSuffixes.contains(suffix) || suffix.startsWith('bodies:');
 
   /// Whether [key] names a row of the live part under the live row [liveKey] (spec section 13's keys): a folder, a feature, a body, surface or
   /// curve, a plane.
@@ -1078,7 +1093,7 @@ class AssemblyTreeModel {
     final prefix = '$liveKey#';
     if (!key.startsWith(prefix)) return false;
     final rest = key.substring(prefix.length);
-    return _liveFolderSuffixes.contains(rest) ||
+    return _isLiveFolderSuffix(rest) ||
         const ['feature:', 'body:', 'surface:', 'curve:', 'plane:'].any(rest.startsWith);
   }
 
@@ -1155,7 +1170,9 @@ class AssemblyTreeModel {
       for (final it in list) {
         final key = '$k#$prefix:${it.id}';
         final m = msKey(it.id);
-        refs[key] = _LiveRef('$k#$folder', m);
+        final group = it.group;
+        if (group != null) refs['$k#$folder:${group.id}'] = _LiveRef('$k#$folder', null);
+        refs[key] = _LiveRef(group == null ? '$k#$folder' : '$k#$folder:${group.id}', m);
         ms[m] = key;
       }
     }
@@ -1494,6 +1511,7 @@ class AssemblyTreeModel {
       AssemblyRowKind.patternsFolder,
       AssemblyRowKind.originFolder,
       AssemblyRowKind.bodiesFolder,
+      AssemblyRowKind.bodyGroup,
       AssemblyRowKind.planesFolder,
       AssemblyRowKind.surfacesFolder,
       AssemblyRowKind.curvesFolder,
@@ -1523,7 +1541,7 @@ class AssemblyTreeModel {
   bool _clearedLiveFolder(String key) {
     final last = _clearedLiveKey;
     if (_live != null || last == null || !_ownerExists(last) || !key.startsWith('$last#')) return false;
-    return _liveFolderSuffixes.contains(key.substring(last.length + 1));
+    return _isLiveFolderSuffix(key.substring(last.length + 1));
   }
 
   // ----- Filter (spec section 11) -----
@@ -1708,7 +1726,12 @@ class AssemblyTreeModel {
 
   bool _liveFolderKey(String key) {
     final k = _live!.key;
-    return key == '$k#origin' || key == '$k#bodies' || key == '$k#planes' || key == '$k#surfaces' || key == '$k#curves';
+    return key == '$k#origin' ||
+        key == '$k#bodies' ||
+        key == '$k#planes' ||
+        key == '$k#surfaces' ||
+        key == '$k#curves' ||
+        key.startsWith('$k#bodies:') && _liveRefMap.containsKey(key);
   }
 
   bool _selectionExists(String key) {
@@ -2319,8 +2342,39 @@ class AssemblyTreeModel {
             w.add(feature('$k#plane:feature:${f.id}', depth + 1, f), fkey);
           }
         case 'bodies':
+          final grouped = <String, List<AssemblyLiveItem>>{};
           for (final it in l.bodies) {
-            w.add(item('$k#body:${it.id}', AssemblyRowKind.body, depth + 1, it), fkey);
+            if (it.group case final group?) (grouped[group.id] ??= []).add(it);
+          }
+          for (final it in l.bodies) {
+            final group = it.group;
+            if (group == null) {
+              w.add(item('$k#body:${it.id}', AssemblyRowKind.body, depth + 1, it), fkey);
+              continue;
+            }
+            // All of them where the first one is.
+            final members = grouped.remove(group.id);
+            if (members == null) continue;
+            final gkey = '$fkey:${group.id}';
+            final open = w.isOpen(gkey);
+            final shown = w.add(
+              AssemblyTreeRow(
+                key: gkey,
+                kind: AssemblyRowKind.bodyGroup,
+                live: true,
+                depth: depth + 1,
+                label: group.label,
+                state: AssemblyRowState.none,
+                expandable: true,
+                open: open,
+                count: members.length,
+              ),
+              fkey,
+            );
+            if (!shown || !open) continue;
+            for (final member in members) {
+              w.add(item('$k#body:${member.id}', AssemblyRowKind.body, depth + 2, member), gkey);
+            }
           }
         case 'surfaces':
           for (final it in l.surfaces) {
