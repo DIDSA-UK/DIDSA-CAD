@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../layout/layout_mode.dart';
@@ -7,8 +9,23 @@ import 'fabrication_tool.dart';
 
 /// What the arrow keys do while a card is open: it sets them, and the screen that has the keyboard calls them.
 class FrameCardKeys {
-  VoidCallback? previous;
-  VoidCallback? next;
+  Object? _of;
+  VoidCallback? _previous, _next;
+  VoidCallback? get previous => _previous;
+  VoidCallback? get next => _next;
+
+  void take(Object card, {required VoidCallback previous, required VoidCallback next}) => _set(card, previous, next);
+
+  void _set(Object? card, VoidCallback? previous, VoidCallback? next) {
+    _of = card;
+    _previous = previous;
+    _next = next;
+  }
+
+  /// A card that is replaced goes after the new one has come: that one keeps them.
+  void release(Object card) {
+    if (_of == card) _set(null, null, null);
+  }
 }
 
 /// A card in the place of the frame's panel, about one thing of it: a joint, a member, the cut list. Esc, Enter and the cross close it. On a
@@ -85,7 +102,8 @@ class FrameCard extends StatelessWidget {
       return BottomToolPanelFrame(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, body]));
     }
     final screen = MediaQuery.sizeOf(context).height, keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final most = (screen - keyboard) * 0.5;
+    // Lying down, half of the height is too little to work in.
+    final room = screen - keyboard, most = math.max(room * 0.5, math.min(room * 0.8, 280.0));
     return BottomToolPanelFrame(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: most, minHeight: fixedHeight ? most : 0),

@@ -162,8 +162,9 @@ class _FeaturePickerState extends State<_FeaturePicker> {
                 hint: 'Search features',
                 autofocus: desktop, // On a phone the keyboard would hide the list.
                 onChanged: (typed) => setState(() => _typed = typed),
-                onSubmitted: () {
-                  if (found.isNotEmpty) Navigator.of(context).pop(found.first.action);
+                onSubmitted: (typed) {
+                  if (typed.trim().isEmpty) return;
+                  if (featuresFound(typed, offered ?? (_) => false).firstOrNull case final first?) Navigator.of(context).pop(first.action);
                 },
               ),
             ),

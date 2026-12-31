@@ -73,8 +73,8 @@ class _StartMenuSheetState extends State<StartMenuSheet> {
   String _typed = '';
 
   /// The commands of [tab] that the search field finds, each once.
-  List<RibbonCommand> _found(RibbonTabData tab) => findIn(
-        _typed,
+  List<RibbonCommand> _found(RibbonTabData tab, String typed) => findIn(
+        typed,
         [for (final group in tab.groups) if (!group.repeats) ...group.commands],
         label: (command) => command.label,
         also: (command) => [command.also],
@@ -95,7 +95,7 @@ class _StartMenuSheetState extends State<StartMenuSheet> {
     // Above the keyboard while something is searched for.
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final height = MediaQuery.sizeOf(context).height - keyboard;
-    final found = selected.search != null && _typed.trim().isNotEmpty ? _found(selected) : null;
+    final found = selected.search != null && _typed.trim().isNotEmpty ? _found(selected, _typed) : null;
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: Material(
@@ -158,8 +158,10 @@ class _StartMenuSheetState extends State<StartMenuSheet> {
                   key: ValueKey('start-find-${lens.name}-${selected.id}'),
                   hint: hint,
                   onChanged: (typed) => setState(() => _typed = typed),
-                  onSubmitted: () {
-                    if (found?.where((command) => command.onPressed != null).firstOrNull case final first?) Navigator.of(context).pop(first);
+                  onSubmitted: (typed) {
+                    if (typed.trim().isEmpty) return;
+                    final can = _found(selected, typed).where((command) => command.onPressed != null);
+                    if (can.isNotEmpty) Navigator.of(context).pop(can.first);
                   },
                 ),
               ),

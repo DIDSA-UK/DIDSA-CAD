@@ -55,9 +55,7 @@ class _MemberCardState extends State<MemberCard> {
   @override
   void initState() {
     super.initState();
-    widget.keys
-      ..previous = (() => _size(-1))
-      ..next = (() => _size(1));
+    widget.keys.take(this, previous: () => _size(-1), next: () => _size(1));
     unawaited(_loadCatalogue());
     _draw();
   }
@@ -70,9 +68,7 @@ class _MemberCardState extends State<MemberCard> {
 
   @override
   void dispose() {
-    widget.keys
-      ..previous = null
-      ..next = null;
+    widget.keys.release(this);
     super.dispose();
   }
 

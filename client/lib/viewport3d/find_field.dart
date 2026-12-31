@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-/// A search field over a list that is already there. [onSubmitted]: Enter, for the first of what is found.
+/// A search field over a list that is already there. [onSubmitted]: Enter, for the first of what is found by then.
 class FindField extends StatefulWidget {
-  const FindField({super.key, required this.hint, required this.onChanged, this.onSubmitted, this.autofocus = false});
+  const FindField({super.key, required this.hint, required this.onChanged, required this.onSubmitted, this.autofocus = false});
 
   final String hint;
   final ValueChanged<String> onChanged;
-  final VoidCallback? onSubmitted;
+  final ValueChanged<String> onSubmitted;
   final bool autofocus;
 
   @override
@@ -50,6 +50,6 @@ class _FindFieldState extends State<FindField> {
                 ),
         ),
         onChanged: _changed,
-        onSubmitted: (_) => widget.onSubmitted?.call(),
+        onSubmitted: widget.onSubmitted,
       );
 }

@@ -22846,7 +22846,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final open = _fabrication.focusedJoint;
     return [
       for (final j in answer.joints)
-        ViewportDot(id: j.ends.join('\n'), at: j.at, warning: j.ends.any(warned.contains), chosen: identical(j, open)),
+        ViewportDot(id: j.ends.join('\n'), at: j.at, warning: j.ends.any(warned.contains), chosen: open != null && listEquals(j.ends, open.ends)),
     ];
   }
 

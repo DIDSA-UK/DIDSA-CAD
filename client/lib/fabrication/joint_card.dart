@@ -55,9 +55,7 @@ class _JointCardState extends State<JointCard> {
     super.initState();
     _view = widget.view?.value;
     widget.view?.addListener(_turned);
-    widget.keys
-      ..previous = (() => _step(-1))
-      ..next = (() => _step(1));
+    widget.keys.take(this, previous: () => _step(-1), next: () => _step(1));
     unawaited(_load());
   }
 
@@ -72,9 +70,7 @@ class _JointCardState extends State<JointCard> {
   @override
   void dispose() {
     widget.view?.removeListener(_turned);
-    widget.keys
-      ..previous = null
-      ..next = null;
+    widget.keys.release(this);
     _rest?.cancel();
     super.dispose();
   }
