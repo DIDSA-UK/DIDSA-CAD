@@ -5132,6 +5132,13 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - 316L / 1.4404 is 8.0 g/cm3 (was 7.96); an installed app keeps the old figure.
 - What goes beyond the plan: `docs/fabrications-scope.md`, section 4, "As built (L)". Tests: `test_fabrication_cut_list.py`. Open: no app has it (session E); a spreadsheet has not opened the file; the Pi.
 
+## 2026-12-31 — Fabrications in the app (`docs/fabrications-worker-briefs.md`, session D)
+
+- Add, Features, Fabrication (also in a sketch's menu): pick a section, tap lines and edges or take a whole sketch, see the members with their joints; open it again from the tree. Code: `client/lib/fabrication/`, `client/lib/api/fabrication_api.dart`; only when the server lists `fabrications`.
+- A frame's bodies are one group in the tree, by their section's name. The question before a delete says when a frame that stays loses members.
+- What differs from the brief, and times for 200 members: `docs/fabrications-scope.md`, section 4, "As built (D)". Pictures: `docs/fabrications-screenshots/`.
+- Tests: `client/test/fabrication/`, `test/live/fabrication_live_test.dart` (against a real server, not in CI). Open: joints, member changes and lists (E); a phone, a real graphics card, the Pi.
+
 ## 2026-12-31 — Fabrications: the assistant plans a frame (`docs/fabrications-worker-briefs.md`, brief G)
 
 - A plan's `fabrication` step (`api_features` `ai_plan.fabrication`): sections, materials and joints by point name; an unknown size or material fails with the nearest real names; the dry run reports mass, cut list and loose ends.

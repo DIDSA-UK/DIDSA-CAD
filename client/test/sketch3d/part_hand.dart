@@ -1,4 +1,5 @@
 import 'package:didsa_cad_client/api/document_api_client.dart';
+import 'package:didsa_cad_client/api/fabrication_api.dart';
 import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/api/sketch_api_client.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
@@ -26,6 +27,7 @@ class PartHand {
         documentApi: DocumentApiClient(httpClient: client),
         sketchApiFactory: () => SketchApiClient(httpClient: client),
         sketch3DApiFactory: () => Sketch3DApi(httpClient: client),
+        fabricationApiFactory: () => FabricationApi(httpClient: client),
       ),
     ));
     await settle();

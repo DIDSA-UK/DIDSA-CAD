@@ -212,6 +212,13 @@ class _RibbonButton extends StatelessWidget {
       command.tooltip ?? command.label,
       if (command.shortcut != null) '(${command.shortcut})',
     ].join(' ');
+    final label = Text(
+      command.label,
+      maxLines: 2,
+      textAlign: TextAlign.center,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelSmall?.copyWith(color: colour, height: 1.1),
+    );
     return Tooltip(
       message: tip,
       waitDuration: const Duration(milliseconds: 500),
@@ -240,13 +247,8 @@ class _RibbonButton extends StatelessWidget {
                       : Icon(command.icon ?? Icons.crop_square, size: 24, color: colour),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  command.label,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(color: colour, height: 1.1),
-                ),
+                // One long word ("Fabrication") gets a little smaller: it would break in the middle.
+                if (command.label.contains(' ')) label else FittedBox(fit: BoxFit.scaleDown, child: label),
               ],
             ),
           ),
