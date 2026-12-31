@@ -5125,6 +5125,13 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - What differs from the plan: `docs/fabrications-scope.md`, section 4, "As built (C)". One joint of 200 members changed: 0.1 to 0.2 s with its meshes.
 - Tests: `test_fabrication_feature.py`. Open: no app has it yet (session D); the Pi.
 
+## 2026-12-31 — Fabrications: the cut list and bars to buy (`docs/fabrications-worker-briefs.md`, brief L)
+
+- `POST /parts/{id}/cut-list` and `cut-list.csv` (`api_features` `cut_list`): pieces that are alike as one item, mass, and the bars to buy by best fit. Members have their `item` number, also in front of a body's name.
+- Copies made by Mirror, Pattern and Move Body are counted and have their member's material: `PartBodies` keeps what each copy was made from, and what was merged into a body.
+- 316L / 1.4404 is 8.0 g/cm3 (was 7.96); an installed app keeps the old figure.
+- What goes beyond the plan: `docs/fabrications-scope.md`, section 4, "As built (L)". Tests: `test_fabrication_cut_list.py`. Open: no app has it (session E); a spreadsheet has not opened the file; the Pi.
+
 ## 2026-12-31 — Fabrications in the app (`docs/fabrications-worker-briefs.md`, session D)
 
 - Add, Features, Fabrication (also in a sketch's menu): pick a section, tap lines and edges or take a whole sketch, see the members with their joints; open it again from the tree. Code: `client/lib/fabrication/`, `client/lib/api/fabrication_api.dart`; only when the server lists `fabrications`.

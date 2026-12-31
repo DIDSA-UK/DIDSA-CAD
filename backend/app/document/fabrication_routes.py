@@ -1,5 +1,5 @@
-"""Fabrication HTTP routes (docs/fabrications-worker-briefs.md, "The API"): make one, read it, put a whole state in its place, and the ways to
-make one of its joints. In their own file like `sketch_3d_routes.py`; do not import this module directly, `router.py` includes
+"""Fabrication HTTP routes (docs/fabrications-worker-briefs.md, "The API"): make one, read it, put a whole state in its place, the ways to
+make one of its joints, and the cut list of a Part. In their own file like `sketch_3d_routes.py`; do not import this module directly, `router.py` includes
 `fabrication_router` after its own definitions. From lines to a frame is `app.document.fabrication`."""
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import TypeAdapter
 
+from app.document.cut_list import bodies_before, item_numbers, part_cut_list
 from app.document.extrude import compute_part_bodies, refuse_loop
 from app.document.fabrication import (
     FAILED,
@@ -31,9 +32,10 @@ from app.document.graph import base_feature_id
 from app.document.mesh import DEFAULT_MESH_QUALITY
 from app.document.mesh_cache import keyed_mesh
 from app.document.models import FabricationFeature, Feature, Part, SketchOrEdgeRef, SubShapeType
-from app.document.part_bodies import PartBodies
 from app.document.router import _feature_response, _sketch_or_edge_ref_to_domain, _sketch_or_edge_ref_to_schema
 from app.document.schemas import (
+    CutListRequest,
+    CutListResponse,
     FabricationFeatureCreate,
     FabricationFeatureResponse,
     FabricationJointOption,
@@ -44,8 +46,8 @@ from app.document.schemas import (
     SketchOrEdgeRefSchema,
 )
 from app.document.store import get_part_or_404
-from app.document.subshape_identity import bodies_before_feature
 from app.fabrication.build import BUILD_ERRORS, Fabrication, Member
+from app.fabrication.cut_list import Buying, Item, bars_for, csv_file
 from app.fabrication.layout import Note
 from app.fabrication.options import joint_options
 from app.fabrication.placement import resolve_up
@@ -132,19 +134,13 @@ def _without_strangers(part: Part, state: FabricationState, sent: FabricationSta
 # --- Answers --------------------------------------------------------------------------------------------------------------------------------
 
 
-def _bodies_before(part: Part, feature: FabricationFeature) -> PartBodies:
-    """None when what comes before cannot be built: the frame can still be read, and what it follows is reported as lost."""
-    try:
-        return bodies_before_feature(part, feature.id)
-    except (HTTPException, RuntimeError):  # RuntimeError: OCCT, in a Feature before it
-        return PartBodies()
-
-
 def _warning(note: Note) -> dict:
     return {"code": note.code, "message": note.message, "member_ids": list(note.member_ids), "ends": list(note.ends)}
 
 
-def _response(part: Part, feature: FabricationFeature, read: Read, frame: Fabrication) -> FabricationFeatureResponse:
+def _response(part: Part, feature: FabricationFeature, read: Read, frame: Fabrication, stored: Part | None = None) -> FabricationFeatureResponse:
+    """`stored`: the Part as it is, where `part` is one that is only tried."""
+    item_of = item_numbers(stored or part, {feature.id: (read, frame)})
     line_of = {line.id: line for line in read.lines}
 
     def member(one: Member) -> dict:
@@ -162,6 +158,7 @@ def _response(part: Part, feature: FabricationFeature, read: Read, frame: Fabric
             "up": resolve_up(line_of[named])[0],
             "length_mm": one.length,
             "mass_kg": one.volume * material.density_g_cm3 * 1e-6 if material is not None else None,
+            "item": item_of.get(body_id),
             "ends": [dataclasses.asdict(end) for end in one.ends],
         }
 
@@ -190,7 +187,7 @@ def _response(part: Part, feature: FabricationFeature, read: Read, frame: Fabric
 
 def fabrication_feature_response(part: Part, feature: FabricationFeature) -> FabricationFeatureResponse:
     """The frame as it is in the Part now: for the feature list, too."""
-    return _response(part, feature, *made_frame(part, feature.state, _bodies_before(part, feature)))
+    return _response(part, feature, *made_frame(part, feature.state, bodies_before(part, feature)))
 
 
 # --- The calls ------------------------------------------------------------------------------------------------------------------------------
@@ -249,7 +246,7 @@ def put_fabrication_state(part_id: str, feature_id: str, payload: FabricationSta
     refuse_loop(part, candidate)
     edited = copy.copy(part)
     edited.features = [candidate if other.id == feature.id else other for other in part.features]
-    bodies = _bodies_before(edited, candidate)
+    bodies = bodies_before(edited, candidate)
     state = with_ways(state, feature.state, bodies)
     read, frame = made_frame(edited, state, bodies)
     for index, _, why in read.lost:
@@ -259,7 +256,7 @@ def put_fabrication_state(part_id: str, feature_id: str, payload: FabricationSta
     candidate.state = read.with_ups(_without_strangers(edited, state, sent, read))
     if payload.dry_run:
         request.state.document_unchanged = True  # for `SessionHooks`
-        return _response(edited, candidate, dataclasses.replace(read, unsaved_up=frozenset()), frame)
+        return _response(edited, candidate, dataclasses.replace(read, unsaved_up=frozenset()), frame, stored=part)
     feature.state = candidate.state
     return _feature_response(part, feature)
 
@@ -273,7 +270,7 @@ def post_joint_options(part_id: str, feature_id: str, payload: FabricationJointO
     changes nothing (`app.session_hooks._NON_MUTATING`)."""
     part = get_part_or_404(part_id)
     feature = _get_fabrication_feature_or_404(part, feature_id)
-    lines = read_lines(part, feature.state, _bodies_before(part, feature), frozenset()).lines
+    lines = read_lines(part, feature.state, bodies_before(part, feature), frozenset()).lines
     try:
         found = joint_options(lines, feature.state.joints, feature.state.gap, payload.ends)
     except BUILD_ERRORS:
@@ -293,3 +290,75 @@ def post_joint_options(part_id: str, feature_id: str, payload: FabricationJointO
     ]
     # As `router._part_mesh_response` does: by FastAPI every number would be copied first, and the lists of the mesh cache warned of.
     return Response(_OPTIONS.dump_json(options, warnings=False), media_type="application/json")
+
+
+# --- The cut list ----------------------------------------------------------------------------------------------------------------------------
+
+
+def _cut_list(part_id: str, asked: CutListRequest) -> tuple[list[Item], Buying, dict[str, int]]:
+    part = get_part_or_404(part_id)
+    try:
+        listed = part_cut_list(part)
+    except BUILD_ERRORS:  # the Part cannot be built (the kernel); an HTTPException says why by itself
+        logger.exception("The cut list of a Part could not be made")
+        raise _refusal("cut_list_failed") from None
+    buying = bars_for(listed.items, asked.stock_mm, asked.by_section, asked.kerf_mm, asked.trim_mm)
+    return listed.items, buying, listed.not_counted
+
+
+def _of_what(of) -> dict:
+    """The section and material of an item or a bar."""
+    return {"section": of.section.name, "standard": of.section.standard, "material": of.material.name if of.material is not None else None}
+
+
+@fabrication_router.post("/parts/{part_id}/cut-list", response_model=CutListResponse)
+def post_cut_list(part_id: str, payload: CutListRequest) -> CutListResponse:
+    """Over every fabrication of the Part, with the copies made of its members. It changes nothing (`app.session_hooks._NON_MUTATING`)."""
+    items, buying, not_counted = _cut_list(part_id, payload)
+    masses = [item.mass_total for item in items]
+    return CutListResponse.model_validate(
+        {
+            "items": [
+                {
+                    **_of_what(item),
+                    "item": item.item,
+                    "quantity": item.quantity,
+                    "length_mm": item.length,
+                    "ends": [dataclasses.asdict(end) for end in item.ends],
+                    "mass_each_kg": item.mass_each,
+                    "mass_total_kg": item.mass_total,
+                    "body_ids": item.body_ids,
+                    "handed": item.handed,
+                }
+                for item in items
+            ],
+            "bars": [
+                {
+                    **_of_what(bar),
+                    "stock_mm": bar.stock,
+                    "quantity": bar.quantity,
+                    "pieces": [{"item": item, "length_mm": length} for item, length in bar.pieces],
+                    "offcut_mm": bar.offcut,
+                }
+                for bar in buying.bars
+            ],
+            "too_long": [{**_of_what(item), "item": item.item, "quantity": item.quantity, "length_mm": item.length} for item in buying.too_long],
+            "totals": {
+                "mass_kg": None if None in masses else sum(masses),
+                "length_mm": sum(item.length * item.quantity for item in items),
+                "bars": sum(bar.quantity for bar in buying.bars),
+                "least_bars": buying.least_bars,
+            },
+            "not_counted": [{"feature_id": feature_id, "count": count} for feature_id, count in not_counted.items()],
+        }
+    )
+
+
+@fabrication_router.post("/parts/{part_id}/cut-list.csv")
+def post_cut_list_file(part_id: str, payload: CutListRequest) -> Response:
+    items, buying, not_counted = _cut_list(part_id, payload)
+    return Response(
+        csv_file(items, buying, sum(not_counted.values())),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="cut-list.csv"'},
+    )

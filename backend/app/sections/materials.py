@@ -20,7 +20,7 @@ MATERIALS: list[SectionMaterial] = [
     _material("seed-stainless-steel-304", "Stainless Steel 304", 8.00),
     _material("seed-stainless-steel-316", "Stainless Steel 316", 8.00),
     _material("seed-stainless-steel-304l-1-4307", "Stainless Steel 304L / 1.4307", 7.90),
-    _material("seed-stainless-steel-316l-1-4404", "Stainless Steel 316L / 1.4404", 7.96),
+    _material("seed-stainless-steel-316l-1-4404", "Stainless Steel 316L / 1.4404", 8.00),
     _material("seed-aluminum-6063-t6", "Aluminum 6063-T6", 2.70),
     _material("seed-aluminum-6082-t6", "Aluminum 6082-T6", 2.70),
 ]

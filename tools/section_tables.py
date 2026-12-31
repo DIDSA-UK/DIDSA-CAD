@@ -536,7 +536,7 @@ for key, rows in sorted(aalco_tables().items()):
 
 # --- the families ---------------------------------------------------------------------------------------------------------------------------
 
-DENSITY = {"steel": [7.85], "alu": [2.70], "ss": [7.90, 7.96, 8.00]}  # g/cm3, to check the published masses
+DENSITY = {"steel": [7.85], "alu": [2.70], "ss": [7.90, 8.00]}  # g/cm3, to check the published masses
 
 
 def fits(shape: str, dims: dict, kg: float, density) -> bool:

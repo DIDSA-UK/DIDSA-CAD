@@ -1,5 +1,5 @@
 import math
-from typing import Any, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
@@ -1589,6 +1589,88 @@ class FabricationWarning(BaseModel):
     message: str
     member_ids: list[str] = []
     ends: list[str] = []
+
+
+_Stock = Annotated[float, Field(gt=0, le=1e6)]
+
+
+class CutListRequest(BaseModel):
+    """The lengths that are sold, in mm: `stock_mm` for every section, but for those named in `by_section`. Each cut costs `kerf_mm`, and
+    `trim_mm` is cut off each end of a bar before the first piece is taken."""
+
+    stock_mm: _Stock = 6000
+    by_section: dict[str, Annotated[list[_Stock], Field(max_length=20)]] = {}
+    kerf_mm: float = Field(3, ge=0, le=100)
+    trim_mm: float = Field(0, ge=0, le=1e4)
+
+
+class CutListItem(BaseModel):
+    """Pieces that are the same. `length_mm`: tip to tip, a bent piece along its middle line. `ends`: of one of them, as that of a member.
+    `handed`: its mirror image is another piece."""
+
+    item: int
+    quantity: int
+    section: str
+    standard: str | None
+    material: str | None
+    length_mm: float
+    ends: tuple[FabricationEndResponse, FabricationEndResponse]
+    mass_each_kg: float | None
+    mass_total_kg: float | None
+    body_ids: list[str]
+    handed: bool
+
+
+class CutListPiece(BaseModel):
+    item: int
+    length_mm: float
+
+
+class CutListBar(BaseModel):
+    """`quantity` bars of `stock_mm` that are all sawn like this; `offcut_mm` is left of each."""
+
+    section: str
+    standard: str | None
+    material: str | None
+    stock_mm: float
+    quantity: int
+    pieces: list[CutListPiece]
+    offcut_mm: float
+
+
+class CutListTooLong(BaseModel):
+    """An item that is longer than any bar of its section."""
+
+    item: int
+    quantity: int
+    section: str
+    standard: str | None
+    material: str | None
+    length_mm: float
+
+
+class CutListTotals(BaseModel):
+    """`mass_kg`: null if a piece has no material. `length_mm`: of all pieces. `bars`: to buy. `least_bars`: fewer cannot do."""
+
+    mass_kg: float | None
+    length_mm: float
+    bars: int
+    least_bars: int
+
+
+class CutListNotCounted(BaseModel):
+    """Copies that a Mirror or Pattern made and that were joined with something else."""
+
+    feature_id: str
+    count: int
+
+
+class CutListResponse(BaseModel):
+    items: list[CutListItem]
+    bars: list[CutListBar]
+    too_long: list[CutListTooLong]
+    totals: CutListTotals
+    not_counted: list[CutListNotCounted]
 
 
 class FabricationFeatureResponse(FeatureResponseBase):
