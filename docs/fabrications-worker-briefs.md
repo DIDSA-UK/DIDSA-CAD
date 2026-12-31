@@ -6,7 +6,7 @@ Written 25 Dec 2026, finished 30 Dec 2026. **Method:** `docs/how-we-build.md`. *
 
 ## Progress
 
-Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the whole-plan review:** DIDSA-CAD `b81ab19` (recorded 30 Dec 2026, when P, A and B started; only documents had changed since `5d2d668`). DIDSA-VR: the commit its `main` is at when H starts, recorded then.
+Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the whole-plan review:** DIDSA-CAD `b81ab19` (recorded 30 Dec 2026, when P, A and B started; only documents had changed since `5d2d668`). DIDSA-VR `2ed0675`.
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
@@ -23,8 +23,8 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | | Merged 31 Dec, #626 |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | | Merged 31 Dec, #628 |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | | Merged 31 Dec, #630 |
-| **H1** | VR: the design table | Strongest, high | | DIDSA-VR | E merged | Started |
-| **H2** | VR: at true size in the room, and guests | Strongest, high | | DIDSA-VR | H1 merged | |
+| **H1** | VR: the design table | Strongest, high | | DIDSA-VR | | Merged 31 Dec, DIDSA-VR #150 |
+| **H2** | VR: at true size in the room, and guests | Strongest, high | | DIDSA-VR | Now | |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |
 
 **P, A and B run side by side.** P is useful on its own, so it does not wait for the rest. **M waits for P** because both change `router.py` and `document_api_client.dart`; **G waits for L** because a plan's dry run gives the cut list. D may run beside L and G, whose files are others.
@@ -514,6 +514,8 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 **Goal.** The same feature on the design table and at true size in the room. **Checked against E, 31 Dec 2026, and split:** **H1** is build steps 1 to 5 and 7 (the table); **H2** is steps 6 and 8 (the room, guests), after H1. **Not yours:** own sections (they are shown and can be used, not made here); any change to DIDSA-CAD.
 
+**From H1** (DIDSA-VR #150, merged): the tool is in `scripts/design_table/fabrication/` (`table_frame.gd`, `frame_run.gd`, `frame_state.gd`, `members_view.gd`). While it is open, members come from `POST /mesh` with `known` keys and the whole glb is fetched at Done. With 200 members in the world, a picture took 471 ms on a software renderer against 69 ms without: look at that in step 6. H2 reads DIDSA-VR `main` as it is then.
+
 **After E** (scope, "As built (E)"), do as the app does: a tap on a line that is a member opens the member's panel, and taking it out is in there; a tap on a corner of the section puts the line there (`anchor` 5 with a `shift`); "same for the others like this"; `PUT .../state` takes `"numbered": false` while a panel is open. A search is not needed. H1 also says in its report which DIDSA-VR commit it started from.
 
 **Read:** DIDSA-VR `CLAUDE.md`; `docs/design-table.md`, only 369-398 ("The 3D sketch") and 504-513 (the tools of Phase 6); the investigation, 4.2; C's and E's "As built" in the scope.
@@ -541,15 +543,11 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 ## Hand-over
 
-**31 Dec 2026, third manager to fourth.** P, A, B, M, C (#616), L (#618), G (#620), D (#619) and the stage review's fixes (#622) are merged. The owner has tried D. **Nothing is in flight.**
+**31 Dec 2026, fourth manager to fifth.** Everything up to H1 is merged: D2 (#626), E (#628), F (#630), and in DIDSA-VR H1 (#150). The owner has tried none of D2, E, F, H1. **Nothing is in flight.**
 
-**Fourth manager, 31 Dec 2026:** D2 is merged (#626) and E started; the owner authorised this manager to merge ("You are authorised to merge all PRs relating to the plan").
+**Next:** start H2 (strongest model, high; its repo is DIDSA-VR, it reads the brief from DIDSA-CAD), merge it when CI and both reviews pass, then the whole-plan review (how-we-build section 7) and the list of device checks. Not session I. To merge in DIDSA-VR, attach it with `add_repo` (push); no clone is needed.
 
-E is merged (#628); the owner has not tried it yet. F is merged (#630); H1 is running.
-
-**Next:** merge H1 when CI and both reviews pass, then H2, then the whole-plan review (a fresh manager) and the list of device checks. Then F and H after checking their briefs against E, the whole-plan review and the list of device checks. Not session I.
-
-**Also open, not blocking:** the owner was asked whether the AI's Fabrications group should be off by default, and has not answered. 13 stainless tubes drawn sharp (needs their PDFs). The bevel pair cancel test fails now and then (not this plan's). So does the slicer test leastPlastic-bracket on arm64 (0.02 g; noted on #630).
+**Also open, not blocking:** the owner was asked whether the AI's Fabrications group should be off by default, and has not answered. 13 stainless tubes drawn sharp (needs their PDFs). Two tests fail now and then, not this plan's: the bevel pair cancel test, and the slicer test leastPlastic-bracket on arm64 (0.02 g; noted on #630).
 
 **The owner tried D, 31 Dec 2026,** in their words:
 1. "Reorganise features in the part lens start menu. 3d sketch should go with normal sketch. Fabrications seems badly located. Rethink the whole set of features and offer ideas." (Groups: `kFeatureGroups`, `feature_picker_sheet.dart`; the desktop ribbon: `_ribbonTabs`, `part_screen.dart`. A layout has been proposed to them; waiting for their choice.)
@@ -557,6 +555,8 @@ E is merged (#628); the owner has not tried it yet. F is merged (#630); H1 is ru
 3. "I can't see a method of rotating a section profile or changing the point at which it intersects the section sketch (SOLIDWORKS \"locate profile\" I think)" Turning and the nine points are E's step 4. **Add to E:** tap any corner of the section's drawing to put the line there; the state's `shift` with `anchor` 5 can say it, with no new field.
 
 1 and 2 are brief D2, before E (they share `part_screen.dart`). The owner to the proposed layout: "Put structures and springs in create. Rename sketches group to Start. Otherwise, good ahead". Two ideas were in the same message: a recently used row (in D2) and a search (already E's step 9).
+
+**The owner said** to the fourth manager, 31 Dec: "You are authorised to merge all PRs relating to the plan".
 
 **The owner said,** in order: on 30 Dec, to the planner's question under "What the manager may do", "Yes, start the manager session"; when auto mode blocked the first merge, "You are authorised to merge PRs from the fabrications plan"; on 31 Dec, "I'm happy with this. Continue. The last manager started you because of bloat. If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." **So the owner gives a new manager the leave to merge in its own session.** If a merge is blocked, say so and ask; do not go round it.
 

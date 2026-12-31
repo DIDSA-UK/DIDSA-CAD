@@ -132,6 +132,8 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **While a card is open, numbers of the cut list are not asked for:** `PUT .../state` takes `"numbered": false`, and the answer has no `item`. They cost a build of all that comes later.
 - **The search** is in the Features tab of the phone's Start menu and in Add / "All features". Enter takes the first that can run. The words of other programs stand next to each entry in `kFeatureGroups` (`also`).
 
+**As built (H1),** VR, the design table (DIDSA-VR #150, `scripts/design_table/fabrication/`): section window, lines and edges by laser, dots and small models of each corner, member changes, cut list window, and Create Plane "Square to line". Not there: typed sizes, making own sections, a search, saving the cut list as a file; a patterned copy of a line comes in only with its whole sketch. For a plane, a curve feature can't be picked as the line. Nothing was seen in a headset.
+
 **As built (D2),** the menus (`kFeatureGroups`): Start, Create, Modify, Copy and combine, Curves, Surfaces, with a "Recently used" row of four. A tap on a 3D sketch selects it and offers its actions; Edit, the tree or a double tap opens it. The owner asked in that session for the selection drawer's X to get a row of its own.
 
 **As built (G),** the AI plan's `fabrication` step (`backend/app/document/ai_plan_fabrication.py`). What was left open in the brief, or goes beyond it:
