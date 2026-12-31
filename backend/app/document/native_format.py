@@ -55,6 +55,7 @@ from app.document.models import (
     ExtrudeFeature,
     ExtrudeSide,
     ExtrudeType,
+    FabricationFeature,
     Feature,
     FillSurfaceFeature,
     FilletFeature,
@@ -131,6 +132,7 @@ from app.document.models import (
     ThickenFeature,
     ThicknessDirection,
 )
+from app.fabrication.state import InvalidState, state_from_dict, state_to_dict
 from app.sketch3d.models import Bend3D, Line3D, PlaneAt, Point3D, Relation3D, Size3D, Sketch3D, Sketch3DError
 from app.sketch3d.validate import check_state
 from app.sketch.constraints import (
@@ -1871,6 +1873,8 @@ def _feature_to_dict(feature: Feature) -> dict:
             "finish_end": feature.finish_end.value,
             "right_handed": feature.right_handed,
         }
+    if isinstance(feature, FabricationFeature):
+        return {"type": "fabrication", "id": feature.id, "state": state_to_dict(feature.state, _sketch_or_edge_ref_to_dict)}
     if isinstance(feature, WrapFeature):
         return {
             "type": "wrap",
@@ -2317,6 +2321,11 @@ def _feature_from_dict(data: dict) -> Feature:
             finish_end=SpringEnd(data.get("finish_end", SpringEnd.CLOSED_GROUND.value)),
             right_handed=data.get("right_handed", True),
         )
+    if feature_type == "fabrication":
+        try:
+            return FabricationFeature(id=feature_id, state=state_from_dict(_require(data, "state"), _sketch_or_edge_ref_from_dict))
+        except InvalidState as error:
+            raise NativeFormatError(f"A fabrication that cannot be read: {error}") from None
     if feature_type == "wrap":
         return WrapFeature(
             id=feature_id,

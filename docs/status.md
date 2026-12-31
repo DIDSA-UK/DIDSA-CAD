@@ -5116,3 +5116,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - 11 new built-in materials in the app; an installed app is given them once, and keeps its edits and deletions (`material_store.dart`).
 - Tests: `test_sections.py` (a size whose published mass disagrees is listed, with why, in `tests/data/section_mass_exceptions.json`), `material_seeding_test.dart`.
 - Open: tees; a phone.
+
+## 2026-12-31 — Fabrications: the feature, its API and its file (`docs/fabrications-worker-briefs.md`, session C)
+
+- `FabricationFeature`: lines from 2D and 3D sketches, whole or one at a time, and straight body edges; each member is a body `<feature>#<member id>` that can be cut, mirrored, patterned, merged, hidden and given a material. Calls: `fabrication_routes.py`; the state and its checks: `fabrication/state.py`; `fabrications` in `API_FEATURES`.
+- A lost line leaves out its member only, with a warning. `up` is saved when the frame is made or changed, never in a rebuild. Undo is the earlier state sent back.
+- Every body in a mesh answer has a `name` (the section's, or null), and the STEP export uses it. A body's material is its own, then its section's, then the part's.
+- What differs from the plan: `docs/fabrications-scope.md`, section 4, "As built (C)". One joint of 200 members changed: 0.1 to 0.2 s with its meshes.
+- Tests: `test_fabrication_feature.py`. Open: no app has it yet (session D); the Pi.

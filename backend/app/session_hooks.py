@@ -26,13 +26,13 @@ REVISION_HEADER = b"x-document-revision"
 # Non-GET routes that never change the document: a spare bump only costs observers a 304, a missed one shows stale geometry, so
 # only routes whose name says "preview" / "measure" / "probe" / "validate" / "cancel" are left out, and minting / revoking a view
 # token (it changes who may read, not the document); so are sending bodies to the slicer and asking for a Part's mesh, which only read them,
-# and asking for a section's outline, which reads nothing.
-_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$|/parts/[^/]+/mesh$|/sections/outline$)")
+# asking for a section's outline, which reads nothing, and for the ways to make a joint.
+_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$|/parts/[^/]+/mesh$|/sections/outline$|/joint-options$)")
 # Takes the lock itself (`document_lock`), only while it reads the document: an edit must not wait for the meshing after it.
 _LOCKS_FOR_ITSELF = re.compile(r"/slicer-models$")
 # A POST for its length only: like the GET beside it, it takes no lock, so an edit never waits for a slow mesh. A section's outline reads no
-# document at all, and is asked for while a size is being typed.
-_LIKE_A_GET = re.compile(r"/parts/[^/]+/mesh$|/sections/outline$")
+# document at all, and is asked for while a size is being typed. The ways to make a joint of a fabrication are only looked at.
+_LIKE_A_GET = re.compile(r"/parts/[^/]+/mesh$|/sections/outline$|/joint-options$")
 _TRACKED_PREFIXES = ("/document", "/sketch")
 
 _locks: dict[tuple[int, str], asyncio.Lock] = {}

@@ -2,11 +2,15 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from app.document.appearance import Appearance
 from app.sketch.models import Plane, SketchEntityRef
 from app.sketch.reference_signature import LineageOrigin, ShapeSignature
 from app.sketch3d.models import PlaneAt, Sketch3D
+
+if TYPE_CHECKING:  # it needs the kernel, which this module does without
+    from app.fabrication.state import FabricationState
 
 
 class Produces(str, Enum):
@@ -844,6 +848,27 @@ class Sketch3DFeature(Feature):
     @property
     def produces(self) -> Produces:
         return Produces.SKETCH
+
+
+@dataclass
+class FabricationFeature(Feature):
+    """A steel frame (docs/fabrications-scope.md): sections along lines of sketches and straight edges, joined where they meet. It makes one
+    Body for each member, `<id>#<member id>`. `state` is replaced, never changed in place, but for the signature of an edge it follows."""
+
+    id: str
+    state: "FabricationState"
+
+    @property
+    def type(self) -> str:
+        return "fabrication"
+
+    @property
+    def produces_solid_geometry(self) -> bool:
+        return True
+
+    @property
+    def produces(self) -> Produces:
+        return Produces.BODY
 
 
 class SpringEnd(str, Enum):
@@ -3597,10 +3622,19 @@ class Part:
 
     def resolve_material(self, body_id: str) -> MaterialAssignment | None:
         """The material that applies to `body_id`: its own override if one
-        exists, else this Part's own default, else `None` (unassigned) - the
+        exists, else (a member of a fabrication) its section's, else this
+        Part's own default, else `None` (unassigned) - the
         one resolution rule used identically by Measure's mass calculation,
         the mass-properties endpoint, and STEP export."""
-        return self.body_material_assignments.get(body_id, self.default_material)
+        if body_id not in self.body_material_assignments and isinstance(self.get_feature(body_id.split("#", 1)[0]), FabricationFeature):
+            from app.document.fabrication import section_material
+
+            return self.material_with_section(body_id, section_material(self, body_id))
+        return self.material_with_section(body_id, None)
+
+    def material_with_section(self, body_id: str, of_section: MaterialAssignment | None) -> MaterialAssignment | None:
+        """`resolve_material` where the material of the section is known already."""
+        return self.body_material_assignments.get(body_id) or of_section or self.default_material
 
     def add_feature(self, feature: Feature) -> None:
         self.features.append(feature)

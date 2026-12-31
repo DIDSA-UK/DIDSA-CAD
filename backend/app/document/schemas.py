@@ -1465,6 +1465,146 @@ class RevolveFeatureResponse(FeatureResponseBase):
     produces: Produces
 
 
+# A fabrication (docs/fabrications-worker-briefs.md, "A fabrication's state" and "The API"). What the numbers may be is asked by
+# `app.fabrication.state`, which also reads the file.
+
+
+class FabricationSectionSchema(BaseModel):
+    """One section: `dims` in mm by the names of its `shape`; `outline` (`loops`, `origin`) for the shape `own`."""
+
+    key: str | None = None
+    family: str | None = None
+    name: str
+    standard: str | None = None
+    shape: str
+    dims: dict[str, Any] = {}
+    source: Literal["catalogue", "typed", "own"]
+    outline: dict[str, Any] | None = None
+
+
+class FabricationUsedSectionSchema(BaseModel):
+    key: str
+    section: FabricationSectionSchema
+    material: MaterialAssignmentSchema | None = None
+
+
+class FabricationSourceSchema(BaseModel):
+    """One line (`line`), or a whole sketch, 2D or 3D (`sketch_feature_id`), but for the lines in `except`. An answer has the keys of its kind
+    only. A pattern copy of a 2D sketch is written `<pattern>#<row>,<column>#<line>` in answers; `<pattern>#<number>#<line>` is taken too."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    id: str
+    section: str
+    line: SketchOrEdgeRefSchema | None = None
+    sketch_feature_id: str | None = None
+    excepted: list[str] = Field([], alias="except")
+
+    @model_serializer(mode="wrap")
+    def _its_own_keys(self, handler):
+        other = ("sketch_feature_id", "except", "excepted") if self.line is not None else ("line",)
+        return {name: value for name, value in handler(self).items() if name not in other}
+
+
+class FabricationMemberChoiceSchema(BaseModel):
+    section: str | None = None
+    up: tuple[float, float, float] | None = None
+    turn: float = 0.0
+    mirror: bool = False
+    anchor: int | str = 5
+    shift: tuple[float, float] = (0.0, 0.0)
+
+
+class FabricationJointChoiceSchema(BaseModel):
+    ends: list[str]
+    kind: str
+    order: list[str] | None = None
+    radius: float | None = None
+    gap: float | None = None
+
+
+class FabricationStateSchema(BaseModel):
+    sections: list[FabricationUsedSectionSchema] = []
+    sources: list[FabricationSourceSchema] = []
+    members: dict[str, FabricationMemberChoiceSchema] = {}
+    joints: list[FabricationJointChoiceSchema] = []
+    gap: float = 0.0
+
+
+class FabricationFeatureCreate(BaseModel):
+    state: FabricationStateSchema
+
+
+class FabricationStateUpdate(BaseModel):
+    """The whole state, every time. `dry_run`: the answer it would get, and nothing is changed."""
+
+    state: FabricationStateSchema
+    dry_run: bool = False
+
+
+class FabricationEndResponse(BaseModel):
+    """`angle_deg`: how far the cut is from square. `plane_deg`: which way it leans, round the section from its x towards its y."""
+
+    angle_deg: float
+    plane_deg: float
+    cut: Literal["square", "mitre", "cope", "compound"]
+
+
+class FabricationMemberResponse(BaseModel):
+    """One body. `line_ids`: the member ids of its lines, several for a bent piece. `section`: its key in the state. `start` and `end`: on the
+    middle line of the section. `up`: the one in use, which is not the stored one of a member that is `turned_over`. `mass_kg`: null without
+    a material. `item`: its number in the cut list."""
+
+    id: str
+    line_ids: list[str]
+    body_id: str
+    source_id: str
+    section: str
+    start: tuple[float, float, float]
+    end: tuple[float, float, float]
+    up: tuple[float, float, float]
+    length_mm: float
+    mass_kg: float | None
+    item: int | None = None
+    ends: tuple[FabricationEndResponse, FabricationEndResponse]
+
+
+class FabricationJointResponse(BaseModel):
+    ends: list[str]
+    at: tuple[float, float, float]
+    kind: str
+    order: list[str] | None
+    radius: float | None
+    gap: float
+    chosen: bool
+    possible: list[str]
+
+
+class FabricationWarning(BaseModel):
+    code: str
+    message: str
+    member_ids: list[str] = []
+    ends: list[str] = []
+
+
+class FabricationFeatureResponse(FeatureResponseBase):
+    """The answer of every fabrication call, and its entry in the feature list."""
+
+    type: Literal["fabrication"] = "fabrication"
+    id: str
+    state: FabricationStateSchema
+    unsaved_up: bool
+    members: list[FabricationMemberResponse]
+    joints: list[FabricationJointResponse]
+    warnings: list[FabricationWarning]
+    locked: bool
+    produces: Produces
+
+
+class FabricationJointOptionsRequest(BaseModel):
+    ends: list[str]
+
+
 class WrapFeatureCreate(BaseModel):
     """A sketch laid on a round face: see `app.document.models.WrapFeature`. An empty `profile_refs` is every shape of the sketch."""
 
@@ -3518,6 +3658,7 @@ FeatureResponse = Union[
     RackFeatureResponse,
     SpringFeatureResponse,
     WrapFeatureResponse,
+    FabricationFeatureResponse,
     LoftFeatureResponse,
     BevelGearFeatureResponse,
     BevelPairFeatureResponse,
@@ -3633,6 +3774,7 @@ class BodyMeshResponse(BaseModel):
     body_id: str
     source: Literal["placeholder", "computed", "coarse"]
     mesh: MeshVertexData
+    name: str | None = None  # of a member of a fabrication: its section, "SHS 50x50x3"
     hidden: bool = False
     is_surface: bool = False
     # `is_curve` distinguishes a `CurveFeature`'s (Helix/Intersection curve)
@@ -3642,6 +3784,24 @@ class BodyMeshResponse(BaseModel):
     # keep it out of both the Bodies and Surfaces Build Tree sections.
     # `False` for every solid Body, Surface, and `source="placeholder"`.
     is_curve: bool = False
+
+
+class FabricationOptionBody(BaseModel):
+    member_id: str
+    mesh: MeshVertexData
+
+
+class FabricationJointOption(BaseModel):
+    """One way to make a corner, and how it then looks. `ends`: those that a choice for it names; none if no one choice gives it. `chosen`: the
+    corner is made like this now, whether somebody chose it or not."""
+
+    ends: list[str]
+    kind: str
+    order: list[str] | None
+    radius: float | None
+    chosen: bool
+    warnings: list[FabricationWarning]
+    bodies: list[FabricationOptionBody]
 
 
 class KeyedBodyMeshResponse(BodyMeshResponse):
