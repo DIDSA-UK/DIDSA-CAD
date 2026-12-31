@@ -48,6 +48,7 @@ from app.sketch3d.models import Vec, add, cross, dot, norm, sub, times
 logger = logging.getLogger(__name__)
 
 _MOST_PIECES = 1024  # built pieces kept
+BUILD_ERRORS = (RuntimeError, ArithmeticError, ValueError)  # what building can raise; RuntimeError: OCCT
 _MARGIN = 2.0  # mm that a cutting block stands out all round
 
 

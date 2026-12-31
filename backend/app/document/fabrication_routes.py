@@ -110,6 +110,8 @@ def _with_stored_ups(state: FabricationState, stored: FabricationState) -> Fabri
 
 def _without_strangers(state: FabricationState, sent: FabricationState, read: Read) -> FabricationState:
     """Without what `_with_stored_ups` added for members that this state does not have: an old state put back is that state again."""
+    if any(member is None for _, member, _ in read.lost):  # a whole sketch that cannot be read: nobody knows whose the others are
+        return state
     here = {line.id for line in read.lines} | {member for _, member, _ in read.lost} | set(sent.members)
     return dataclasses.replace(state, members={member: choice for member, choice in state.members.items() if member in here})
 
@@ -133,17 +135,18 @@ def _response(part: Part, feature: FabricationFeature, read: Read, frame: Fabric
     line_of = {line.id: line for line in read.lines}
 
     def member(one: Member) -> dict:
-        first, body_id = one.line_ids[0], body_id_of(feature.id, one.id)
-        material = part.material_with_section(body_id, read.section_of[first].material)
+        # The line it is named after, which a bent piece is built by: not always the first that it runs along.
+        named, body_id = one.id.partition("_")[0], body_id_of(feature.id, one.id)
+        material = part.material_with_section(body_id, read.section_of[named].material)
         return {
             "id": one.id,
             "line_ids": list(one.line_ids),
             "body_id": body_id,
-            "source_id": read.source_of[first].id,
-            "section": read.section_of[first].key,
+            "source_id": read.source_of[named].id,
+            "section": read.section_of[named].key,
             "start": one.start,
             "end": one.end,
-            "up": resolve_up(line_of[first])[0],
+            "up": resolve_up(line_of[named])[0],
             "length_mm": one.length,
             "mass_kg": one.volume * material.density_g_cm3 * 1e-6 if material is not None else None,
             "ends": [dataclasses.asdict(end) for end in one.ends],
@@ -255,7 +258,9 @@ def post_joint_options(part_id: str, feature_id: str, payload: FabricationJointO
     changes nothing (`app.session_hooks._NON_MUTATING`)."""
     part = get_part_or_404(part_id)
     feature = _get_fabrication_feature_or_404(part, feature_id)
-    read, _ = made_frame(part, feature.state, _bodies_before(part, feature))
+    read, frame = made_frame(part, feature.state, _bodies_before(part, feature))
+    if not frame.joints:  # also when it could not be built
+        return Response("[]", media_type="application/json")
     options = [
         FabricationJointOption(
             ends=list(option.ends),

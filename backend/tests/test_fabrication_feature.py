@@ -13,7 +13,9 @@ import pytest
 from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.GProp import GProp_GProps
 
+from app.document import fabrication
 from app.document.remint_identity import remint_native_identity
+from app.fabrication import options
 from tests.fabrication_support import box, is_sound
 from tests.sketch3d_support import line, point
 from tests.test_extrude_end_conditions import block, feature, refused
@@ -448,6 +450,20 @@ def test_a_lost_line_leaves_the_others_and_the_frame_can_still_be_changed():
     assert ok(put(part_id, frame, frame["state"]), 200) == frame
 
 
+def test_up_is_kept_while_a_whole_sketch_cannot_be_read(monkeypatch):
+    """The app changes the gap with a state that has no `up` in it, while the plane of the sketch is lost."""
+    part_id = new_part()
+    sketch, frame = portal(part_id, sections=(RHS,))
+    edited(part_id, sketch, {"op": "move", "points": {"a": [0, 0, 800]}})  # its own default would be another now
+    before = got(part_id, frame)
+    with monkeypatch.context() as broken:
+        broken.setattr(fabrication, "_read_sketch", lambda *_: fabrication.NO_PLACE)
+        now = ok(put(part_id, frame, state(whole(sketch), sections=(RHS,), gap=1)), 200)
+        assert codes(now) == ["line_lost"] and now["members"] == []
+    now = got(part_id, frame)
+    assert [m["up"] for m in now["members"]] == [m["up"] for m in before["members"]] and now["unsaved_up"] is False
+
+
 def test_a_line_that_is_made_a_construction_line_is_lost():
     part_id = new_part()
     sketch = new_sketch_3d(part_id, *steps(*PORTAL))
@@ -663,6 +679,19 @@ def test_a_bent_piece_and_a_member_cut_in_two():
     assert {b["name"] for b in mesh(part_id)} == {"CHS 48.3x3.2"}
 
 
+def test_a_bent_piece_is_told_of_by_the_line_it_is_named_after():
+    """The beam is drawn first and the post runs into its start, so the piece begins with the other line."""
+    part_id = new_part()
+    points = {"o": (0, 0, 0), "x": (1000, 0, 0), "a": (0, -500, 0)}
+    bend = {"op": "set_bend", "point_id": "o", "radius": 150}
+    sketch = new_sketch_3d(part_id, *steps(points, {"beam": "ox", "post": "ao"}), bend)
+    beam, post_ = mid(sketch, "beam"), mid(sketch, "post")
+    frame = framed(part_id, one(line_3d(sketch, "beam"), id="b"), one(line_3d(sketch, "post"), section="s2", id="p"), sections=(SHS50, SHS50))
+    (bent,) = frame["members"]
+    assert bent["id"] == beam and bent["line_ids"] == [post_, beam]
+    assert (bent["source_id"], bent["section"]) == ("b", "s1") and bent["up"] == [0, 1, 0]
+
+
 # --- Joints
 
 
@@ -671,9 +700,9 @@ def test_the_ways_to_make_a_corner():
     sketch, frame = corner(part_id)
     before = export_native(part_id)
     ends = [f"{mid(sketch, i)}:{side}" for i, side in (("lx", "a"), ("ly", "b"), ("lz", "a"))]
-    options = ok(client.post(url(part_id, frame, "/joint-options"), json={"ends": ends}), 200)
-    assert [o["kind"] for o in options if o["chosen"]] == ["through"] and {"mitre", "through", "open"} == {o["kind"] for o in options}
-    for option in options:
+    ways = ok(client.post(url(part_id, frame, "/joint-options"), json={"ends": ends}), 200)
+    assert [o["kind"] for o in ways if o["chosen"]] == ["through"] and {"mitre", "through", "open"} == {o["kind"] for o in ways}
+    for option in ways:
         assert {b["member_id"] for b in option["bodies"]} == {e.partition(":")[0] for e in ends} and all(b["mesh"]["vertices"] for b in option["bodies"])
         made = changed(part_id, frame, joints=[{k: option[k] for k in ("ends", "kind", "order", "radius")}])
         there = joint_of(made, *ends)
@@ -681,6 +710,41 @@ def test_the_ways_to_make_a_corner():
     ok(put(part_id, frame, frame["state"]), 200)
     assert export_native(part_id) == before
     assert ok(client.post(url(part_id, frame, "/joint-options"), json={"ends": ["m1:a", "m2:b"]}), 200) == []
+
+
+def test_a_way_to_make_a_corner_that_cannot_be_built_is_left_out(monkeypatch):
+    part_id = new_part()
+    sketch, frame = corner(part_id)
+    ends = [f"{mid(sketch, i)}:{side}" for i, side in (("lx", "a"), ("ly", "b"), ("lz", "a"))]
+    ask = lambda: ok(client.post(url(part_id, frame, "/joint-options"), json={"ends": ends}), 200)  # noqa: E731
+    build = options.built_shapes
+
+    def fails(layout):
+        if any(joint.kind in broken for joint in layout.joints):
+            raise RuntimeError("the kernel gave up")
+        return build(layout)
+
+    monkeypatch.setattr(options, "built_shapes", fails)
+    for broken, left in ((("mitre",), {"through", "open"}), (("through",), {"mitre", "open"}), (("mitre", "through", "open"), set())):
+        assert {o["kind"] for o in ask()} == left
+    assert got(part_id, frame) == frame
+
+
+def test_a_frame_that_cannot_be_built_can_still_be_read_and_changed(monkeypatch):
+    part_id = new_part()
+    sketch, frame = portal(part_id)
+
+    def fails(*_):
+        raise RuntimeError("the kernel gave up")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(fabrication, "build_frame", fails)
+        now = changed(part_id, frame, gap=1)
+        assert codes(now) == ["not_built"] and now["members"] == [] and bodies(part_id) == {}
+        ends = frame["joints"][0]["ends"]
+        assert ok(client.post(url(part_id, frame, "/joint-options"), json={"ends": ends}), 200) == []
+        assert refused(post(part_id, state(whole(sketch), gap=7)))["type"] == "fabrication_failed"
+    assert ok(put(part_id, frame, frame["state"]), 200) == frame
 
 
 def test_a_joint_that_is_no_longer_possible_falls_back_and_is_kept():

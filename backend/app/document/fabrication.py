@@ -25,7 +25,7 @@ from app.document.extrude import _unify_same_domain, resolve_subshape_from_bodie
 from app.document.graph import base_feature_id, sketch_feature_id_for_sketch
 from app.document.models import FabricationFeature, MaterialAssignment, Part, Sketch3DFeature, SketchFeature, SketchOrEdgeRef, SubShapeRef
 from app.document.sketch_3d import resolved_sketch_3d
-from app.fabrication.build import Fabrication, build_frame
+from app.fabrication.build import BUILD_ERRORS, Fabrication, build_frame
 from app.fabrication.cache import Cache
 from app.fabrication.layout import JointChoice, Note
 from app.fabrication.placement import NEAR, MemberLine, default_up, resolve_up
@@ -290,7 +290,7 @@ def _built(lines: list[MemberLine], choices: tuple[JointChoice, ...], gap: float
         key = (tuple(of_line(line) for line in lines), choices, gap)
         frame = _frames.get(key)
         return frame if frame is not None else _frames.put(key, build_frame(lines, choices, gap))
-    except (RuntimeError, ArithmeticError, ValueError):  # RuntimeError: OCCT
+    except BUILD_ERRORS:
         # Nobody could open the Part, or put the choice right that did it, if every answer about the Part failed.
         logger.exception("A fabrication could not be built")
         return Fabrication([], [], [Note(FAILED, "This frame could not be built", ())], {})
