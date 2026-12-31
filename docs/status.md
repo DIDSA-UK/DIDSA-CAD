@@ -5151,3 +5151,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Sessions P to G reviewed as one change. Fixed: a middle piece of nothing made the whole part answer 500; editing an earlier feature rebuilt the whole part for each mesh; "0.0 kg" for a missing material; two tolerances for one rule; "Use" kept off in the section sheet; the grades an AI plan is offered.
 - While the part is rolled back, members have their section's name without the item number.
 - Checked: files from three earlier versions, and 50 random runs of Undo and Redo. Open: a phone, the Pi, a model writing plans.
+
+## 2026-12-31 — The menu's groups, and tapping a 3D sketch (`docs/fabrications-worker-briefs.md`, brief D2)
+
+- Features are in the owner's six groups, from one table (`kFeatureGroups`): the phone's Start menu, the picker sheet, and the ribbon's short list (`kRibbonFeatures`). New Sketch is an entry of it. The last four used are a row above (`recent_features.dart`).
+- A tap on a line or point of a 3D sketch selects the sketch (all of it lit, its row marked) and offers Edit, Hide, Delete, Fabrication, Create Plane, Roll back to here; a double tap edits. With a tool open, or after Plane or Fill Surface, taps do as before.
+- Start, Fabrication with a 3D sketch selected takes the whole sketch. In the Assembly lens a tap only selects: nothing of a part is offered there.
+- The phone's selection drawer: its X has a row of its own (it was squeezed, and could be pressed only in a 16-pixel strip).
+- Pictures: `docs/fabrications-screenshots/d2-*.png`. Tests: `start_menu_test.dart`, `feature_picker_sheet_test.dart`, `part_screen_sketch_3d_test.dart`. Open: the lights in a real 3D view, and the double tap on a phone.

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
+import 'package:didsa_cad_client/viewport3d/recent_features.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// No `flutter_scene` dependency anywhere in `feature_picker_sheet.dart`'s
 /// import chain, so this is a real, runnable widget test in this sandbox,
@@ -9,13 +11,13 @@ import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
 void main() {
   Future<FeaturePickerAction?>? pendingResult;
 
-  Future<void> openSheet(WidgetTester tester) async {
+  Future<void> openSheet(WidgetTester tester, {List<FeaturePickerAction> recent = const []}) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () => pendingResult = showFeaturePickerSheet(context),
+              onPressed: () => pendingResult = showFeaturePickerSheet(context, recent: recent),
               child: const Text('open'),
             ),
           ),
@@ -45,13 +47,13 @@ void main() {
   group('showFeaturePickerSheet', () {
     testWidgets('tapping Extrude resolves FeaturePickerAction.extrude', (tester) async {
       await openSheet(tester);
-      await expandAndTap(tester, 'Sketch-based', 'Extrude');
+      await expandAndTap(tester, 'Create', 'Extrude');
       expect(await pendingResult, FeaturePickerAction.extrude);
     });
 
     testWidgets('C3: tapping Plane resolves FeaturePickerAction.plane', (tester) async {
       await openSheet(tester);
-      await expandAndTap(tester, 'Reference', 'Plane');
+      await expandAndTap(tester, 'Start', 'Plane');
       expect(await pendingResult, FeaturePickerAction.plane);
     });
 
@@ -69,28 +71,28 @@ void main() {
 
     testWidgets('Revolve resolves FeaturePickerAction.revolve', (tester) async {
       await openSheet(tester);
-      await expandAndTap(tester, 'Sketch-based', 'Revolve');
+      await expandAndTap(tester, 'Create', 'Revolve');
       expect(await pendingResult, FeaturePickerAction.revolve);
     });
 
     testWidgets('Spring resolves FeaturePickerAction.spring', (tester) async {
       await openSheet(tester);
-      await expandAndTap(tester, 'Sketch-based', 'Spring');
+      await expandAndTap(tester, 'Create', 'Spring');
       expect(await pendingResult, FeaturePickerAction.spring);
     });
 
     testWidgets('Sweep resolves FeaturePickerAction.sweep', (tester) async {
       await openSheet(tester);
-      await expandAndTap(tester, 'Sketch-based', 'Sweep');
+      await expandAndTap(tester, 'Create', 'Sweep');
       expect(await pendingResult, FeaturePickerAction.sweep);
     });
 
     testWidgets(
-      'Bug fix: the renamed "Extrude Surface" entry lives in its own Surfacing '
+      'Bug fix: the renamed "Extrude Surface" entry lives in the Surfaces '
       'section and still resolves FeaturePickerAction.surface',
       (tester) async {
         await openSheet(tester);
-        await expandAndTap(tester, 'Surfacing', 'Extrude Surface');
+        await expandAndTap(tester, 'Surfaces', 'Extrude Surface');
         expect(await pendingResult, FeaturePickerAction.surface);
       },
     );
@@ -98,21 +100,21 @@ void main() {
     testWidgets('Boolean family, first entry: tapping Merge resolves FeaturePickerAction.merge',
         (tester) async {
       await openSheet(tester);
-      await expandAndTap(tester, 'Combine', 'Merge');
+      await expandAndTap(tester, 'Copy and combine', 'Merge');
       expect(await pendingResult, FeaturePickerAction.merge);
     });
 
     testWidgets('Boolean family, Subtract/Common: tapping Subtract resolves FeaturePickerAction.subtract',
         (tester) async {
       await openSheet(tester);
-      await expandAndTap(tester, 'Combine', 'Subtract');
+      await expandAndTap(tester, 'Copy and combine', 'Subtract');
       expect(await pendingResult, FeaturePickerAction.subtract);
     });
 
     testWidgets('Boolean family, Subtract/Common: tapping Common resolves FeaturePickerAction.common',
         (tester) async {
       await openSheet(tester);
-      await expandAndTap(tester, 'Combine', 'Common');
+      await expandAndTap(tester, 'Copy and combine', 'Common');
       expect(await pendingResult, FeaturePickerAction.common);
     });
 
@@ -120,12 +122,10 @@ void main() {
       tester,
     ) async {
       await openSheet(tester);
-      expect(find.text('Sketch-based'), findsOneWidget);
-      expect(find.text('Reference'), findsOneWidget);
-      expect(find.text('Surfacing'), findsOneWidget);
-      expect(find.text('Modify'), findsOneWidget);
-      expect(find.text('Repeat'), findsOneWidget);
-      expect(find.text('Combine'), findsOneWidget);
+      for (final title in ['Start', 'Create', 'Modify', 'Copy and combine', 'Curves', 'Surfaces']) {
+        expect(find.text(title), findsOneWidget, reason: title);
+      }
+      expect(find.text(kRecentFeaturesTitle), findsNothing, reason: 'none was chosen yet');
       // Bug fix: every section (not just Combine) now starts collapsed -
       // none of their entries are findable until expanded.
       expect(find.text('Extrude'), findsNothing);
@@ -138,23 +138,59 @@ void main() {
       expect(find.text('Common'), findsNothing);
     });
 
-    testWidgets(
-      'Bug fix: Reference now holds only Plane - Surface moved into its own '
-      'renamed Surfacing section',
-      (tester) async {
-        await openSheet(tester);
-        await tester.ensureVisible(find.text('Reference'));
-        await tester.tap(find.text('Reference'));
-        await tester.pumpAndSettle();
-        expect(find.text('Plane'), findsOneWidget);
-        expect(find.text('Surface'), findsNothing);
-        expect(find.text('Extrude Surface'), findsNothing);
+    testWidgets('Start has the sketches and the plane; what the server does not list is left out', (tester) async {
+      await openSheet(tester);
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      expect(find.text('New Sketch'), findsOneWidget);
+      expect(find.text('Plane'), findsOneWidget);
+      expect(find.text('3D Sketch'), findsNothing);
+      await tester.tap(find.text('New Sketch'));
+      await tester.pumpAndSettle();
+      expect(await pendingResult, FeaturePickerAction.newSketch);
+    });
 
-        await tester.ensureVisible(find.text('Surfacing'));
-        await tester.tap(find.text('Surfacing'));
+    for (final size in const [Size(390, 844), Size(844, 390)]) {
+      testWidgets('the ones used last are a row above the groups, at $size', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        await openSheet(tester, recent: const [
+          FeaturePickerAction.solidFromSurfaces,
+          FeaturePickerAction.sketch3D,
+          FeaturePickerAction.intersectionCurve,
+          FeaturePickerAction.fillet,
+        ]);
+        expect(tester.takeException(), isNull);
+        final chips = tester.widgetList<ActionChip>(find.byType(ActionChip));
+        expect([for (final c in chips) (c.label as Text).data], ['Solid from Surfaces', 'Intersection Curve', 'Fillet'],
+            reason: 'this server has no 3D Sketch');
+        expect(tester.getTopLeft(find.byType(ActionChip).first).dy, lessThan(tester.getTopLeft(find.text('Start')).dy));
+        await tester.ensureVisible(find.text('Fillet'));
         await tester.pumpAndSettle();
-        expect(find.text('Extrude Surface'), findsOneWidget);
-      },
-    );
+        await tester.tap(find.text('Fillet'));
+        await tester.pumpAndSettle();
+        expect(await pendingResult, FeaturePickerAction.fillet);
+      });
+    }
+  });
+
+  group('RecentFeatures', () {
+    test('keeps the last four, each once, the newest first', () async {
+      SharedPreferences.setMockInitialValues({});
+      expect(await RecentFeatures.load(), isEmpty);
+      const extrude = FeaturePickerAction.extrude, fillet = FeaturePickerAction.fillet, shell = FeaturePickerAction.shell;
+      for (final a in [extrude, fillet, FeaturePickerAction.plane, shell, fillet, FeaturePickerAction.newSketch]) {
+        await RecentFeatures.used(a);
+      }
+      expect(await RecentFeatures.load(), [FeaturePickerAction.newSketch, fillet, shell, FeaturePickerAction.plane]);
+    });
+
+    test('a name of another version is left out', () async {
+      SharedPreferences.setMockInitialValues({
+        RecentFeatures.key: ['warpDrive', 'extrude'],
+      });
+      expect(await RecentFeatures.load(), [FeaturePickerAction.extrude]);
+    });
   });
 }

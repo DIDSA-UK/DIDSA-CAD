@@ -4,6 +4,9 @@ import 'selection_actions.dart';
 import 'selection_breadcrumbs.dart';
 import 'selection_hit_test.dart';
 
+/// A button of the panel that is about a whole feature: [FeatureContextMenuAction]'s, for what is selected.
+typedef SelectionFeatureButton = ({String label, VoidCallback? onPressed});
+
 /// Stage 23 Item 6: the compact horizontal row of operations available for
 /// the current selection, shown directly above [SelectionListDrawer] -
 /// reflects [contextActionsFor]'s composition table. [PartScreen] decides
@@ -129,6 +132,10 @@ class SelectionContextPanel extends StatelessWidget {
   /// Fired when the user taps Wrap (a single curved face selected): the sketch to lay on it is picked next.
   final VoidCallback? onWrap;
 
+  /// What can be done with the feature that is selected (a 3D sketch), in front of what can be done with the entity, and after it.
+  final List<SelectionFeatureButton> featureButtons;
+  final List<SelectionFeatureButton> moreFeatureButtons;
+
   /// [SelectionBreadcrumbBar.entity] - the one selected entity to show a
   /// breadcrumb row for, or `null` to hide it entirely (see that class's
   /// own doc comment for when [PartScreen] passes a real value). Independent
@@ -165,6 +172,8 @@ class SelectionContextPanel extends StatelessWidget {
     this.onMoveFace,
     this.onShell,
     this.onWrap,
+    this.featureButtons = const [],
+    this.moreFeatureButtons = const [],
     this.breadcrumbEntity,
     this.onBreadcrumbSelect,
     this.onBreadcrumbPreview,
@@ -182,7 +191,12 @@ class SelectionContextPanel extends StatelessWidget {
     );
     final entity = breadcrumbEntity;
     final hasBreadcrumb = entity != null && breadcrumbTiersFor(entity).length >= 2;
-    if (actions.isEmpty && !hasBreadcrumb) return const SizedBox.shrink();
+    final buttons = [
+      for (final button in featureButtons) _buildFeatureButton(button),
+      for (final action in actions) _buildActionButton(action),
+      for (final button in moreFeatureButtons) _buildFeatureButton(button),
+    ];
+    if (buttons.isEmpty && !hasBreadcrumb) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Material(
@@ -196,7 +210,7 @@ class SelectionContextPanel extends StatelessWidget {
             children: [
               if (hasBreadcrumb)
                 Padding(
-                  padding: EdgeInsets.only(bottom: actions.isEmpty ? 0 : 6),
+                  padding: EdgeInsets.only(bottom: buttons.isEmpty ? 0 : 6),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: SelectionBreadcrumbBar(
@@ -209,16 +223,16 @@ class SelectionContextPanel extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (actions.isNotEmpty)
+              if (buttons.isNotEmpty)
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      for (final action in actions)
+                      for (final button in buttons)
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: _buildActionButton(action),
+                          child: button,
                         ),
                     ],
                   ),
@@ -229,6 +243,14 @@ class SelectionContextPanel extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildFeatureButton(SelectionFeatureButton button) => OutlinedButton(
+        key: ValueKey('selection-feature-${button.label}'),
+        onPressed: button.onPressed,
+        // Narrow, so that the first four are in sight on a phone.
+        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10), minimumSize: const Size(0, 40)),
+        child: Text(button.label),
+      );
 
   /// Prompt D: wraps the button in a [Tooltip] only when
   /// [SelectionContextAction.disabledReason] is set - every other action

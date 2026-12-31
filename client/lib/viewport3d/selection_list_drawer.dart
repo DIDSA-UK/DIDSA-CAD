@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../layout/layout_mode.dart';
@@ -37,6 +39,9 @@ class SelectionListDrawer extends StatelessWidget {
   /// real call site now always supplies a complete map).
   final Map<String, String> bodyNames;
 
+  /// The names of sketches whose points and lines are to say whose they are, by feature id.
+  final Map<String, String> sketchNames;
+
   /// Bug report 2026-10-14, item 6: when non-null, an X ("Clear selection") at
   /// the top-right of the sheet, next to the drag handle, clears the whole
   /// selection (which closes the drawer, since [PartScreen] shows it only
@@ -48,12 +53,18 @@ class SelectionListDrawer extends StatelessWidget {
   /// margin from the Scaffold edge) - matches the brief's example value.
   static const double _fabColumnClearance = 72;
 
+  /// The height of the phone sheet's top row, the drag handle and the "Clear selection" X; [_handleRowHeight] is that of
+  /// the handle alone.
+  static const double _clearRowHeight = 40;
+  static const double _handleRowHeight = 16;
+
   const SelectionListDrawer({
     super.key,
     required this.selectedEntities,
     required this.onRemove,
     this.header,
     this.bodyNames = const {},
+    this.sketchNames = const {},
     this.onClearAll,
   });
 
@@ -105,58 +116,69 @@ class SelectionListDrawer extends StatelessWidget {
     if (LayoutModeScope.isDesktop(context)) {
       return _buildDocked(context, itemCount: itemCount, itemBuilder: itemBuilder);
     }
-    return DraggableScrollableSheet(
-      initialChildSize: 0.18,
-      minChildSize: 0.12,
-      maxChildSize: 0.4,
-      builder: (context, scrollController) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.only(right: _fabColumnClearance),
-            child: Material(
-              elevation: 2,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-              child: CustomScrollView(
-                // A single scrolling unit (drag handle + header + list, all
-                // as slivers sharing one scrollController) rather than a
-                // fixed-height Column topped by an Expanded ListView: with
-                // the old split, dragging the sheet down toward
-                // minChildSize could shrink it below the drag handle's +
-                // header's combined height, and Expanded can't go
-                // negative - Flutter clipped it to zero and still raised a
-                // "RenderFlex overflowed" warning. A CustomScrollView has
-                // no such fixed/flexible split to overflow: it just scrolls
-                // the header out of view instead.
-                controller: scrollController,
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: onClearAll == null
-                        ? const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: _DragHandle())
-                        : Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: _DragHandle()),
-                              Positioned(
-                                right: 4,
-                                child: IconButton(
-                                  tooltip: 'Clear selection',
-                                  icon: const Icon(Icons.close, size: 20),
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: onClearAll,
-                                ),
+    return LayoutBuilder(
+      builder: (context, constraints) => DraggableScrollableSheet(
+        // The X's row is higher than the handle alone, and what is under it stays as much in sight.
+        initialChildSize:
+            onClearAll == null ? 0.18 : math.min(0.4, 0.18 + (_clearRowHeight - _handleRowHeight) / constraints.maxHeight),
+        minChildSize: 0.12,
+        maxChildSize: 0.4,
+        builder: (context, scrollController) {
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.only(right: _fabColumnClearance),
+              child: Material(
+                elevation: 2,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                child: CustomScrollView(
+                  // A single scrolling unit (drag handle + header + list, all
+                  // as slivers sharing one scrollController) rather than a
+                  // fixed-height Column topped by an Expanded ListView: with
+                  // the old split, dragging the sheet down toward
+                  // minChildSize could shrink it below the drag handle's +
+                  // header's combined height, and Expanded can't go
+                  // negative - Flutter clipped it to zero and still raised a
+                  // "RenderFlex overflowed" warning. A CustomScrollView has
+                  // no such fixed/flexible split to overflow: it just scrolls
+                  // the header out of view instead.
+                  controller: scrollController,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: onClearAll == null
+                          ? const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Center(child: _DragHandle()))
+                          : SizedBox(
+                              // As high as the X's own button: any lower, and it is squeezed between the sheet's edge and
+                              // [header], and can only be pressed in the strip left between them.
+                              height: _clearRowHeight,
+                              child: Stack(
+                                children: [
+                                  const Center(child: _DragHandle()),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: IconButton(
+                                        tooltip: 'Clear selection',
+                                        icon: const Icon(Icons.close, size: 20),
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: onClearAll,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                  ),
-                  if (header != null) SliverToBoxAdapter(child: header),
-                  SliverList.builder(itemCount: itemCount, itemBuilder: itemBuilder),
-                ],
+                            ),
+                    ),
+                    if (header != null) SliverToBoxAdapter(child: header),
+                    SliverList.builder(itemCount: itemCount, itemBuilder: itemBuilder),
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -333,6 +355,7 @@ class SelectionListDrawer extends StatelessWidget {
       return bodyNames[id] ?? 'Curve ${id.length > 8 ? id.substring(0, 8) : id}';
     }
     if (entity.kind == SelectionEntityKind.sketchPoint || entity.kind == SelectionEntityKind.sketchLine) {
+      if (sketchNames[entity.sketchFeatureId] case final name?) return '$name, ${entity.kind == SelectionEntityKind.sketchLine ? 'line' : 'point'}';
       final id = entity.sketchEntityId;
       return '${_labelFor(entity.kind)} #${id.length > 8 ? id.substring(0, 8) : id}';
     }
