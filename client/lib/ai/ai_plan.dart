@@ -623,6 +623,8 @@ sealed class AiPlanStep {
         return AiSweepStep.fromJson(json);
       case 'sketch_3d':
         return AiSketch3DStep.fromJson(json);
+      case 'fabrication':
+        return AiFabricationStep.fromJson(json);
       case 'fillet':
         return AiFilletStep.fromJson(json);
       case 'chamfer':
@@ -1263,6 +1265,92 @@ class AiSketch3DStep extends AiPlanStep {
         if (bends.isNotEmpty) 'bends': bends,
         if (sizes.isNotEmpty) 'sizes': [for (final s in sizes) s.toJson()],
         if (boxFrame != null) 'box_frame': boxFrame!.toJson(),
+      };
+}
+
+/// Which lines of the sketch are of one section, in an [AiFabricationStep]. [lines] null means "all"; else each is
+/// `<point>-<point>`. [section] and [material] are names in the server's catalogue; [family] its id, for a size two families have.
+class AiFabricationMember {
+  final List<String>? lines;
+  final String section;
+  final String? family;
+  final String? material;
+  final double turn;
+
+  const AiFabricationMember({this.lines, required this.section, this.family, this.material, this.turn = 0});
+
+  factory AiFabricationMember.fromJson(Map<String, dynamic> json) {
+    final lines = json['lines'] == 'all' ? null : _asStringList(json['lines']);
+    return AiFabricationMember(
+      lines: lines != null && lines.length == 1 && lines.single == 'all' ? null : lines,
+      section: json['section'] as String,
+      family: json['family'] as String?,
+      material: json['material'] as String?,
+      turn: json['turn'] == null ? 0 : _asDouble(json['turn']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'lines': lines ?? 'all',
+        'section': section,
+        if (family != null) 'family': family,
+        if (material != null) 'material': material,
+        if (turn != 0) 'turn': turn,
+      };
+}
+
+/// How the members at a point meet, in an [AiFabricationStep].
+class AiFabricationJoint {
+  final String at;
+  final String type;
+  final List<String> order;
+  final double? radius;
+
+  const AiFabricationJoint({required this.at, required this.type, this.order = const [], this.radius});
+
+  factory AiFabricationJoint.fromJson(Map<String, dynamic> json) => AiFabricationJoint(
+        at: json['at'] as String,
+        type: json['type'] as String,
+        order: _asStringList(json['order']),
+        radius: json['radius'] == null ? null : _asDouble(json['radius']),
+      );
+
+  Map<String, dynamic> toJson() => {'at': at, 'type': type, if (order.isNotEmpty) 'order': order, if (radius != null) 'radius': radius};
+}
+
+/// `FabricationStep`: a frame of catalogue sections along the lines of the [AiSketch3DStep] that [sketch] names. The server
+/// checks and builds it (`app/document/ai_plan_fabrication.py`); a later step names one member's body as
+/// `<localId>/<name>-<name>`.
+class AiFabricationStep extends AiPlanStep {
+  final String sketch;
+  final List<AiFabricationMember> members;
+  final List<AiFabricationJoint> joints;
+  final double gap;
+
+  const AiFabricationStep({
+    required super.localId,
+    required this.sketch,
+    required this.members,
+    this.joints = const [],
+    this.gap = 0,
+  }) : super(kind: 'fabrication');
+
+  factory AiFabricationStep.fromJson(Map<String, dynamic> json) => AiFabricationStep(
+        localId: json['local_id'] as String,
+        sketch: json['sketch'] as String,
+        members: [for (final m in json['members'] as List) AiFabricationMember.fromJson(m as Map<String, dynamic>)],
+        joints: [for (final j in (json['joints'] as List?) ?? const []) AiFabricationJoint.fromJson(j as Map<String, dynamic>)],
+        gap: json['gap'] == null ? 0 : _asDouble(json['gap']),
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'local_id': localId,
+        'kind': kind,
+        'sketch': sketch,
+        'members': [for (final m in members) m.toJson()],
+        if (joints.isNotEmpty) 'joints': [for (final j in joints) j.toJson()],
+        if (gap != 0) 'gap': gap,
       };
 }
 

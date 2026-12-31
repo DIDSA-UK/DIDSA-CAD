@@ -417,6 +417,45 @@ const String sketch3DDrawingText = '''
     imported from one: anything a plan has to sweep along must be in its own
     "sketch_3d".''';
 
+/// `FabricationStep` vocabulary (`ai_tool_groups.dart`'s `'fabrication'` group), sent only when the backend has it, and
+/// followed by the catalogue's sizes (`ai_section_summary.dart`).
+const String fabricationVocabularyText = '''
+- fabrication: {local_id, kind:"fabrication", sketch: <local_id of a
+  sketch_3d>, members:[{lines:"all" or ["<name>-<name>", ...], section,
+  material, turn?, family?}], joints?:[{at: <point name>, type,
+  order?: [lines], radius?}], gap?}
+  A frame of stock sections (tube, angle, channel, beam, bar) along the lines
+  of a sketch_3d: each member its own solid, with a cut list and masses. Use
+  it for every frame of stock - tables, benches, racks, gates, trailers,
+  portal frames - and never extrude such a frame as blocks.
+  * The sketch_3d lines are the CENTRE lines of the sections. For outside
+    sizes, take the section's width off (a 1200 wide table of 40 tube has its
+    legs' lines 1160 apart).
+  * A line is named by its two points. A later members entry wins for a line
+    both name, so give "all" first and then the exceptions. A line in no
+    entry is no member.
+  * section: a name from the list below, written exactly. NEVER invent a
+    size: the check refuses one that does not exist and names the nearest.
+  * material: a grade the family is sold in ("S275" is enough). Give one in
+    every entry.
+  * turn: degrees about the line, to face an angle or channel another way.
+  * Leave "joints" out for the usual ones: two alike sections mitre, else the
+    upright or bigger one runs through and the others are cut to it, and an
+    end on a member is cut to fit it. type: "mitre", "through" (order: the
+    lines that run through, first first), "flat", "cope", "bend" (radius),
+    "open". gap: mm between members.
+  * A later step names one member's body "<local_id>/<name>-<name>" (never
+    the fabrication's local_id alone).
+  * It does NOT check strength. Give each section its proper use (UB for
+    beams, UC for columns, box or tube for welded frames), and when loads
+    matter ask what they are and say that somebody who can must check the
+    sizes.
+  * Example - a table 1200 x 600 and 750 high in 40 x 40 box:
+    {"local_id":"s","kind":"sketch_3d","box_frame":{"width":1160,"depth":560,
+    "height":730,"feet":false}},
+    {"local_id":"frame","kind":"fabrication","sketch":"s","members":[{"lines":
+    "all","section":"SHS 40x40x3","material":"S275"}]}''';
+
 /// Sweeping along one: left out while Sweep is turned off.
 const String sketch3DSweepText = '''
   * To make tube or bar along a sketch_3d, use a sweep
@@ -959,6 +998,14 @@ their request is genuinely achievable with
 add_component/mate/move_component/hide_component/isolate_component/
 pattern_component) still emit a plan for that remaining part.''';
 
+/// Whether a plan can have a `fabrication` step: the backend has it ([sectionCatalogue] not null), and neither it nor the
+/// `sketch_3d` it follows is turned off.
+bool _offersFabrication(bool sketch3D, String? sectionCatalogue, Set<String> disabledToolGroups) =>
+    sketch3D &&
+    sectionCatalogue != null &&
+    !disabledToolGroups.contains('fabrication') &&
+    !disabledToolGroups.contains('sketch_3d');
+
 /// Assembles [_vocabularyTemplate] with every tool-group placeholder
 /// substituted: enabled groups (`ai_tool_groups.dart`'s `aiToolGroups`) get
 /// their own `vocabularyText`; disabled groups get nothing, plus a name in
@@ -970,12 +1017,19 @@ pattern_component) still emit a plan for that remaining part.''';
 /// is a `const` built purely from already-defined string constants here,
 /// and this is a plain function evaluated only at call time, well after
 /// every top-level `const` in both files is already initialized.
-String _vocabularyReference({required Set<String> disabledToolGroups, required bool sketch3D}) {
+String _vocabularyReference({required Set<String> disabledToolGroups, required bool sketch3D, String? sectionCatalogue}) {
   String group(String id, String text) => disabledToolGroups.contains(id) ? '' : text;
+  final sizes = sectionCatalogue == null || sectionCatalogue.isEmpty
+      ? ''
+      : '\n  * Sections (grades each is sold in): some of each family\'s sizes, "40x40x2.5/3" being 40x40x2.5 and 40x40x3.\n'
+          '$sectionCatalogue';
   final disabledEntries = [
     for (final id in disabledToolGroups)
       // A tool this backend does not have is not "turned off": it is not there.
-      if (aiToolGroups.containsKey(id) && (sketch3D || id != 'sketch_3d')) aiToolGroups[id]!,
+      if (aiToolGroups.containsKey(id) &&
+          (sketch3D || id != 'sketch_3d') &&
+          (sectionCatalogue != null || id != 'fabrication'))
+        aiToolGroups[id]!,
   ];
   final disabledBlock = disabledEntries.isEmpty
       ? ''
@@ -999,6 +1053,7 @@ substitute a workaround for it.''';
           group('sweep', sweepVocabularyText),
           if (sketch3D) group('sketch_3d', sketch3DDrawingText),
           if (sketch3D && !disabledToolGroups.contains('sketch_3d')) group('sweep', sketch3DSweepText),
+          if (_offersFabrication(sketch3D, sectionCatalogue, disabledToolGroups)) '$fabricationVocabularyText$sizes',
           group('loft', loftVocabularyText),
         ]
             .where((s) => s.isNotEmpty)
@@ -1727,16 +1782,26 @@ String buildAiScopingSystemPrompt({
   bool externalHandoff = false,
   // Whether the backend lists `ai_plan.sketch_3d` (`ai_plan_features.dart`): an older one refuses the step.
   bool sketch3D = false,
+  // Not null when the backend lists `ai_plan.fabrication`: its sizes, from `ai_section_summary.dart` ('' if they could not be
+  // fetched: the step is still offered, and the dry run names the real sizes).
+  String? sectionCatalogue,
 }) {
   final hasExistingPart = existingPartSummary != null && existingPartSummary.trim().isNotEmpty;
   final assistantInstructions =
       (assistantInstructionsOverride == null || assistantInstructionsOverride.trim().isEmpty)
           ? _defaultAssistantInstructionsFor(hasExistingPart)
           : assistantInstructionsOverride;
-  final addOnBlocks = [for (final id in enabledAddOns) if (aiPromptAddOns.containsKey(id)) aiPromptAddOns[id]!.text];
+  final addOnBlocks = [
+    for (final id in enabledAddOns)
+      if (aiPromptAddOns[id] case final addOn?)
+        addOn.textFor(
+          fabrications: sectionCatalogue != null,
+          offered: _offersFabrication(sketch3D, sectionCatalogue, disabledToolGroups),
+        ),
+  ];
   return [
     assistantInstructions,
-    _vocabularyReference(disabledToolGroups: disabledToolGroups, sketch3D: sketch3D),
+    _vocabularyReference(disabledToolGroups: disabledToolGroups, sketch3D: sketch3D, sectionCatalogue: sectionCatalogue),
     _unitsConvention,
     _drawingConventions,
     _fewShotExamples,
@@ -1760,8 +1825,13 @@ String get defaultAssistantInstructions => _defaultAssistantInstructions;
 /// without being able to edit it. Takes [disabledToolGroups] so that
 /// preview reflects the tools the user has actually turned off, rather than
 /// showing stale vocabulary a toggle just removed.
-String lockedSystemPromptContent({Set<String> disabledToolGroups = const {}, bool sketch3D = true}) => [
-      _vocabularyReference(disabledToolGroups: disabledToolGroups, sketch3D: sketch3D),
+String lockedSystemPromptContent({
+  Set<String> disabledToolGroups = const {},
+  bool sketch3D = true,
+  String? sectionCatalogue = '',
+}) =>
+    [
+      _vocabularyReference(disabledToolGroups: disabledToolGroups, sketch3D: sketch3D, sectionCatalogue: sectionCatalogue),
       _unitsConvention,
       _drawingConventions,
       _fewShotExamples,

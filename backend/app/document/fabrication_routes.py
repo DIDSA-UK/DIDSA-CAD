@@ -12,6 +12,9 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import TypeAdapter
 
+from app.document.ai_plan_fabrication import build as build_plan_fabrication
+from app.document.ai_plan_schemas import FabricationStep
+from app.document.ai_plan_sketch_3d import PlanSketchError
 from app.document.cut_list import bodies_before, item_numbers, part_cut_list
 from app.document.extrude import compute_part_bodies, refuse_loop
 from app.document.fabrication import (
@@ -31,13 +34,14 @@ from app.document.feature_insert import takes_insert_before
 from app.document.graph import base_feature_id
 from app.document.mesh import DEFAULT_MESH_QUALITY
 from app.document.mesh_cache import keyed_mesh
-from app.document.models import FabricationFeature, Feature, Part, SketchOrEdgeRef, SubShapeType
+from app.document.models import FabricationFeature, Feature, Part, Sketch3DFeature, SketchOrEdgeRef, SubShapeType
 from app.document.router import _feature_response, _sketch_or_edge_ref_to_domain, _sketch_or_edge_ref_to_schema
 from app.document.schemas import (
     CutListRequest,
     CutListResponse,
     FabricationFeatureCreate,
     FabricationFeatureResponse,
+    FabricationFromPlanResponse,
     FabricationJointOption,
     FabricationJointOptionsRequest,
     FabricationOptionBody,
@@ -213,6 +217,26 @@ def create_fabrication_feature(part_id: str, payload: FabricationFeatureCreate) 
     feature = FabricationFeature(id=str(uuid.uuid4()), state=read.with_ups(state))
     part.add_feature(feature)
     return _feature_response(part, feature)
+
+
+@fabrication_router.post("/parts/{part_id}/ai-fabrication-features", response_model=FabricationFromPlanResponse, status_code=201)
+@takes_insert_before
+def create_fabrication_feature_from_plan(part_id: str, payload: FabricationStep) -> FabricationFromPlanResponse:
+    """Makes the frame of an AI plan's `fabrication` step: what the dry run checked, built the same way (`ai_plan_fabrication`). Its
+    `sketch` is the id of the 3D sketch feature that the plan's `sketch_3d` step became."""
+    part = get_part_or_404(part_id)
+    sketch = part.get_feature(payload.sketch)
+    if not isinstance(sketch, Sketch3DFeature):
+        raise HTTPException(status_code=404, detail="3D sketch feature not found")
+    try:
+        built = build_plan_fabrication(part, payload, sketch, compute_part_bodies(part), part.default_material)
+    except PlanSketchError as error:
+        raise HTTPException(status_code=422, detail=error.detail) from None
+    feature = FabricationFeature(id=str(uuid.uuid4()), state=built.read.with_ups(built.state))
+    part.add_feature(feature)
+    answer = _feature_response(part, feature)
+    member_bodies = {ident: [body_id_of(feature.id, piece) for piece in pieces] for ident, pieces in built.members.items()}
+    return FabricationFromPlanResponse(**dict(answer), member_bodies=member_bodies)
 
 
 def _get_fabrication_feature_or_404(part: Part, feature_id: str) -> FabricationFeature:

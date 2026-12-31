@@ -44,6 +44,7 @@ import 'ai_provider.dart';
 import 'ai_theme.dart';
 import 'ai_provider_preferences.dart';
 import 'ai_provider_settings_screen.dart';
+import 'ai_section_summary.dart';
 import 'ai_scoping_prompt.dart';
 import 'ai_system_prompt_preferences.dart';
 import 'ai_validation_feedback.dart';
@@ -540,6 +541,8 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   // What the backend can do (`/health`'s `api_features`), asked once; the prompt offers a 3D sketch only when it is listed.
   Future<void>? _backendFeaturesAsked;
   bool _backendHasSketch3D = false;
+  // Null when the backend has no `fabrication` step; else its section sizes for the prompt, '' if they could not be fetched.
+  String? _sectionCatalogue;
 
   Future<void> _askBackendFeatures() => _backendFeaturesAsked ??= () async {
         final features = await _documentApi.apiFeatures(timeout: const Duration(seconds: 4));
@@ -547,6 +550,14 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
           _backendFeaturesAsked = null; // not reached: ask again at the next turn
         } else {
           _backendHasSketch3D = features.contains(kFeatureAiSketch3D);
+          if (features.contains(kFeatureAiFabrication)) {
+            try {
+              _sectionCatalogue = summarizeSectionCatalogue(await _documentApi.sectionCatalogueForPrompt());
+            } on Object {
+              _sectionCatalogue = '';
+              _backendFeaturesAsked = null; // the sizes are asked for again at the next turn
+            }
+          }
         }
       }();
 
@@ -771,6 +782,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
         assemblyMode: _mode == AiGenerationMode.assembly,
         externalHandoff: externalHandoff,
         sketch3D: _backendHasSketch3D,
+        sectionCatalogue: _sectionCatalogue,
       );
 
   Future<void> _send() async {
@@ -2068,6 +2080,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
         multiBodyPartMode: _mode == AiGenerationMode.multiBodyPart,
         assemblyMode: _mode == AiGenerationMode.assembly,
         sketch3D: _backendHasSketch3D,
+        sectionCatalogue: _sectionCatalogue,
       );
       AiGenerationPlan? detectedPlan;
       if (bundle != null) {
@@ -4340,6 +4353,8 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     if (faceCount != null) return 'ok ($faceCount face${faceCount == 1 ? '' : 's'})';
     final holeCount = r.holeCount;
     if (holeCount != null && holeCount > 0) return 'ok — includes $holeCount hole${holeCount == 1 ? '' : 's'}';
+    // A fabrication: its warnings, and what it comes to, a line each.
+    if (r.report.isNotEmpty) return ['ok', ...r.warnings, ...r.report].join('\n');
     // A 3D sketch's loose ends, and points a size moved.
     if (r.warnings.isNotEmpty) return 'ok — ${r.warnings.join('; ')}';
     return 'ok';

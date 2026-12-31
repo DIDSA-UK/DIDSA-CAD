@@ -230,6 +230,7 @@ const Set<String> _featureProducingKinds = {
   'revolve',
   'sweep',
   'sketch_3d',
+  'fabrication',
   'fillet',
   'chamfer',
   'shell',
@@ -293,8 +294,20 @@ double _degToRad(double degrees) => degrees * math.pi / 180.0;
 /// prefix would give the wrong value there - pre-seeding the map under
 /// that exact key instead keeps every existing `sketchIds[...]!` call site
 /// correct unmodified.
-String _resolveId(String localId, Map<String, String> ids) =>
-    localId.startsWith('existing:') ? localId.substring('existing:'.length) : ids[localId]!;
+String _resolveId(String localId, Map<String, String> ids) {
+  if (localId.startsWith('existing:')) return localId.substring('existing:'.length);
+  return ids[localId] ?? ids[_memberKey(localId)]!;
+}
+
+/// A fabrication member's `<local_id>/<name>-<name>`, `/2` for its second piece, with the two names in order and no `/1`: a
+/// line can be named from either end (`ai_plan_sketch_3d.line_id`).
+String _memberKey(String reference) {
+  final parts = reference.split('/');
+  if (parts.length < 2) return reference;
+  final names = parts[1].split('-')..sort();
+  final piece = parts.length > 2 && parts[2] != '1' ? '/${parts[2]}' : '';
+  return '${parts[0]}/${names.join('-')}$piece';
+}
 
 class PlanTranslator {
   final DocumentApiClient documentApi;
@@ -340,7 +353,7 @@ class PlanTranslator {
     // nothing wrong from it, so no answer does not stop it.
     final needed = requiredApiFeatures(plan);
     final changesShape = needed.any(kExtrudePlanFeatures.contains);
-    if (changesShape || needed.contains(kFeatureAiSketch3D)) {
+    if (changesShape || needed.contains(kFeatureAiSketch3D) || needed.contains(kFeatureAiFabrication)) {
       final offered = await documentApi.apiFeatures();
       if (offered == null && changesShape) throw BackendTooOldException(kBackendNotAskedMessage);
       final missing = missingApiFeatures(plan, offered);
@@ -796,6 +809,20 @@ class PlanTranslator {
 
       case AiSketch3DStep():
         return (await documentApi.createAiSketch3DFeature(partId, step.toJson())).id;
+
+      case AiFabricationStep():
+        // The server takes the step as written, but for the sketch: the feature that the sketch_3d step became.
+        final made = await documentApi.createAiFabricationFeature(
+          partId,
+          {...step.toJson(), 'sketch': _resolveId(step.sketch, ids)},
+        );
+        // Each member's body, for a later step that names it `<local_id>/<name>-<name>`.
+        for (final MapEntry(key: line, value: bodies) in made.memberBodies.entries) {
+          for (var i = 0; i < bodies.length; i++) {
+            ids[i == 0 ? '${step.localId}/$line' : '${step.localId}/$line/${i + 1}'] = bodies[i];
+          }
+        }
+        return made.id;
 
       case AiFilletStep():
         final planEdges = resolvedEdgesByLocalId[step.localId]!;

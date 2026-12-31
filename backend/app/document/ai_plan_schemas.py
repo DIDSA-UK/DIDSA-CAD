@@ -270,6 +270,38 @@ class Sketch3DStep(BaseModel):
     box_frame: BoxFrame | None = None
 
 
+class FabricationPlanMember(BaseModel):
+    """Which lines of the sketch are of a section: `lines` "all" or a list of "<point>-<point>". `section` and `material` are names
+    of the catalogue (`app.sections`); `family` its id, for a name that two have. A later entry wins for a line both name."""
+
+    lines: str | list[str]
+    section: str
+    family: str | None = None
+    material: str | None = None
+    turn: float = 0.0  # degrees about the line
+
+
+class FabricationPlanJoint(BaseModel):
+    """How the members at a point meet. `type`: a joint kind of `app.fabrication.joints`. `order`: lines, as in `members`."""
+
+    at: str
+    type: str
+    order: list[str] = []
+    radius: float | None = None  # of a bend's middle line
+
+
+class FabricationStep(BaseModel):
+    """A frame of sections along the lines of a `sketch_3d` step (`app.document.ai_plan_fabrication`). A member is a body,
+    named `<local_id>/<point>-<point>` where a later step asks for one."""
+
+    local_id: str
+    kind: Literal["fabrication"] = "fabrication"
+    sketch: str  # the local_id of a sketch_3d step; in `POST ai-fabrication-features`, the id of the feature it became
+    members: list[FabricationPlanMember]
+    joints: list[FabricationPlanJoint] = []
+    gap: float = 0.0  # mm between members that are cut against each other
+
+
 class EdgeSelectorKind(str, Enum):
     """The four deterministic edge-selector heuristics adopted for v1
     (see 03-structured-plan-schema.md's "Open design problem" section,
@@ -824,6 +856,7 @@ PlanStep = Annotated[
         IsolateComponentStep,
         PatternComponentStep,
         Sketch3DStep,
+        FabricationStep,
     ],
     Field(discriminator="kind"),
 ]
@@ -845,6 +878,8 @@ class StepResult(BaseModel):
     local_id: str
     ok: bool
     warnings: list[str] = []
+    # fabrication steps only: what the frame comes to (members, mass, cut list, loose ends), which is no fault in it.
+    report: list[str] = []
     # Always a structured `{"type": "...", ...}` dict on failure (never a
     # bare string) - every domain error in this codebase is already
     # HTTPException(422/400, detail={"type": ...}), and this endpoint's
