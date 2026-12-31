@@ -12,7 +12,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 |---|---|---|---|---|---|---|
 | **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | Merged 30 Dec, #606 |
 | **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Merged 30 Dec, #609 |
-| **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Built 30 Dec, PR #610 (with the outline call) |
+| **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Merged 31 Dec, #610 |
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Merged 31 Dec, #612 |
 | **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
@@ -306,6 +306,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 **From M (#612):** place members with `shape.Moved(...)`, as A does, so that equal pieces are meshed once. `_unify_same_domain` (`extrude.py`) runs on every body a feature makes: about 2 s for 200 members, before any mesh is asked for. **Skip it for members, or do it once for each shared shape,** or the aim of 1 s is missed. `POST .../mesh` is exempt from the session's writer lock and revision (`session_hooks.py`).
 
+**From B (#610):** the catalogue is `backend/app/sections/` (`catalogue.py`; `check.py` checks typed dimensions: use it for `invalid_section`).
+
 **Tests:** `backend/tests/test_fabrication_feature.py`:
 - A table, a portal frame and a support frame made through the API from a 3D sketch; the same from 2D sketches, one with a pattern and a mirror in it; mixed with a body edge.
 - Add, move, split and delete lines in the sketch: ids, choices and `up` stay. A leg leaned over by 1 and by 40 degrees does not turn.
@@ -373,6 +375,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 9. **Names:** members by the server's `name`, in the tree, the pickers, measure and the materials. In the tree a fabrication's bodies are one group that opens, with their number.
 10. A frame of 200 members stays smooth to orbit: measure the time of a frame, and what a tap costs.
 
+**From B (#610):** IPE, HEA, HEB, UPE and UPN have no `common` size, so "the common ones first" must cope with none. Materials are named per family, not per size. Stainless UPE is a family of its own (`ss_upe`).
+
 **Tests:** `client/test/fabrication/`: state round trip against answers recorded from the real server; the sheet; add and take out, fast taps with a slow server, the only member taken out and back by Undo, Undo and Redo, Cancel, open again; an old server; names. A few in `part_screen_test.dart`. Then once against a real server: a table drawn in a 3D sketch and turned into a frame.
 
 **Done when:** the tests and CI pass; the PR has pictures of each step at 390 x 844 and on a desktop window, light and dark; the scope has "As built (D)"; and the hand-over has a short list for the owner's try-out.
@@ -408,6 +412,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 6. The prompt: the step, one short example (a table), and the families with their common sizes, taken from `GET /document/sections`, **only when the Fabrications context or tool group is on.** Tell it to give sections their proper use and to ask when loads matter: it does not check strength.
 7. The "Weldments" context becomes "Fabrications", keeping its key; it no longer says there is no such feature. With an older server the old text stays.
 8. An existing part's summary names a fabrication's sections, members and total mass.
+
+**From B (#610):** IPE, HEA, HEB, UPE and UPN have no `common` size; the prompt still has to offer some of each.
 
 **Tests:** `backend/tests/test_ai_plan_fabrication.py`, `client/test/ai_plan_fabrication_test.dart`, following the `sketch_3d` ones; an external zip with a frame; an old server.
 
@@ -487,29 +493,18 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 ## Hand-over
 
-**31 Dec 2026:** M is merged (#612). Only B is in flight; C starts when B is merged.
+**31 Dec 2026, about 01:10 UTC, second manager to third.** P (#606), A (#609), M (#612) and B (#610) are merged. **Nothing is in flight.**
 
-**30 Dec 2026, later:** A is merged (#609; round coped onto round is up to 40% over the speed goal, the Pi not timed). B and M are in flight. The owner: "If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." So a new manager may be started by this one; the owner gives it the leave to merge themselves.
+**Next:** start C (strongest model, high effort; C gets a second full review in a fresh session before it is merged). Then L and D, as the table says.
 
-**30 Dec 2026, about 22:55 UTC, second manager** (`session_01UQ8ToMohuW5Jtqf4hbCL3i`): P is merged (#606). M is started (`session_01UQ8ToN7zF24onR8aLMKaGX`, `claude/fabrications-m-mesh`). A and B were told to report to the second manager. Auto mode blocked the first merge; the owner then said "You are authorised to merge PRs from the fabrications plan".
+**The owner said,** in order: on 30 Dec, to the planner's question under "What the manager may do", "Yes, start the manager session"; when auto mode blocked the first merge, "You are authorised to merge PRs from the fabrications plan"; on 31 Dec, "I'm happy with this. Continue. The last manager started you because of bloat. If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." **So the owner gives a new manager the leave to merge in its own session.** If a merge is blocked, say so and ask; do not go round it.
 
-**30 Dec 2026, about 22:25 UTC, first manager to second.** No session PR is merged yet. Planning checks are done: the lines P, A and B name were right, and no contradiction in "Agreed" stopped them.
+**The owner owes:** the leave to merge, in the new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
 
-**In flight** (each was told to message the manager only when its PR is ready or it is blocked, and to switch to the new manager's id when sent it):
-
-| Worker | Session | Branch, PR |
-|---|---|---|
-| P | `session_01UQ8ToK6rBpbinBJkZYY2n1` | `claude/plane-square-to-line`, PR #606. Its own review found 3 important points; not reported ready |
-| A | `session_01UQ8ToJGXb3SgNrNH758j2X` | `claude/fabrications-a-members-joints` |
-| B | `session_01UQ8ToLgEADfuCPvGnYwGkt` | `claude/fabrications-b-sections`. No PR yet. **It has the owner's 11 table PDFs** (22:23) and is building from them |
-
-**The owner said,** 30 Dec: on the tables, "Yes, build the tables from all these files" (scope D8). On handing over: "Yes, inform inflight sessions. They shouldn't respond to you unless necessary". The leave under "What the manager may do" passes on as it stands.
-
-**The owner owes:** nothing now. Asked for later if they have them, not blocking: a proper tee table (EN 10055), and stainless and aluminium material datasheets for strengths.
-
-**For B's check:** numbers copied by script, kg/m test passes, no PDF or PDF text committed (the repo is public), steel UPE radius from ArcelorMittal (the Montanstahl sheet is stainless, laser welded), UPN over 300 high converted to the half-way `tf`. B's outline call needs A merged. SCI P363 is marked against copying; the owner was told and said build.
-
-**Next:** check and merge P, A, B as they report (section 5); A before B's outline call. Then M (after P), C (after A, B, M), in the table's order.
+**For the stage review:**
+- A: round tube coped onto round is up to 40% over the speed goal.
+- B: UPN root and toe radii in the data are whole millimetres where `tf` is 7.5, 8.5, 10.5: check whether the publisher or the script rounded. 113 sizes are off their published kg/m (listed in `backend/tests/data/section_mass_exceptions.json`; stainless tube and angle by up to 8%), and the catalogue keeps the published figure. B's last fix commit, `0b62033`, was not reviewed again.
+- M: the assembly mesh and VR's glb still mesh everything each time. A single body over 150,000 triangles and edge segments is sometimes sent again in full (left on purpose).
 
 ## Whole-plan review
 
