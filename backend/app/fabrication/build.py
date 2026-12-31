@@ -420,8 +420,8 @@ def _piece_in(spec: PieceSpec, frame: Frame, turned_round: bool) -> Piece:
 # --- The kernel ----------------------------------------------------------------------------------------------------------------------------
 
 
-class _Failed(Exception):
-    pass
+class _Failed(RuntimeError):
+    """A `RuntimeError`, as the kernel throws, so that whoever catches `BUILD_ERRORS` also catches this: one member must not stop the Part."""
 
 
 def _built(piece: Piece) -> Piece:
@@ -436,7 +436,7 @@ def _built(piece: Piece) -> Piece:
         for backwards in (False, True):
             try:
                 piece.solid = _solid_of(piece, backwards)
-            except (_Failed, RuntimeError) as failure:  # RuntimeError: what the kernel throws
+            except RuntimeError as failure:  # `_Failed`, or what the kernel throws
                 logger.info("A piece of a fabrication failed (flat at %s, backwards %s): %s", flat, backwards, failure)
                 continue
             piece.flat = frozenset(flat)

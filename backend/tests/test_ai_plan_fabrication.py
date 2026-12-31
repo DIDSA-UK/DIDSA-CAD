@@ -368,7 +368,16 @@ def test_a_family_that_is_not_of_the_materials_metal() -> None:
     assert found["type"] == "unknown_material" and "S355" in found["message"], found
 
 
-@pytest.mark.parametrize(("material", "offered"), [("Aluminium", "6082"), ("stainless steel", "304")])
+@pytest.mark.parametrize(
+    ("material", "offered"),
+    [
+        ("Aluminium", "6082"),
+        ("aluminium alloy", "6082"),
+        ("aluminium 5083", "6082"),
+        ("stainless steel", "304"),
+        ("stainless 2205", "304"),
+    ],
+)
 def test_a_metal_without_its_grade_is_offered_that_metals(material: str, offered: str) -> None:
     found = error(TABLE, frame(member(section="SHS 50x50x3", material=material)))
     assert found["type"] == "unknown_material" and offered in found["message"] and "S355" not in found["message"].split("(all")[0], found

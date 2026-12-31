@@ -36,7 +36,7 @@ from tests.fabrication_support import (
     trestle,
 )
 
-from app.fabrication.build import build_frame
+from app.fabrication.build import BUILD_ERRORS, build_frame
 from app.fabrication.layout import JointChoice
 from app.fabrication.options import joint_options
 from app.fabrication.section_shape import outline
@@ -845,3 +845,11 @@ def test_a_free_bend_is_not_made_smaller_for_one_that_goes():
     ends = (("one:b", "two:a"), ("two:b", "three:a"), ("three:b", "four:a"))
     frame = build_frame(lines, [JointChoice(pair, "bend", radius=r) for pair, r in zip(ends, (None, 400, 300))])
     assert [j.radius for j in frame.joints] == [approx(150), None, 300]
+
+
+def test_a_piece_of_which_nothing_is_left_is_a_failure_that_callers_catch():
+    """An upright post and a leaning one cross a rail in all but the same place: its middle piece is 0.003 mm long and cut away."""
+    rail = member("rail", O, (1000, 0, 0), SHS40)
+    upright, leaning = member("one", (500, 0.009, -500), (500, 0.009, 500), RHS), member("two", (500, -300.006, -500), (500, 299.994, 500), RHS)
+    with pytest.raises(BUILD_ERRORS):
+        build_frame([upright, leaning, rail])

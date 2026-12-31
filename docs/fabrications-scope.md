@@ -1,6 +1,6 @@
 # Fabrications: scope
 
-25 Dec 2026, finished 30 Dec 2026 on DIDSA-CAD `main` `5d2d668` and DIDSA-VR `2ed0675`. **Nothing here is built.** It waited for the 3D sketch. The owner, 30 Dec 2026: "Sketcher is in, csv import should [be] in too. Some bug fixes are just being reviewed so let's finish the fabrications plan."
+25 Dec 2026, finished 30 Dec 2026 on DIDSA-CAD `main` `5d2d668` and DIDSA-VR `2ed0675`. **Built since, up to and with the app's first session (D):** "As built" in section 4. It waited for the 3D sketch. The owner, 30 Dec 2026: "Sketcher is in, csv import should [be] in too. Some bug fixes are just being reviewed so let's finish the fabrications plan."
 **Method:** `docs/how-we-build.md`. **Briefs:** `docs/fabrications-worker-briefs.md`. **The evidence** is in `docs/fabrications-investigation.md`: what others do (1.2), the joint trials (3.3), how it works (4.2 to 4.4), AI (5), sections and materials (6).
 
 **What it is:** pick a section, pick lines, get a frame with proper joints, a cut list, masses and the bars to buy. SOLIDWORKS calls it weldments.
@@ -96,6 +96,7 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **`ends` are as cut on the bar that is bought:** a mirrored copy has the ends of its member the other way round, and the member's `mirror` choice is undone.
 - **Fused copies that do not touch** stay bodies of their own and are counted.
 - **A part that cannot be built** has no cut list (422), and its members no `item`.
+- **While the part is rolled back** (an earlier feature is being edited) members have the section's name without a number: the numbers would cost a build of all that comes later, at each change.
 - **In a `dry_run`** the numbers are worked out with the copies the part has now.
 
 **As built (D),** the app (`client/lib/fabrication/`, `client/lib/api/fabrication_api.dart`, "Fabrication" in `part_screen.dart`). Pictures: `docs/fabrications-screenshots/`. What the brief left open, or is not as in it:
@@ -108,7 +109,7 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **Whole sketch** takes the only sketch in view at once, and is then "Take sketch out". With several, the next line tapped says which. A line taken out of a whole sketch goes in `except`; lines of it that already have another section keep it.
 - **A box takes the sketch lines in it,** and edges only when there is no such line: round a sketch on a body it would take both.
 - **Why a tap did nothing is said in the panel,** not in a bar at the bottom: that covered Done.
-- **The panel counts what the server built** (members and kg). Its other remarks (a loose end, a sharp corner) are "2 notes", to open.
+- **The panel counts what the server built** (members and kg; "mass not known" when one has no material). Its other remarks (a loose end, a sharp corner) are "2 notes", to open.
 - **A typed square or rectangular tube** gets the corner of EN 10219-2 (2, 2.5 or 3 times the wall) until a radius is typed.
 - **Names** are the server's, with L's item number in front: "1 SHS 50x50x3 (2)" for the second body of item 1. (The pictures are from before L.) Named bodies are not counted, so "Body 2" stays the second other body. Part Properties lists no bodies, so there was nothing to name there.
 - **Before a delete:** "Fabrication 1 stays, but loses 2 of its 3 members", for a sketch or body that is deleted by itself or with others.

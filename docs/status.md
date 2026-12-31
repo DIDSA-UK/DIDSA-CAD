@@ -5145,3 +5145,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - App: the step is read, shown and built; the prompt has it with the common sizes; the Weldments context is Fabrications. An older backend keeps the old text.
 - What goes beyond the brief: `docs/fabrications-scope.md`, section 4, "As built (G)". Tests: `test_ai_plan_fabrication.py`, `ai_plan_fabrication_test.dart`.
 - Not verified: how well a model writes these steps (no key); a phone.
+
+## 2026-12-31 — Fabrications: stage review (`docs/fabrications-worker-briefs.md`, "Whole-plan review")
+
+- Sessions P to G reviewed as one change. Fixed: a middle piece of nothing made the whole part answer 500; editing an earlier feature rebuilt the whole part for each mesh; "0.0 kg" for a missing material; two tolerances for one rule; "Use" kept off in the section sheet; the grades an AI plan is offered.
+- While the part is rolled back, members have their section's name without the item number.
+- Checked: files from three earlier versions, and 50 random runs of Undo and Redo. Open: a phone, the Pi, a model writing plans.

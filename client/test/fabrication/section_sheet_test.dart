@@ -15,12 +15,14 @@ Finder _key(String key) => find.byKey(ValueKey(key));
 void main() {
   late FakeFabrications server;
   late bool down;
+  late bool outlines;
   SectionChoice? chosen;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     server = FakeFabrications();
     down = false;
+    outlines = true;
     chosen = null;
   });
 
@@ -29,7 +31,9 @@ void main() {
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     final api = FabricationApi(
-        httpClient: MockClient((r) async => down ? json({'detail': 'no'}, 500) : (await server.handle(r)) ?? http.Response('', 404)));
+        httpClient: MockClient((r) async => down || !outlines && r.url.path.endsWith('/outline')
+            ? json({'detail': 'no'}, 500)
+            : (await server.handle(r)) ?? http.Response('', 404)));
     await tester.pumpWidget(MaterialApp(
       home: Builder(
         builder: (context) => TextButton(
@@ -118,6 +122,22 @@ void main() {
     expect(chosen!.section.source, 'typed');
     expect(chosen!.section.json['standard'], isNull, reason: 'the server takes no empty text');
     expect(chosen!.section.dims, {'h': 60, 'b': 50, 't': 4, 'ro': 8, 'ri': 4});
+  });
+
+  testWidgets('a size that was refused does not stand in the way of another section', (tester) async {
+    await open(tester);
+    await tap(tester, 'section-type');
+    await tester.enterText(_key('section-dim-h'), '60');
+    await tester.enterText(_key('section-dim-t'), '40');
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(tester.widget<FilledButton>(_key('section-use')).onPressed, isNull);
+    await tester.enterText(_key('section-search'), '50x50x3');
+    await tester.pumpAndSettle();
+    outlines = false;
+    await tap(tester, 'section-size-shs_cold-SHS 50x50x3');
+    expect(find.text('The wall is too thick to leave a hole.'), findsNothing);
+    await tap(tester, 'section-use');
+    expect(chosen!.section.name, 'SHS 50x50x3', reason: 'a size of the catalogue needs no drawing');
   });
 
   testWidgets('a phone held sideways, with the keyboard up: the field and what it finds', (tester) async {

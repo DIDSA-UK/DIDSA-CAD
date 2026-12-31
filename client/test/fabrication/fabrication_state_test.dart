@@ -194,6 +194,11 @@ void main() {
       final lit = v.entitiesOf(FabricationState.empty.withLines([_line('a', flat: 'k')], _tube, _newId));
       expect(lit, {FrameLines.entityOf('sk', 'a'), FrameLines.entityOf('sk', 'pat#5#a')});
     });
+
+    test('a copy is on another line within 0.01 mm, as the server has it', () {
+      final v = view(geometry({'a': (0, 1), 'pat#4#a': (0.009, 1), 'pat#5#a': (0.011, 1)}));
+      expect(v.linesOf('sk').map((l) => l.lineId), {'a', 'pat#1,2#a'});
+    });
   });
 
   group('the catalogue', () {

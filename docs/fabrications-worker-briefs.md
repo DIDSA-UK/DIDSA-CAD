@@ -18,7 +18,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | Merged 31 Dec, #618 |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | Merged 31 Dec, #619 |
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | Merged 31 Dec, #620 |
-| **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Started 31 Dec |
+| **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Fixes in PR, 31 Dec |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D | |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
@@ -518,15 +518,49 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 Tell us: what you looked for and did not find, and which corners you wanted to change at once (that is E).
 
-**For the stage review:**
-- D (#619): its last commit (fixes for the second review's four findings) has tests but no review of its own.
-- G (#620): with a new server the step and the section sizes (about 10,000 characters) go into every AI conversation unless Fabrications or 3D Sketch is switched off (tool groups are on by default). Two refusals name the wrong grades ("steel" for a stainless-only size; "Aluminium alloy"). How well a model writes the steps was not tried.
-- L (#618): a Boss with several targets that do not all touch does not tell the bodies apart, so a copy left separate that way is not counted as itself. The 316L density source was only seen as a search result.
-- C (#616, "Second review" in the PR): a member whose line is deleted, carrying a plane with a sketch on it, makes `/mesh` 422 for the whole part until the plane is deleted (as for any lost sketch plane). One rare mirror case can show another section's name and material.
-- A: round tube coped onto round is up to 40% over the speed goal.
-- B: UPN root and toe radii in the data are whole millimetres where `tf` is 7.5, 8.5, 10.5: check whether the publisher or the script rounded. 113 sizes are off their published kg/m (listed in `backend/tests/data/section_mass_exceptions.json`; stainless tube and angle by up to 8%), and the catalogue keeps the published figure. B's last fix commit, `0b62033`, was not reviewed again.
-- M: the assembly mesh and VR's glb still mesh everything each time. A single body over 150,000 triangles and edge segments is sometimes sent again in full (left on purpose).
+**The stage review's notes** (what each session left for it) are answered one by one under "Whole-plan review", with what was left for E and the roadmap.
 
 ## Whole-plan review
 
 (After the last session.) Review what is new in both repos since the base commits, then check against the scope, and above all: a file saved by each session's version still opens; Undo over a long run of mixed changes; a frame of 200 members on the Pi.
+
+### Stage review, 31 Dec 2026 (P, A, B, M, C, L, D, G)
+
+`/code-review high` on DIDSA-CAD from `b81ab19` to `61f9804`: every merge in between is this plan's. Five findings, all real, all fixed in the stage review's PR with a test each:
+
+| Found | Fixed |
+|---|---|
+| Two posts that cross a rail within 0.01 mm of each other leave a middle piece of nothing. That error was not one that callers catch: the whole part answered 500 | It is caught: the frame says "could not be built", the rest of the part opens |
+| While an earlier feature is edited, each mesh also built the **whole** part again, only for the numbers in the members' names | Rolled back, members have the section's name without a number |
+| The panel said "0.0 kg", or too little, when a member has no material | "mass not known" |
+| The app took a pattern's copy to lie on another line within 0.0001 mm, the server within 0.01 mm: such a line could light up and not be a member | 0.01 mm in both |
+| In the section sheet, a refused typed size kept "Use" off for any section chosen after it, and a failed drawing for any catalogue size | Only a typed size needs its drawing |
+
+**What sessions left for this review:**
+
+| Note | Now | Why |
+|---|---|---|
+| G: refusals that name the wrong grades | **Fixed** | "Aluminium alloy", "aluminium 5083" and "stainless 2205" now name the grades of that metal. "Steel" for a stainless-only size was right: it offers steel sizes |
+| G: about 10,000 characters more in every AI conversation | Leave | The prompt was about 27,000 tokens before; the tool group switches it off. The owner may want it off by default |
+| G: how well a model writes the steps | Leave | Needs a key |
+| D: last commit without a review | Read in full | No fault. **For E:** `FabricationState.withChanges` carries over changes of `sources` only. Once E changes members, joints or the gap, a refused change would lose what was tapped meanwhile |
+| B: `0b62033` without a review | Read in full | No fault |
+| B: UPN radii in whole millimetres | Leave | The script does not round: they are the publisher's |
+| B: 113 sizes off their published kg/m | Leave | Listed, with reasons; the stainless ones need the owner's datasheets |
+| L: a Boss on several targets that do not all touch | Leave | Rare, and the copy is reported in `not_counted` |
+| L: source of the 316L density | Leave | Needs a datasheet (the owner owes one) |
+| C: a sketch on a plane of a lost member stops the part's mesh | Leave | So does any lost sketch plane. One for the roadmap, for all features |
+| C: a rare mirror case shows another section's name | Leave | Only the label and mass of one copy |
+| A: round coped onto round, up to 40% over the speed goal | Leave | Once per different piece, then from the cache |
+| M: assembly and VR meshes are not sent by changes; a very large body is sometimes sent again | Leave | No slower than before the plan; H looks at VR |
+
+**Also seen, left for E:** each answer about a frame works out the `item` numbers, which builds the whole part: with slow features after the frame each tap waits for them. The app does not use `item` in the answer yet.
+
+**Saved files:** files written by the code as merged with P, C and L open with the same bodies and volumes, and are written out again the same. (No mirror of a frame was in them.)
+**Undo:** 50 random runs of 14 mixed changes (gap, joints, turn, mirror, section, anchor, shift, lines out and in, an edge, choices dropped), saved and opened again on the way, then undone to the start and redone: every answer and every mesh key was the same.
+
+**The owner's decisions.** Built: D1 (default joints), D2 (Europe and UK; own sections in the file format and the server), D3, D4 on the server, D5 the menu, D6, D7, D8, and both planner's choices. **Waiting, as planned:** changing a joint by tapping, the app's cut list, CSV, bars to buy and bends, and the search for "weldment" (E); own sections in the app (F); tees (a table); VR (H).
+
+**"Done when":** met for P, B, M, C, L and D. A: met but for round tube coped onto round (1.2 to 1.4 s and 1.15 s for a goal of 1 s). G: a table and a portal frame were built on a real server with no warnings from the frame (the 3D sketch step still names the loose feet); no model wrote the plan.
+
+**Never tested:** a phone, the Pi (200 members), a real graphics card, a headset, a spreadsheet program opening the CSV, an AI model writing the steps.
