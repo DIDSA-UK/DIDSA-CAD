@@ -131,6 +131,7 @@ void main() {
     await tester.enterText(_key('section-dim-t'), '40');
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
     expect(tester.widget<FilledButton>(_key('section-use')).onPressed, isNull);
+    await tap(tester, 'section-back');
     await tester.enterText(_key('section-search'), '50x50x3');
     await tester.pumpAndSettle();
     outlines = false;
