@@ -13,7 +13,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | Merged 30 Dec, #606 |
 | **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Merged 30 Dec, #609 |
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Started 30 Dec |
-| **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | #612, reviewed by its worker |
+| **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Merged 31 Dec, #612 |
 | **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | |
@@ -304,6 +304,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 **From A (#609):** the scope, section 4, "As built by session A", is part of what you read. `build_frame(lines, choices, gap)` is the way in. **The order of `lines` is the last tie-break of "the usual order"**, so pass them by the place in the list of sources, then in the sketch, then the member id. In `joint-options`, `Option.in_force` is the API's `chosen` and `Option.ends` the ends it names. A bend refused because another member meets the curve comes as `bend_too_tight`.
 
+**From M (#612):** place members with `shape.Moved(...)`, as A does, so that equal pieces are meshed once. `_unify_same_domain` (`extrude.py`) runs on every body a feature makes: about 2 s for 200 members, before any mesh is asked for. **Skip it for members, or do it once for each shared shape,** or the aim of 1 s is missed. `POST .../mesh` is exempt from the session's writer lock and revision (`session_hooks.py`).
+
 **Tests:** `backend/tests/test_fabrication_feature.py`:
 - A table, a portal frame and a support frame made through the API from a 3D sketch; the same from 2D sketches, one with a pattern and a mirror in it; mixed with a body edge.
 - Add, move, split and delete lines in the sketch: ids, choices and `up` stay. A leg leaned over by 1 and by 40 degrees does not turn.
@@ -484,6 +486,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 - **I, end caps, gussets, base plates; American and aluminium sections:** waits for the owner to have used the first release. Caps, gussets and plates are bodies of the same feature with ids of their own, so the state gets a list `extras`; nothing before it needs to change.
 
 ## Hand-over
+
+**31 Dec 2026:** M is merged (#612). Only B is in flight; C starts when B is merged.
 
 **30 Dec 2026, later:** A is merged (#609; round coped onto round is up to 40% over the speed goal, the Pi not timed). B and M are in flight. The owner: "If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." So a new manager may be started by this one; the owner gives it the leave to merge themselves.
 
