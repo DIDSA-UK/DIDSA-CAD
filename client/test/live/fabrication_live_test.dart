@@ -113,4 +113,56 @@ void main() {
     expect(h.viewport.previewExtraBodies, isEmpty);
     client.close();
   }, skip: liveServer == null);
+
+  testWidgets('lines of a 2D sketch and an edge of a body', (tester) async {
+    await tester.runAsync(LivePart.configure);
+    final client = http.Client();
+    final part = LivePart(client);
+    late final ({String feature, String sketch, List<String> lines, String? circle}) base, frame;
+    await tester.runAsync(() async {
+      await part.start();
+      base = await part.outline([(0, 0), (400, 0), (400, 300), (0, 300)]);
+      await part.extrude(base.feature, 200);
+      frame = await part.outline([(1000, 0), (1600, 0), (1600, 500)], circle: (1300, 100));
+    });
+    final h = PartHand(tester);
+    Future<void> press(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await h.settle();
+    }
+
+    await h.open(client, partId: part.id);
+    await h.until(() => h.viewport.bodies.length == 1 && h.viewport.sketchGeometries.containsKey(frame.feature));
+    await h.start();
+    await press('ribbon-tab-features');
+    await tester.ensureVisible(find.byKey(const ValueKey('start-tile-Fabrication')));
+    await h.settle();
+    await press('start-tile-Fabrication');
+    await h.until(() => find.byKey(const ValueKey('section-use')).evaluate().isNotEmpty);
+    await press('section-use');
+
+    Future<FabricationAnswer> stored() async => FabricationAnswer((await tester.runAsync(() async => [
+          for (final f in await part.call('GET', '/document/parts/${part.id}/features') as List)
+            if ((f as Map)['type'] == 'fabrication') f as Map<String, dynamic>,
+        ]))!
+        .single);
+    bool built(int n) => h.viewport.previewExtraBodies.length == n && find.byKey(const ValueKey('fabrication-working')).evaluate().isEmpty;
+    final body = h.viewport.bodies.single;
+    await h.pick(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: body.bodyId, id: body.mesh.edgeIds.first));
+    await h.until(() => built(1));
+    await h.tapInView(frame.feature, frame.lines[0]);
+    await h.tapInView(frame.feature, frame.lines[1]);
+    await h.until(() => built(3));
+    expect([for (final s in (await stored()).state.sources) s.lineKey],
+        ['edge:${body.bodyId}/${body.mesh.edgeIds.first}', '${frame.sketch}/${frame.lines[0]}', '${frame.sketch}/${frame.lines[1]}']);
+    // The edge out, and in again by Undo, which sends its `way` back.
+    await h.pick(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: body.bodyId, id: body.mesh.edgeIds.first));
+    await h.until(() => built(2));
+    await press('fabrication-undo');
+    await h.until(() => built(3));
+    expect((await stored()).members, hasLength(3));
+    await press('fabrication-done');
+    await h.until(() => h.viewport.bodies.length == 4);
+    client.close();
+  }, skip: liveServer == null);
 }
