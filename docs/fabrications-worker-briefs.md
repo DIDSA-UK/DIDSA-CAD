@@ -18,8 +18,8 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | Merged 31 Dec, #618 |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | Merged 31 Dec, #619 |
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | Merged 31 Dec, #620 |
-| **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Fixes in #622, 31 Dec |
-| **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | |
+| **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Merged 31 Dec, #622 |
+| **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D | |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
 | **H** | VR | Strongest, high | | DIDSA-VR | E merged | Check the brief against E |
@@ -499,13 +499,15 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 ## Hand-over
 
-**31 Dec 2026, third manager.** P, A, B, M, C (#616), L (#618), G (#620) and D (#619) are merged. The stage review is in flight. The owner also said: "You are authorised to merge PRs related to the fabrications plan", then "Carry on. I'll check in in the morning."
+**31 Dec 2026, third manager.** P, A, B, M, C (#616), L (#618), G (#620), D (#619) and the stage review's fixes (#622) are merged. **Nothing is in flight.** The owner also said: "You are authorised to merge PRs related to the fabrications plan", then "Carry on. I'll check in in the morning."
 
-**Next:** have what the stage review finds fixed, then stop and tell the owner what to try (below). E waits for their answer.
+**Next:** the owner has been asked to try D (list below). **E does not start until they answer.** Put what they say under "For the owner to try", start a fresh manager if this one has not, then E.
+
+**Also for the owner to decide, not blocking:** whether the AI's Fabrications group should be off by default (about 10,000 characters in every conversation). Outside this plan: the bevel pair cancel test failed in 6 CI runs, 29 to 31 Dec, and needs its own fix.
 
 **The owner said,** in order: on 30 Dec, to the planner's question under "What the manager may do", "Yes, start the manager session"; when auto mode blocked the first merge, "You are authorised to merge PRs from the fabrications plan"; on 31 Dec, "I'm happy with this. Continue. The last manager started you because of bloat. If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." **So the owner gives a new manager the leave to merge in its own session.** If a merge is blocked, say so and ask; do not go round it.
 
-**The owner owes:** the leave to merge, in the new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
+**The owner owes:** their try-out of D, and the leave to merge in a new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
 
 **For the owner to try (D),** about ten minutes, on a phone and again on a desktop:
 1. Draw a table in a 3D sketch. Start, Features, Fabrication; pick "50x50x3"; Use. Tap the lines one by one, quickly. Do the members come where you expect, and can you hit the lines with a finger?
