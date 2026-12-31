@@ -20,8 +20,8 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | Merged 31 Dec, #620 |
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Merged 31 Dec, #622 |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
-| **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | Now | In review, PR #626 |
-| **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D | |
+| **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | | Merged 31 Dec, #626 |
+| **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | Now | |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
 | **H** | VR | Strongest, high | | DIDSA-VR | E merged | Check the brief against E |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |
@@ -459,20 +459,26 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 **Goal.** Every joint and every member can be changed by tapping it; the cut list and the bars to buy. **Not yours:** own sections (F).
 
-**Read:** the investigation, 4.2; what the owner said after trying D (Hand-over); D's "As built" in the scope.
+**Read:** the investigation, 4.2; D's "As built" in the scope.
 
-**Where:** `client/lib/fabrication/` (D's; read what you change). `client/lib/viewport3d/part_viewport.dart`: `worldToScreen` and the overlay 8700-8730, `_OriginMarkerPainter` 9134. `client/lib/viewport3d/loft_seam_overlay.dart` (whole): markers over the part that can be tapped. `client/lib/materials/materials_manager_screen.dart` 85-125: saving a CSV file.
+**The owner, after trying D, 31 Dec 2026:** "I can't see a method of rotating a section profile or changing the point at which it intersects the section sketch (SOLIDWORKS \"locate profile\" I think)". Step 4 answers this; make turning and placing easy to find.
+
+**Where** (line numbers have moved; `grep -n` the symbol): `client/lib/fabrication/` (D's; read what you change). `client/lib/viewport3d/part_viewport.dart`: `worldToScreen` and the overlay 8700-8730, `_OriginMarkerPainter` 9134. `client/lib/viewport3d/loft_seam_overlay.dart` (whole): markers over the part that can be tapped. `client/lib/materials/materials_manager_screen.dart` 85-125: saving a CSV file.
 
 **Build**
 1. **Dots at the joints** while the fabrication is open, a size a finger can hit, thinned out when the frame is small on the screen; a warning's dot has its own shape as well as colour.
 2. **Tap a dot:** a sheet with a picture of that very corner for each kind that is possible (`joint-options`), the present one marked. A tap applies it at once and the sheet stays. The pictures are drawn by the app's own renderer, all from the side the user is looking from.
 3. Below them, only what the kind needs: the order as a short list to drag, the radius, the gap. **"Same for the others like this"** with how many: same sections, same number of ends, same angles to a degree.
-4. **Tap a member:** its size with `<` and `>` (the next one down or up in its family), another section, turn by 90 or by typing, mirror for angles and channels, the nine-point grid and "centroid", take out. Several at once with box select.
+4. **Tap a member:** its size with `<` and `>` (the next one down or up in its family), another section, turn by 90 or by typing, mirror for angles and channels, the nine-point grid and "centroid", **a tap on any corner of the section's drawing to put the line there** (the state's `shift` with `anchor` 5 says it, no new field), take out. Several at once with box select.
 5. Both also from the tree and with the mouse and keyboard: arrows go through the choices, Esc closes. The same words as the 3D sketch.
 6. **Cut list:** a page from the panel and from the part's menu, always up to date; tapping a row lights up its members and the other way round; totals; members not counted are said. CSV through the usual save dialog.
 7. **Bars to buy:** stock lengths for each section, saw width, end trim, all remembered in the app; each bar drawn to scale with its pieces and the offcut.
 8. Undo and Redo cover all of it.
-9. **A search in Add, Features** (decision D5): there is none today. One field that filters all groups, the same in both places that show them: the picker (`client/lib/viewport3d/feature_picker_sheet.dart`, 3k tokens; desktop) and **the phone's Start menu, Features tab** (`part_screen.dart` 33030-33070, `client/test/start_menu_test.dart`); `FeatureEntrySpec` gets other words to be found by. "weldment", "frame", "tube" and "profile" find Fabrication; add the common words of other programs for the rest ("boss", "pad", "pipe", "round").
+9. **A search in Add, Features** (decision D5): there is none today. One field that filters all groups, in both places that show them: the picker (`client/lib/viewport3d/feature_picker_sheet.dart`; desktop) and the phone's Start menu, Features tab (`start_menu_sheet.dart`; `part_screen.dart`, `kFeatureGroups`; `client/test/start_menu_test.dart`). Since D2 both, and the ribbon's short list, come from `kFeatureGroups`. `FeatureEntrySpec` gets other words to be found by. "weldment", "frame", "tube" and "profile" find Fabrication; add the common words of other programs for the rest ("boss", "pad", "pipe", "round").
+
+**From the stage review:**
+- `FabricationState.withChanges` (`fabrication_state.dart`) carries over changes of `sources` only. Once members, joints or the gap change, a refused change would lose what was tapped meanwhile: extend it.
+- Each answer about a frame works out the `item` numbers, which builds the whole part: with slow features after the frame each tap waits for them. The app does not use `item` in that answer yet.
 
 **From L (#618):** read the scope's "As built (L)". The cut list answer also has `too_long`, and items and bars have `standard`.
 
@@ -532,7 +538,9 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 **31 Dec 2026, third manager to fourth.** P, A, B, M, C (#616), L (#618), G (#620), D (#619) and the stage review's fixes (#622) are merged. The owner has tried D. **Nothing is in flight.**
 
-**Next:** start D2 (below), merge it when CI and both reviews pass. Then E, with the owner's comment 3 added. Then F and H after checking their briefs against E, the whole-plan review and the list of device checks. Not session I.
+**Fourth manager, 31 Dec 2026:** D2 is merged (#626) and E started; the owner authorised this manager to merge ("You are authorised to merge all PRs relating to the plan").
+
+**Next:** merge E when CI and both reviews pass. Then F and H after checking their briefs against E, the whole-plan review and the list of device checks. Not session I.
 
 **Also open, not blocking:** the owner was asked whether the AI's Fabrications group should be off by default, and has not answered. 13 stainless tubes drawn sharp (needs their PDFs). The bevel pair cancel test fails now and then (not this plan's).
 
