@@ -11,7 +11,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | Session | Work | Model, effort | Why | Repos | Starts when | State, PR |
 |---|---|---|---|---|---|---|
 | **P** | A plane square to a line, through any point or anywhere along it | Mid-tier, high | Follows a pattern that is there | DIDSA-CAD | At once | Merged 30 Dec, #606 |
-| **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Built 30 Dec, PR #609. For C: `build_frame` (`build.py`), `joint_options` (`options.py`); for L: `Member.shape_key`, `mirror_key` |
+| **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Merged 30 Dec, #609 |
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Built 30 Dec, PR #610 (with the outline call) |
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Started 30 Dec |
 | **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
@@ -302,6 +302,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 7. Names: each `BodyMeshResponse` gets `name` (null for other features), "SHS 50x50x3" (L puts the item number in front); the STEP export uses it.
 8. `api_features`: `fabrications`.
 
+**From A (#609):** the scope, section 4, "As built by session A", is part of what you read. `build_frame(lines, choices, gap)` is the way in. **The order of `lines` is the last tie-break of "the usual order"**, so pass them by the place in the list of sources, then in the sketch, then the member id. In `joint-options`, `Option.in_force` is the API's `chosen` and `Option.ends` the ends it names. A bend refused because another member meets the curve comes as `bend_too_tight`.
+
 **Tests:** `backend/tests/test_fabrication_feature.py`:
 - A table, a portal frame and a support frame made through the API from a 3D sketch; the same from 2D sketches, one with a pattern and a mirror in it; mixed with a body edge.
 - Add, move, split and delete lines in the sketch: ids, choices and `up` stay. A leg leaned over by 1 and by 40 degrees does not turn.
@@ -330,6 +332,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 4. **Copies made by Mirror and Pattern:** `PartBodies` (`part_bodies.py`) remembers which body each copy was made from, kept through its copy constructor as `sketches_3d` is; filled where they are made (`extrude.py`: Mirror 2830-2853, Pattern 3060-3100, Move Body with `make_copy` 2936; a single copy has the feature's bare id). A copy of a member then has its material (mass, STEP) and is counted, a mirrored one under the key of its mirror image. **Count one for each member and copy, not for each body:** a member that a later cut has split has several bodies, and so has its copy. `not_counted`: copies that were joined with something else, by feature, with how many.
 5. The two calls. CSV: commas, quotes where needed, UTF-8 with a mark so that Excel reads it; angles and lengths to 0.1. A name that starts with `=`, `+`, `-` or `@` is written so that a spreadsheet does not run it.
 6. `api_features`: `cut_list`.
+
+**From A (#609):** use `shape_key` and `mirror_key` as `build.py` gives them. They come from where the fibres of a piece begin and end, not from the solid's corners.
 
 **Tests:** `backend/tests/test_fabrication_cut_list.py`: a table by hand (items, lengths, masses); pieces turned end for end; angles of both hands; a bent piece; two fabrications in one part; bars worked out by hand, a piece too long, two stock lengths; no fabrication at all; a rail copied by Move Body; a rail split by a cut, then mirrored; a frame mirrored and patterned: masses, materials, and both hands of an angle; **two rails coped onto posts of different size are two items.**
 
@@ -480,6 +484,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 - **I, end caps, gussets, base plates; American and aluminium sections:** waits for the owner to have used the first release. Caps, gussets and plates are bodies of the same feature with ids of their own, so the state gets a list `extras`; nothing before it needs to change.
 
 ## Hand-over
+
+**30 Dec 2026, later:** A is merged (#609; round coped onto round is up to 40% over the speed goal, the Pi not timed). B and M are in flight. The owner: "If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." So a new manager may be started by this one; the owner gives it the leave to merge themselves.
 
 **30 Dec 2026, about 22:55 UTC, second manager** (`session_01UQ8ToMohuW5Jtqf4hbCL3i`): P is merged (#606). M is started (`session_01UQ8ToN7zF24onR8aLMKaGX`, `claude/fabrications-m-mesh`). A and B were told to report to the second manager. Auto mode blocked the first merge; the owner then said "You are authorised to merge PRs from the fabrications plan".
 
