@@ -490,6 +490,7 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 ## Not yet briefed
 
 - **I, end caps, gussets, base plates; American and aluminium sections:** waits for the owner to have used the first release. Caps, gussets and plates are bodies of the same feature with ids of their own, so the state gets a list `extras`; nothing before it needs to change.
+- **B follow-up** (from the B worker after #610, passed on as the owner's wish for a later worker; not yet briefed): (1) stainless 316L density 7.96 to 8.0, after finding a named source (EN 10088-1 from memory only). **Before the next app build,** as an install keeps the density it was first given. Places: `sections/materials.py`, `tests/data/section_materials.json`, `material_seed_data.dart`, `MASS_DENSITIES` in `test_sections.py`, `sections/data/README.md`, `tools/section_tables.py`. (2) 13 stainless SHS/RHS (100x100x6, 120x120x6, 150x150x5/8/10, 200x200x5/6/8/10, 150x100x8, 200x100x5/10, 250x150x8) are drawn sharp but their masses fit rounded corners: take the Blue Book cold formed rule in `tools/section_tables.py`, say it is an assumption, drop them from `section_mass_exceptions.json` and correct that group's reason. Part (2) needs the publishers' PDFs attached again by the owner.
 
 ## Hand-over
 
