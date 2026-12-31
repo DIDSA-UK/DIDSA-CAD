@@ -130,6 +130,7 @@ API_FEATURES = [
     "fabrications",  # docs/fabrications-worker-briefs.md: `/fabrication-features`, frames of sections along lines; `name` on each body of a mesh
     "cut_list",  # docs/fabrications-worker-briefs.md: POST /document/parts/{id}/cut-list and cut-list.csv; `item` of a fabrication's members
     "sections",  # docs/fabrications-worker-briefs.md: GET /document/sections, the section catalogue and the materials it is sold in
+    "sections.own",  # docs/fabrications-worker-briefs.md, brief F: POST /document/sections/from-sketch and /from-plan; /sections/outline takes `own`
     "ai_plan.fabrication",  # an AI plan's `fabrication` step, `<local_id>/<point>-<point>` as a body, and POST ai-fabrication-features
 ]
 

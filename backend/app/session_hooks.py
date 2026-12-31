@@ -26,8 +26,8 @@ REVISION_HEADER = b"x-document-revision"
 # Non-GET routes that never change the document: a spare bump only costs observers a 304, a missed one shows stale geometry, so
 # only routes whose name says "preview" / "measure" / "probe" / "validate" / "cancel" are left out, and minting / revoking a view
 # token (it changes who may read, not the document); so are sending bodies to the slicer and asking for a Part's mesh, which only read them,
-# asking for a section's outline, which reads nothing, for the ways to make a joint, and for the cut list and its file.
-_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$|/parts/[^/]+/mesh$|/sections/outline$|/joint-options$|/cut-list(\.csv)?$)")
+# asking for a section's outline, which reads nothing, for that of a sketch or of an AI plan's sketch (made and thrown away), for the ways to make a joint, and for the cut list and its file.
+_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$|/parts/[^/]+/mesh$|/sections/(outline|from-sketch|from-plan)$|/joint-options$|/cut-list(\.csv)?$)")
 # Takes the lock itself (`document_lock`), only while it reads the document: an edit must not wait for the meshing after it.
 _LOCKS_FOR_ITSELF = re.compile(r"/slicer-models$")
 # A POST for its length only: like the GET beside it, it takes no lock, so an edit never waits for a slow mesh. A section's outline reads no
