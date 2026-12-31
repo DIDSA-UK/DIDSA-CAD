@@ -256,6 +256,16 @@ class _MemberCardState extends State<MemberCard> {
                   places: _places,
                   onPlace: open ? (p) => _place(p.anchor, p.shift) : null,
                 ),
+              // The origin of the sketch can lie too far from the section to be a dot in its drawing.
+              if (outline != null && _places.any((p) => p.anchor == 'origin' && !nearSection(outline, p.at)))
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    key: const ValueKey('member-origin'),
+                    onPressed: open ? () => _place('origin', vm.Vector2.zero()) : null,
+                    child: const Text("Put it on the sketch's origin"),
+                  ),
+                ),
             ]),
           ),
           const SizedBox(width: 8),

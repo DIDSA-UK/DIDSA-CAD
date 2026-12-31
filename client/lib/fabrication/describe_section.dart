@@ -183,7 +183,8 @@ class _DescribeState extends State<_Describe> {
     if (first && _files.any((f) => f.file.mimeType != 'application/pdf') && !provider.capabilities.supportsVision) {
       return setState(() => _error = 'The AI set up here can not read pictures. Describe the section in words, or use another AI.');
     }
-    final said = correction ?? _words.text.trim();
+    // What is typed goes with a refusal that is sent back.
+    final said = [if (correction != null) correction, _words.text.trim()].where((s) => s.isNotEmpty).join('\n');
     final message = AiChatMessage(
       role: AiMessageRole.user,
       text: said.isEmpty ? 'Draw the section shown.' : said,
@@ -385,7 +386,10 @@ class _DescribeState extends State<_Describe> {
                         ? null
                         : () {
                             final back = 'The app could not use that. $refusal Give the whole corrected plan.';
-                            unawaited(_handOff ? _copy(back, 'Copied. Paste it into that chat.') : _ask(back));
+                            final typed = _words.text.trim();
+                            unawaited(_handOff
+                                ? _copy(typed.isEmpty ? back : '$back\n$typed', 'Copied. Paste it into that chat.')
+                                : _ask(back));
                           },
                     child: Text(_handOff ? 'Copy that to send back' : 'Send that back to the AI'),
                   ),

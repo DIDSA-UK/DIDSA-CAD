@@ -66,6 +66,9 @@ class FakeFabrications {
   /// Why `from-sketch` and `from-plan` refuse, when they do.
   String? noSection;
 
+  /// The drawing of a section of the user's own.
+  Map<String, dynamic> ownOutline = ownSection['outline'] as Map<String, dynamic>;
+
   /// What the cut list was asked for.
   final List<Map<String, dynamic>> listed = [];
 
@@ -230,7 +233,7 @@ class FakeFabrications {
     if (path == '/document/sections/outline') {
       if ((jsonDecode(request.body) as Map<String, dynamic>)['shape'] == 'own') {
         drawn.add(('outline', jsonDecode(request.body) as Map<String, dynamic>));
-        return json(ownSection['outline']);
+        return json(ownOutline);
       }
       if ((jsonDecode(request.body) as Map<String, dynamic>)['shape'] == 'angle') return json(realFrames['angle_outline']);
       final dims = (jsonDecode(request.body) as Map<String, dynamic>)['dims'] as Map<String, dynamic>;

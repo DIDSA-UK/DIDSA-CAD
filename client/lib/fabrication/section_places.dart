@@ -42,6 +42,24 @@ typedef SectionPlace = ({Object anchor, vm.Vector2 shift, vm.Vector2 at});
 
 vm.Vector2 anchorAt(SectionOutline outline, Object anchor) => outline.anchors['$anchor'] ?? vm.Vector2.zero();
 
+/// Whether [p] is near enough to the section for the drawing to take it in and leave the section readable: the origin of a sketch can be
+/// anywhere.
+bool nearSection(SectionOutline outline, vm.Vector2 p) {
+  var low = vm.Vector2.zero(), high = vm.Vector2.zero(); // 0,0 is the middle of its box
+  for (final loop in outline.loops) {
+    for (final side in loop) {
+      vm.Vector2.min(low, side.start, low);
+      vm.Vector2.max(high, side.start, high);
+      if (side.mid case final mid?) {
+        vm.Vector2.min(low, mid, low);
+        vm.Vector2.max(high, mid, high);
+      }
+    }
+  }
+  final spare = math.max(high.x - low.x, high.y - low.y) / 2;
+  return p.x >= low.x - spare && p.x <= high.x + spare && p.y >= low.y - spare && p.y <= high.y + spare;
+}
+
 /// Every place that can be tapped: the nine points, the centroid when it is not the middle, the origin of a drawn section, and the corners
 /// that are none of these.
 /// [corners]: false for several members of different sections, for which a corner of one means nothing.
@@ -90,7 +108,7 @@ class SectionPlaceDrawing extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
         height: height,
         child: LayoutBuilder(builder: (context, room) {
-          final view = _PlaceView.of(outline, choice, Size(room.maxWidth, height));
+          final view = _PlaceView.of(outline, choice, places, Size(room.maxWidth, height));
           final scheme = Theme.of(context).colorScheme;
           return Semantics(
             label: 'Where the line runs in the section. Tap a point to put it there',
@@ -131,7 +149,7 @@ class SectionPlaceDrawing extends StatelessWidget {
 class _PlaceView {
   const _PlaceView(this.centre, this.scale, this.cos, this.sin, this.mirror, this.line);
 
-  factory _PlaceView.of(SectionOutline outline, MemberChoice choice, Size size) {
+  factory _PlaceView.of(SectionOutline outline, MemberChoice choice, List<SectionPlace> places, Size size) {
     final turn = choice.turn * math.pi / 180, c = math.cos(turn), s = math.sin(turn);
     // The line may be put outside the section: it is to be seen, too.
     final line = anchorAt(outline, choice.anchor) - choice.shift;
@@ -140,6 +158,9 @@ class _PlaceView {
       for (final loop in outline.loops)
         for (final p in loop) ...[p.start, if (p.mid case final mid?) mid, p.end],
       line,
+      // A dot outside the section (the origin of a drawn one) is to be tapped, so it is to be seen.
+      for (final p in places)
+        if (nearSection(outline, p.at)) p.at,
     ].map(flat.at).toList();
     var box = Rect.fromPoints(points.first, points.first);
     for (final p in points) {

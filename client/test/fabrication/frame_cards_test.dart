@@ -334,6 +334,22 @@ void main() {
     expect(choice('a').anchor, 'origin');
   });
 
+  testWidgets('the origin of a sketch far from the section: a button, as no dot can show it', (tester) async {
+    final outline = {'loops': ownSection['from_plan']['loops'], 'origin': ownSection['from_plan']['origin']};
+    final far = {...ownSection['outline'] as Map<String, dynamic>};
+    far['anchors'] = {...far['anchors'] as Map<String, dynamic>, 'origin': [-100.0, -40.0]};
+    server.ownOutline = far;
+    await show(
+        tester,
+        section: SectionChoice(
+            SteelSection.of(
+                key: 'own-1', family: 'My sections', name: 'Strip', standard: null, shape: 'own', dims: const {}, source: 'own', outline: outline),
+            tube.material));
+    await focus(tester, MemberFocus({_id('a')}));
+    await tap(tester, 'member-origin');
+    expect((choice('a').anchor, choice('a').shift.length), ('origin', 0));
+  });
+
   testWidgets('several at once, and another section for all of them', (tester) async {
     await show(tester);
     await focus(tester, MemberFocus({_id('a'), _id('c')}));

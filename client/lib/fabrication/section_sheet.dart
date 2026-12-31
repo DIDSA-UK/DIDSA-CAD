@@ -359,12 +359,14 @@ class _SectionSheetState extends State<SectionSheet> {
     _choose(kept.section, material: kept.material);
   }
 
-  /// The section in the panel below and in the chips is the library's, so both follow it.
-  Future<void> _changed(OwnSection now) async {
-    await _prefs?.replaceOwn(now.id, now.section);
+  /// The section in the panel below and in the chips is the library's, so both follow it. A material picked here stays, unless it is the
+  /// library's that has changed.
+  Future<void> _changed(OwnSection was, OwnSection now) async {
+    await _prefs?.replaceOwn(now.id, now.section, was: was.material, now: now.material);
     if (!mounted) return;
     if (_section?.source == 'own' && _section?.key == now.id) {
-      _choose(now.section, material: now.material);
+      final other = was.material?.materialId != now.material?.materialId;
+      _choose(now.section, material: other ? now.material : _material);
     } else {
       setState(() {});
     }
@@ -374,11 +376,11 @@ class _SectionSheetState extends State<SectionSheet> {
     switch (chosen) {
       case 'edit':
         final now = await showKeepSection(context, api: widget.api, existing: section);
-        if (now != null) await _changed(now);
+        if (now != null) await _changed(section, now);
       case 'checked':
         final now = section.copyWith(aiUnchecked: false);
         await OwnSectionStore.update(now);
-        await _changed(now);
+        await _changed(section, now);
       case 'export':
         await _export([section], section.name);
       case 'delete':

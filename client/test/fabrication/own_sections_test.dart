@@ -254,6 +254,33 @@ void main() {
       expect(chosen, strip.choice);
     });
 
+    testWidgets('a material picked in the sheet stays; a new one in the library follows into the chips', (tester) async {
+      final strip = await keep('Strip', ai: true);
+      await openSheet(tester);
+      await tap(tester, 'section-own-${strip.id}');
+      await tap(tester, 'section-use');
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      Future<void> pick(String opener, String material) async {
+        await tap(tester, opener);
+        await tap(tester, 'section-material-$material');
+      }
+
+      String chosenMaterial() =>
+          tester.widget<Text>(find.descendant(of: _key('section-material'), matching: find.byType(Text))).data!;
+
+      await pick('section-material', 'seed-s355j2h-steel');
+      final picked = chosenMaterial();
+      await menu(tester, strip, 'I have checked its sizes');
+      expect(chosenMaterial(), picked);
+
+      await menu(tester, strip, 'Name and material');
+      await pick('keep-material', 'seed-stainless-steel-304');
+      await tap(tester, 'keep-yes');
+      expect(chosenMaterial(), OwnSectionStore.all.single.material!.name);
+      expect((await SectionPreferences.load()).last!.material!.materialId, 'seed-stainless-steel-304');
+    });
+
     testWidgets('drawn by AI until the user says they have checked it', (tester) async {
       final strip = await keep('Strip', ai: true);
       await openSheet(tester);
@@ -398,6 +425,18 @@ void main() {
       await tap(tester, 'describe-fix');
       expect(ai.asked.last.last.text, contains(reason));
       expect(find.text('Keep this section?'), findsOneWidget);
+    });
+
+    testWidgets('what was typed goes with a refusal that is sent back', (tester) async {
+      final ai = _Ai([_answer, _answer]);
+      server.noSection = 'Refused.';
+      await openDialog(tester, ai);
+      await ask(tester, 'strip');
+      server.noSection = null;
+      await tester.enterText(_key('describe-words'), 'and make the hole 8');
+      await tester.pump();
+      await tap(tester, 'describe-fix');
+      expect(ai.asked.last.last.text, allOf(contains('Refused.'), endsWith('\nand make the hole 8')));
     });
 
     testWidgets('a plan that can not be read, and a provider that fails', (tester) async {
