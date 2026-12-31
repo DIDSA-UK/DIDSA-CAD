@@ -33,7 +33,7 @@ from tests.test_fabrication_feature import (
     whole,
 )
 from tests.test_sketch_3d_feature import new_sketch_3d
-from tests.wall_helpers import bodies, chain_sketch, client, mesh, new_part, ok, post_extrude
+from tests.wall_helpers import bodies, chain_sketch, client, mesh, new_part, ok, post_extrude, volume
 
 L80 = section("L 80x40x6", "angle", h=80, b=40, t=6, r1=7, r2=3.5)
 CHS60 = section("CHS 60.3x5", "tube_round", d=60.3, t=5)
@@ -62,9 +62,9 @@ def feature(part_id: str, kind: str, **body) -> dict:
     return ok(client.post(f"/document/parts/{part_id}/{kind}-features", json=body))
 
 
-def rail(part_id: str, sections=(SHS50,), length=1000, **more) -> tuple[dict, str]:
+def rail(part_id: str, sections=(SHS50,), length=1000, z=0, **more) -> tuple[dict, str]:
     """A level member along x, and its body."""
-    _, frame = made(part_id, *steps({"a": (0, 0, 0), "b": (length, 0, 0)}, {"ab": "ab"}), sections=sections, **more)
+    _, frame = made(part_id, *steps({"a": (0, 0, z), "b": (length, 0, z)}, {"ab": "ab"}), sections=sections, **more)
     return frame, frame["members"][0]["body_id"]
 
 
@@ -436,6 +436,31 @@ def test_a_merged_member_that_is_deleted_is_not_sawn():
     assert cut_list(part_id)["items"] == []
 
 
+def test_what_is_fused_into_clusters_stays_with_its_cluster():
+    """A and B cross, C and D cross, the pairs are apart, and all four are merged into two bodies."""
+    part_id = new_part()
+    crossed = lambda z, a, b: (rail(part_id, length=a, z=z)[1], rail(part_id, length=b, z=z + 20)[1])  # noqa: E731
+    (a, b), (c, d) = crossed(0, 1000, 900), crossed(500, 800, 700)
+    feature(part_id, "merge", body_ids=[a, b, c, d])
+    two = sorted(bodies(part_id))
+    assert len(two) == 2 and len(cut_list(part_id)["items"]) == 4
+    # Each cluster is named by a member that is in it.
+    assert sorted(names(part_id).values()) == ["1 SHS 50x50x3", "3 SHS 50x50x3"]
+    feature(part_id, "delete-body", body_ids=[min(two, key=lambda body_id: volume(bodies(part_id)[body_id]))])  # C and D
+    assert [i["length_mm"] for i in cut_list(part_id)["items"]] == [pytest.approx(1000), pytest.approx(900)]
+
+
+def test_a_cluster_merged_again_keeps_what_is_inside():
+    part_id = new_part()
+    a, b = rail(part_id, length=1000)[1], rail(part_id, length=900, z=20)[1]
+    feature(part_id, "merge", body_ids=[a, b])
+    c = rail(part_id, length=800, z=500)[1]
+    feature(part_id, "merge", body_ids=[a, c])
+    pair = next(body_id for body_id in bodies(part_id) if volume(bodies(part_id)[body_id]) > 1000 * SHS50_AREA * 1.2)
+    feature(part_id, "delete-body", body_ids=[pair])
+    assert [i["length_mm"] for i in cut_list(part_id)["items"]] == [pytest.approx(800)]
+
+
 def test_what_a_subtract_uses_up_is_not_sawn():
     part_id = new_part()
     _, body_id = rail(part_id)
@@ -471,14 +496,16 @@ def test_ends_are_shown_as_they_are_cut_on_the_bar():
     assert sorted(shown(i) for i in copies_only) == sorted(shown(i)[::-1] for i in before.values())
 
 
-def test_a_part_that_cannot_be_built_has_no_cut_list(monkeypatch):
+@pytest.mark.parametrize("error", [HTTPException(status_code=422, detail={"type": "broken"}), RuntimeError("the kernel")], ids=["refused", "kernel"])
+def test_a_part_that_cannot_be_built_has_no_cut_list(monkeypatch, error):
     part_id = new_part()
     _, frame = made(part_id, *steps(*PORTAL))
 
     def broken(*_):
-        raise HTTPException(status_code=422, detail={"type": "broken"})
+        raise error
 
     monkeypatch.setattr(cut_list_of_a_part, "compute_part_bodies", broken)
-    assert client.post(f"/document/parts/{part_id}/cut-list", json={}).status_code == 422
+    for call in ("cut-list", "cut-list.csv"):
+        assert client.post(f"/document/parts/{part_id}/{call}", json={}).status_code == 422
     answer = ok(client.get(f"/document/parts/{part_id}/fabrication-features/{frame['id']}"), 200)
     assert [m["item"] for m in answer["members"]] == [None] * 3

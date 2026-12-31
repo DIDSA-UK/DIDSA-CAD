@@ -16,7 +16,10 @@ import math
 from collections.abc import Callable
 
 from fastapi import HTTPException
+from OCC.Core.Bnd import Bnd_Box
 from OCC.Core.BRep import BRep_Builder, BRep_Tool
+from OCC.Core.BRepBndLib import brepbndlib
+from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape
 from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepBuilderAPI import (
@@ -2066,39 +2069,49 @@ def _fuse_realized_instances(
             merged_is_fresh = False
 
     survivor_id = min(base_ids, key=lambda bid: feature_index[base_feature_id(bid)])
-    alone: list[tuple[Copy, TopoDS_Shape]] = []  # what each shape that goes in is, should it come out as it went in
+    inputs: list[tuple[Copy, frozenset[Copy], TopoDS_Shape]] = []  # what goes in: what it is, what is inside it, and its shape
     if isinstance(bodies, PartBodies):
-        alone = [(bodies.copy_of(base_id) or Copy(base_id), bodies[base_id]) for base_id in base_ids]
-        alone += [(made[0], shape) for made, shape in zip(copied or [], realized_shapes)]
+        survivor_first = sorted(base_ids, key=lambda base_id: base_id != survivor_id)
+        inputs = [(bodies.copy_of(base_id) or Copy(base_id), bodies.joined_into(base_id), bodies[base_id]) for base_id in survivor_first]
+        inputs += [(made[0], frozenset(made[1:]), shape) for made, shape in zip(copied or [], realized_shapes)]
         bodies.join(survivor_id, base_ids)
         bodies.hold(survivor_id, [one for made in copied or [] for one in made])
     for base_id in base_ids:
         del bodies[base_id]
     _register_solids(bodies, survivor_id, merged)
     if isinstance(bodies, PartBodies) and survivor_id not in bodies:
-        _keep_what_stayed_alone(bodies, survivor_id, alone)
+        _tell_apart(bodies, survivor_id, inputs)
 
 
-def _keep_what_stayed_alone(bodies: PartBodies, survivor_id: str, alone: list[tuple[Copy, TopoDS_Shape]]) -> None:
-    """A fuse of shapes that do not touch leaves them as they were. Such a Body is still what it was (a copy, a member), for all that it now
-    goes by the survivor's id: told by its volume and where its middle is."""
+# What a Body is that only copies welded to each other make up: none of them, so nothing that the cut list counts.
+_COPIES_WELDED = Copy("", (("", 0),))
 
-    def measured(shape: TopoDS_Shape) -> tuple[float, tuple[float, float, float]]:
-        found = GProp_GProps()
-        brepgprop.VolumeProperties(shape, found)
-        centre = found.CentreOfMass()
-        return abs(found.Mass()), (centre.X(), centre.Y(), centre.Z())
 
-    left = [(one, measured(shape)) for one, shape in alone]
-    for body_id in [body_id for body_id in bodies if body_id.startswith(f"{survivor_id}#")]:
-        volume, centre = measured(bodies[body_id])
-        for k, (one, (was, at)) in enumerate(left):
-            if was > 0 and abs(volume - was) <= 1e-5 * was and math.dist(centre, at) <= 1e-2:
-                bodies.copies[body_id] = one
-                bodies.inside[body_id] = frozenset()  # an entry of its own: what the survivor holds is not in this one
-                bodies.inside[survivor_id] = bodies.joined_into(survivor_id) - {one}
-                del left[k]
-                break
+def _tell_apart(bodies: PartBodies, survivor_id: str, inputs: list[tuple[Copy, frozenset[Copy], TopoDS_Shape]]) -> None:
+    """A fuse of shapes that do not all touch leaves several Bodies, all under the survivor's id. Each gets its own entry of what went into
+    it: a corner of a shape says which Body that is. One that a single shape went into is still what that was (a copy, a member)."""
+    pieces = [body_id for body_id in bodies if body_id.startswith(f"{survivor_id}#")]
+    boxes = {}
+    for body_id in pieces:
+        boxes[body_id] = Bnd_Box()
+        brepbndlib.Add(bodies[body_id], boxes[body_id])
+    into: dict[str, list[tuple[Copy, frozenset[Copy]]]] = {body_id: [] for body_id in pieces}
+    for one, inside, shape in inputs:
+        corners = TopExp_Explorer(shape, TopAbs_VERTEX)
+        if not corners.More():
+            continue
+        corner = topods.Vertex(corners.Current())
+        near = [body_id for body_id in pieces if not boxes[body_id].IsOut(BRep_Tool.Pnt(corner))]
+        if len(near) > 1:
+            near = [min(near, key=lambda body_id: BRepExtrema_DistShapeShape(corner, bodies[body_id]).Value())]
+        if near:
+            into[near[0]].append((one, inside))
+    for body_id, of_it in into.items():
+        if of_it:
+            originals = [one for one, _ in of_it if not one.made_by]
+            itself = originals[0] if originals else of_it[0][0] if len(of_it) == 1 else _COPIES_WELDED
+            bodies.copies[body_id] = itself
+            bodies.inside[body_id] = frozenset(one for one, _ in of_it).union(*(inside for _, inside in of_it)) - {itself}
 
 
 def resolve_feature_tool_shape_as_it_ran(

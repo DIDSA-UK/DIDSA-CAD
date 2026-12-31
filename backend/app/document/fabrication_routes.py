@@ -296,7 +296,12 @@ def post_joint_options(part_id: str, feature_id: str, payload: FabricationJointO
 
 
 def _cut_list(part_id: str, asked: CutListRequest) -> tuple[list[Item], Buying, dict[str, int]]:
-    listed = part_cut_list(get_part_or_404(part_id))
+    part = get_part_or_404(part_id)
+    try:
+        listed = part_cut_list(part)
+    except BUILD_ERRORS:  # the Part cannot be built (the kernel); an HTTPException says why by itself
+        logger.exception("The cut list of a Part could not be made")
+        raise _refusal("cut_list_failed") from None
     buying = bars_for(listed.items, asked.stock_mm, asked.by_section, asked.kerf_mm, asked.trim_mm)
     return listed.items, buying, listed.not_counted
 
