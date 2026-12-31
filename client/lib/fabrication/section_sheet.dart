@@ -128,6 +128,9 @@ class _SectionSheetState extends State<SectionSheet> {
   SectionOutline? _outline;
   String? _outlineError;
   int _outlineAsked = 0;
+
+  /// The last section the server drew: a typed one that it has not drawn may be impossible.
+  SteelSection? _drawn;
   Timer? _debounce;
 
   String _shape = 'tube_rect';
@@ -202,6 +205,7 @@ class _SectionSheetState extends State<SectionSheet> {
       if (!mounted || asked != _outlineAsked) return;
       setState(() {
         _outline = outline;
+        _drawn = section;
         _outlineError = null;
       });
     } on ApiException catch (e) {
@@ -293,7 +297,7 @@ class _SectionSheetState extends State<SectionSheet> {
           key: made.name,
           family: 'typed',
           name: made.name,
-          standard: '',
+          standard: null,
           shape: _shape,
           dims: made.dims,
           source: 'typed',
@@ -303,7 +307,8 @@ class _SectionSheetState extends State<SectionSheet> {
 
   // --- Going on ---
 
-  bool get _canUse => _choice != null && _outlineError == null && _loadError == null;
+  bool get _canUse =>
+      _choice != null && _outlineError == null && _loadError == null && (_section!.source != 'typed' || _drawn == _section);
 
   Future<void> _use() async {
     final choice = _choice;
@@ -370,7 +375,7 @@ class _SectionSheetState extends State<SectionSheet> {
         height: inDialog ? height * 0.85 : math.min(height * 0.88, height - keyboard - 40),
         child: SafeArea(
           top: false,
-          child: _catalogue == null ? _waiting() : _content(small: keyboard > 0),
+          child: _catalogue == null ? _waiting() : _content(keyboard: keyboard > 0),
         ),
       ),
     );
@@ -389,12 +394,17 @@ class _SectionSheetState extends State<SectionSheet> {
               ),
       );
 
-  Widget _content({required bool small}) {
+  /// [keyboard]: it is up. On a phone held sideways that leaves room for the field and the list alone.
+  Widget _content({required bool keyboard}) => LayoutBuilder(
+        builder: (context, room) => _parts(small: keyboard || room.maxHeight < 440, least: keyboard && room.maxHeight < 330),
+      );
+
+  Widget _parts({required bool small, required bool least}) {
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
+        if (!least) Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
           child: Row(children: [
             if (_page != _Page.families)
@@ -417,9 +427,11 @@ class _SectionSheetState extends State<SectionSheet> {
               ),
           ]),
         ),
+        // Keys: a field must not lose the focus, and with it the keyboard, when the title above it goes.
         if (_page != _Page.typing)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            key: const ValueKey('section-search-row'),
+            padding: EdgeInsets.fromLTRB(16, least ? 8 : 0, 16, 8),
             child: TextField(
               key: const ValueKey('section-search'),
               controller: _search,
@@ -436,6 +448,7 @@ class _SectionSheetState extends State<SectionSheet> {
             ),
           ),
         Expanded(
+          key: const ValueKey('section-body'),
           child: _page == _Page.typing
               ? _typing()
               : _search.text.trim().isNotEmpty
@@ -444,8 +457,7 @@ class _SectionSheetState extends State<SectionSheet> {
                       ? _sizes(_family!)
                       : _families(),
         ),
-        const Divider(height: 1),
-        _chosen(small: small),
+        if (!least) ...[const Divider(height: 1), _chosen(small: small)],
       ],
     );
   }

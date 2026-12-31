@@ -37,7 +37,7 @@ class SteelSection extends _Json {
     required String key,
     required String family,
     required String name,
-    required String standard,
+    required String? standard,
     required String shape,
     required Map<String, double> dims,
     String source = 'catalogue',

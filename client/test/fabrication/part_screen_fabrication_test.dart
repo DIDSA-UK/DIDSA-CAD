@@ -35,7 +35,14 @@ class _Backend {
   final FakeFabrications frames = FakeFabrications();
   List<String> apiFeatures = ['sketch_3d', 'fabrications'];
   bool box = false;
+
+  /// Features after the frames, and what goes with a feature.
+  final List<Map<String, dynamic>> others = [];
+  final Map<String, List<String>> going = {};
   final List<String> writes = [];
+
+  /// The next meshes that have a frame in them wait for this, with what they had to say when they were asked.
+  Completer<void>? holdMeshes;
 
   _Backend() {
     frames.linesOf = (id) => [for (final l in sketches.sketches[id]?.state.lines ?? const <Sketch3DLine>[]) if (!l.construction) l.id];
@@ -44,6 +51,7 @@ class _Backend {
   List<Map<String, dynamic>> get features => [
         for (final id in sketches.sketches.keys) sketches.feature(id),
         for (final id in frames.frames.keys) frames.feature(id),
+        ...others,
       ];
 
   Future<http.Response> handle(http.Request r) async {
@@ -57,17 +65,25 @@ class _Backend {
     }
     if (path.endsWith('/features') && r.method == 'GET') return json(features);
     if (r.method == 'DELETE' && path.startsWith('/document/parts/part-1/features/')) {
-      sketches.sketches.remove(path.split('/').last);
-      frames.frames.remove(path.split('/').last);
-      return http.Response('', 204);
+      if (!path.endsWith('/cascade') && path.split('/').last != features.last['id']) return json({'detail': 'Only the last Feature in a Part can be deleted'}, 400);
+      final gone = going[path.split('/')[5]] ?? [path.split('/')[5]];
+      gone.forEach(sketches.sketches.remove);
+      gone.forEach(frames.frames.remove);
+      others.removeWhere((f) => gone.contains(f['id']));
+      return path.endsWith('/cascade') ? json({'deleted_feature_ids': gone, 'deleted_sketch_ids': <String>[]}) : http.Response('', 204);
     }
-    if (path.endsWith('/cascade-preview')) return json({'feature_ids': [path.split('/')[5]]});
+    if (path.endsWith('/cascade-preview')) {
+      final id = path.split('/')[5];
+      return json({'feature_ids': going[id] ?? [id]});
+    }
     if (path.endsWith('/mesh')) {
       final without = {...?r.url.queryParametersAll['rollback_excluded_feature_ids']};
-      return json([
+      final answer = json([
         if (box) {'body_id': 'box', 'source': 'computed', 'mesh': boxMeshJson()},
         ...frames.meshes(without: without),
       ]);
+      if (holdMeshes case final gate? when frames.meshes(without: without).isNotEmpty) await gate.future;
+      return answer;
     }
     return json({'detail': 'not here: $path'}, 404);
   }
@@ -273,6 +289,43 @@ void main() {
     expect(stored(), ['a']);
     expect(find.text('Take out'), findsNothing);
     await press(h, 'fabrication-done');
+  });
+
+  testWidgets('an emptied frame with something after it: Done takes it away, and asks when that goes too', (tester) async {
+    final h = await begin(tester);
+    await h.tapInView('s1', 'a');
+    server.others.add({'type': 'fillet', 'id': 'f9', 'edge_refs': <Object>[], 'radius': 2.0, 'locked': false, 'produces': 'body'});
+    server.going['frame-1'] = ['frame-1', 'f9'];
+    await press(h, 'fabrication-done');
+    await h.editRow('Fabrication 1');
+    await h.until(() => _key('fabrication-panel').evaluate().isNotEmpty);
+    await h.tapInView('s1', 'a');
+    await press(h, 'fabrication-done');
+    await tester.tap(find.text('Cancel').last);
+    await h.settle();
+    expect(_key('fabrication-panel'), findsOneWidget);
+    expect(server.frames.frames, hasLength(1));
+    server.going.clear();
+    await press(h, 'fabrication-done');
+    expect(_key('fabrication-panel'), findsNothing);
+    expect(server.frames.frames, isEmpty);
+    expect(server.others, hasLength(1));
+  });
+
+  testWidgets('opened again: meshes that come late do not bring back a member that was tapped out', (tester) async {
+    final h = await begin(tester);
+    await h.tapInView('s1', 'a');
+    await h.tapInView('s1', 'b');
+    await press(h, 'fabrication-done');
+    final gate = server.holdMeshes = Completer<void>();
+    await h.editRow('Fabrication 1');
+    await h.until(() => _key('fabrication-panel').evaluate().isNotEmpty);
+    server.holdMeshes = null;
+    await h.tapInView('s1', 'a');
+    expect(h.viewport.previewExtraBodies, hasLength(1));
+    gate.complete();
+    await h.settle();
+    expect(h.viewport.previewExtraBodies, hasLength(1));
   });
 
   testWidgets('deleting a sketch says what a frame that stays loses', (tester) async {

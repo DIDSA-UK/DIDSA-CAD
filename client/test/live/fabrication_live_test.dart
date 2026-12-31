@@ -7,6 +7,7 @@
 import 'dart:convert';
 
 import 'package:didsa_cad_client/fabrication/fabrication_state.dart';
+import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -155,14 +156,65 @@ void main() {
     await h.until(() => built(3));
     expect([for (final s in (await stored()).state.sources) s.lineKey],
         ['edge:${body.bodyId}/${body.mesh.edgeIds.first}', '${frame.sketch}/${frame.lines[0]}', '${frame.sketch}/${frame.lines[1]}']);
+    // A typed size for the last line.
+    await press('fabrication-section');
+    await press('section-type');
+    await tester.enterText(find.byKey(const ValueKey('section-dim-h')), '60');
+    await tester.pump();
+    await h.until(() => tester.widget<FilledButton>(find.byKey(const ValueKey('section-use'))).onPressed != null);
+    await press('section-use');
+    await h.tapInView(frame.feature, frame.lines[2]);
+    await h.until(() => built(4));
+    expect((await stored()).state.sections.last.choice.section.name, 'RHS 60x50x3');
     // The edge out, and in again by Undo, which sends its `way` back.
     await h.pick(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: body.bodyId, id: body.mesh.edgeIds.first));
-    await h.until(() => built(2));
-    await press('fabrication-undo');
     await h.until(() => built(3));
-    expect((await stored()).members, hasLength(3));
+    await press('fabrication-undo');
+    await h.until(() => built(4));
+    expect((await stored()).members, hasLength(4));
     await press('fabrication-done');
-    await h.until(() => h.viewport.bodies.length == 4);
+    await h.until(() => h.viewport.bodies.length == 5);
+    client.close();
+  }, skip: liveServer == null);
+
+  testWidgets('a sketch that its Extrude hid: its lines show while a frame is made of them', (tester) async {
+    await tester.runAsync(LivePart.configure);
+    final client = http.Client();
+    final part = LivePart(client);
+    late final ({String feature, String sketch, List<String> lines, String? circle}) base;
+    await tester.runAsync(() async {
+      await part.start();
+      base = await part.outline([(0, 0), (400, 0), (400, 300), (0, 300)]);
+    });
+    final h = PartHand(tester);
+    await h.open(client, partId: part.id);
+    bool shown() => h.viewport.sketchGeometries.containsKey(base.feature);
+    await h.until(shown);
+    await h.start();
+    await tester.tap(find.byKey(const ValueKey('ribbon-tab-features')));
+    await h.settle();
+    await tester.tap(find.byKey(const ValueKey('start-tile-Extrude')));
+    await h.settle();
+    await tester.tap(find.text('Sketch 1').last);
+    await h.until(() => h.viewport.bodies.length == 1);
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Confirm'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+    await h.until(() => !shown());
+
+    await h.showTree();
+    await tester.tap(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Sketch 1')));
+    await h.settle();
+    await tester.tap(find.byKey(const ValueKey('tree-bar-more')));
+    await h.settle();
+    await tester.ensureVisible(find.text('Fabrication'));
+    await tester.tap(find.text('Fabrication'));
+    await h.until(() => find.byKey(const ValueKey('section-use')).evaluate().isNotEmpty);
+    await tester.tap(find.byKey(const ValueKey('section-use')));
+    await h.until(() => h.viewport.previewExtraBodies.length == 4);
+    expect(shown(), isTrue);
+    await tester.tap(find.byKey(const ValueKey('fabrication-done')));
+    await h.until(() => h.viewport.bodies.length == 5);
+    expect(shown(), isFalse);
     client.close();
   }, skip: liveServer == null);
 }

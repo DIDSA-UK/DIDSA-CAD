@@ -1462,7 +1462,12 @@ class AssemblyTreeModel {
     final ref = _liveValid ? _liveRefMap[key] : null;
     if (ref != null) {
       final owner = _live!.key;
-      return [...ownerKeys(owner), if (ref.parent != owner) ref.parent];
+      // A member of a frame is in the frame's group, in Bodies.
+      final folders = <String>[];
+      for (String? k = ref.parent; k != null && k != owner; k = _liveRefMap[k]?.parent) {
+        folders.insert(0, k);
+      }
+      return [...ownerKeys(owner), ...folders];
     }
 
     final f = key.indexOf('#feature:');

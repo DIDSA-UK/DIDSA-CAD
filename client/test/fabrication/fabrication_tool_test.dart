@@ -30,8 +30,10 @@ class _Bench {
       },
       delete: (_, id) async {
         if (noDelete) throw ApiException('Could not reach the server');
+        if (!agreed) return false;
         server.frames.remove(id);
         deleted.add(id);
+        return true;
       },
       newId: () => 'src-${++_ids}',
     );
@@ -40,7 +42,7 @@ class _Bench {
 
   final FakeFabrications server = FakeFabrications();
   final List<String> made = [], deleted = [];
-  bool noDelete = false;
+  bool noDelete = false, agreed = true;
   int drawn = 0, _ids = 0;
   late final FabricationTool tool;
 
@@ -191,6 +193,86 @@ void main() {
   });
 
   group('when it goes wrong', () {
+    /// Answers the first call that sends a second line with [detail], once [gate] opens.
+    Completer<void> refuseTheSecond(Map<String, dynamic> detail) {
+      final gate = Completer<void>();
+      b.server.before = (call) async {
+        if (call != 'state 2') return null;
+        b.server.before = null;
+        await gate.future;
+        return json({'detail': detail}, 422);
+      };
+      return gate;
+    }
+
+    test('a refusal takes nothing that was tapped after it', () async {
+      for (final detail in [
+        {'type': 'not_a_straight_line', 'source_id': 'src-2'},
+        {'type': 'fabrication_failed'},
+      ]) {
+        for (final outAgain in [true, false]) {
+          b = _Bench()..tool.open('p', _tube);
+          b.tap('a');
+          await b.tool.settled();
+          final gate = refuseTheSecond(detail);
+          b.tap('bad');
+          await Future<void>.delayed(Duration.zero);
+          if (outAgain) b.tap('bad');
+          b.tap('c');
+          b.tap('d');
+          gate.complete();
+          await b.tool.settled();
+          expect(b.stored, ['a', 'c', 'd'], reason: '$detail $outAgain');
+          expect(b.wanted, ['a', 'c', 'd']);
+        }
+      }
+    });
+
+    test('a whole sketch that is refused leaves the lines it took over', () async {
+      b.tool.open('p', _tube);
+      b.tap('a');
+      await b.tool.settled();
+      b.server.before = (_) async => json({'detail': {'type': 'fabrication_failed'}}, 422);
+      b.tool.change(b.tool.state.withWholeSketch((featureId: 'sk', sketchId: null), _tube, b.tool.newId));
+      await b.tool.settled();
+      expect(b.wanted, ['a']);
+    });
+
+    test('Done stays open when the last tap is refused; pressed again it goes', () async {
+      b.tool.open('p', _tube);
+      b.tap('a');
+      await b.tool.settled();
+      final gate = refuseTheSecond({'type': 'not_a_straight_line', 'source_id': 'src-2'});
+      b.tap('bad');
+      final done = b.tool.finish();
+      gate.complete();
+      expect(await done, isFalse);
+      expect(b.tool.error, contains('straight'));
+      expect(await b.tool.finish(), isTrue);
+      expect(b.stored, ['a']);
+    });
+
+    test('Done with nothing left takes away a frame whose making was never answered', () async {
+      b.tool.open('p', _tube);
+      b.server.after = (_) async => throw http.ClientException('gone');
+      b.tap('a');
+      await b.tool.settled();
+      b.server.after = null;
+      b.tool.undo();
+      expect(await b.tool.finish(), isTrue);
+      expect(b.server.frames, isEmpty);
+    });
+
+    test('Done with an empty frame stays open when the user will not lose what is built on it', () async {
+      b.tool.open('p', _tube);
+      b.tap('a');
+      b.tap('a');
+      b.agreed = false;
+      expect(await b.tool.finish(), isFalse);
+      expect(b.tool.active && !b.tool.closing, isTrue);
+      expect(b.server.frames, hasLength(1));
+    });
+
     test('a refused line goes out again, with the reason, and out of Undo', () async {
       b.tool.open('p', _tube);
       b.tap('a');

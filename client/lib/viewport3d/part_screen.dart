@@ -2559,7 +2559,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (forced.isEmpty || hidden.isEmpty) return hidden;
     return {
       for (final id in hidden)
-        if (_autoHiddenSketchFeatureIds.contains(id) || !forced.contains(_featureById(id)?.produces)) id,
+        if ((_autoHiddenSketchFeatureIds.contains(id) && !_fabricationSketches.contains(id)) || !forced.contains(_featureById(id)?.produces)) id,
     };
   }
 
@@ -22496,12 +22496,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       for (final f in await _api.listFeatures(partId))
         if (f.fabrication case final frame? when frame.state.sources.any((s) => sourceIds.contains(s.id))) frame,
     ].firstOrNull,
-    delete: _api.deleteFeature,
+    delete: _deleteFabrication,
   );
 
   /// The members as the server built them last.
   List<BodyMeshDto> _fabricationBodies = const [];
+  int _fabricationMeshAsked = 0;
   Set<SelectionEntityRef>? _entitiesBeforeFabrication;
+
+  /// The sketches the frame is about: they show also when an Extrude or another feature that used them hid them.
+  Set<String> _fabricationSketches = const {};
 
   /// Of every pattern in the 2D sketches: a frame names a copy by row and column ([steadyLineId]).
   Map<String, int> _sketchPatternCount2 = const {};
@@ -22552,7 +22556,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final section = await showSectionSheet(context, api: _fabricationApi);
     if (section == null || !mounted || _part == null || _anyToolOpen) return;
     _exitAllPickerAndSelectModes();
-    _openFabrication(section);
+    _openFabrication(section, sketch: wholeSketch?.id);
     if (wholeSketch != null) {
       _takeWholeSketch(wholeSketch.id);
     } else if (lines.isNotEmpty) {
@@ -22560,9 +22564,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  void _openFabrication(SectionChoice section, {FabricationAnswer? edit}) {
+  void _openFabrication(SectionChoice section, {FabricationAnswer? edit, String? sketch}) {
     _entitiesBeforeFabrication = edit == null ? const {} : _selectedEntities;
     setState(() {
+      final sources = edit?.state.sources ?? const <FrameSource>[];
+      final sketchIds = {for (final s in sources) s.line?.sketchId}..remove(null);
+      _fabricationSketches = {
+        sketch,
+        for (final s in sources) s.sketchFeatureId ?? s.line?.sketch3DFeatureId,
+        for (final f in _features) if (sketchIds.contains(f.sketchId)) f.id,
+      }.nonNulls.toSet();
       _selectionMode = true;
       _toolbarOpen = false;
       _featureTreeVisible = false;
@@ -22591,6 +22602,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return true;
   }
 
+  /// The server's plain delete is only for the last feature of a part. What is built on the frame goes with it: that is asked first.
+  Future<bool> _deleteFabrication(String partId, String featureId) async {
+    final going = await _api.previewCascadeDelete(partId, featureId);
+    if (!mounted) return false;
+    final names = [
+      for (final (i, f) in _features.indexed)
+        if (going.contains(f.id)) featureDisplayName(_features, i),
+    ];
+    if (going.any((id) => id != featureId) && !await showCascadeDeleteDialog(context, names, notes: _framesLosingMembers({...going, featureId}))) {
+      return false;
+    }
+    await _api.cascadeDeleteFeature(partId, featureId);
+    return true;
+  }
+
   void _onFabricationChanged() {
     if (!mounted || !_fabrication.active) return;
     setState(() => _selectedEntities = _frameLines.entitiesOf(_fabrication.state));
@@ -22606,6 +22632,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final featureId = _fabrication.featureId;
     final partId = _fabrication.partId;
     if (featureId == null || partId == null || !mounted) return;
+    final asked = ++_fabricationMeshAsked;
     var members = const <BodyMeshDto>[];
     if (_fabrication.answer?.members.isNotEmpty ?? false) {
       try {
@@ -22623,7 +22650,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         return;
       }
     }
-    if (!mounted || _fabrication.featureId != featureId) return;
+    if (!mounted || asked != _fabricationMeshAsked || _fabrication.featureId != featureId) return;
     setState(() => _fabricationBodies = members);
   }
 
@@ -22719,6 +22746,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!mounted) return;
     setState(() {
       _fabrication.close();
+      _fabricationSketches = const {};
       _selectedEntities = _entitiesBeforeFabrication ?? {};
       _entitiesBeforeFabrication = null;
       _featureTreeVisible = false;

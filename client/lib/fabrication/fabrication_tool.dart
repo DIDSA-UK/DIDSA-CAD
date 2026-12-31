@@ -31,7 +31,9 @@ class FabricationTool extends ChangeNotifier {
 
   /// Looks in the part for the fabrication that has any of these sources: one whose making was never answered.
   final Future<FabricationAnswer?> Function(String partId, Set<String> sourceIds) findMade;
-  final Future<void> Function(String partId, String featureId) delete;
+
+  /// False when the user would not have it: something else is built on the frame, and would go too.
+  final Future<bool> Function(String partId, String featureId) delete;
 
   String? _partId;
   bool get active => _partId != null;
@@ -192,7 +194,7 @@ class FabricationTool extends ChangeNotifier {
       } on ApiException catch (e) {
         if (opened != _opened) return;
         if (e is FabricationRefused) {
-          _takeRefusal(e);
+          _takeRefusal(e, sent);
         } else {
           _unsure = true;
           error = e.message;
@@ -241,20 +243,26 @@ class FabricationTool extends ChangeNotifier {
     _accepted = taken.state;
   }
 
-  /// Leaves out what the server will not have, here and in the history, or goes back to what it took last.
-  void _takeRefusal(FabricationRefused refused) {
+  /// Leaves out what the server will not have of [sent], here and in the history. What was tapped since then stays, and is sent next. When
+  /// there is nothing to leave out, back to what the server took last.
+  void _takeRefusal(FabricationRefused refused, FabricationState sent) {
     error = refused.message;
-    final bad = refused.sourceId;
-    if (bad != null && _state.sources.any((s) => s.id == bad)) {
-      _state = _state.withoutSource(bad);
-      for (final history in [_undo, _redo]) {
-        for (var i = 0; i < history.length; i++) {
-          history[i] = history[i].withoutSource(bad);
-        }
-      }
-    } else {
+    final taken = {for (final s in _accepted.sources) s.id};
+    final named = sent.sources.where((s) => s.id == refused.sourceId).toList();
+    final bad = named.isNotEmpty ? named : [for (final s in sent.sources) if (!taken.contains(s.id)) s];
+    FabricationState without(FabricationState state) => bad.fold(state, (left, s) => left.withoutSource(s.id));
+    // A whole sketch took the place of its single lines, which are not to go with it.
+    final next = bad.any((s) => s.isWholeSketch) ? _state : without(_state);
+    if (next == sent) {
       _state = _accepted;
       _redo.clear();
+    } else {
+      _state = next;
+      for (final history in [_undo, _redo]) {
+        for (var i = 0; i < history.length; i++) {
+          history[i] = without(history[i]);
+        }
+      }
     }
     // A step that changes nothing any more is no step.
     while (_undo.isNotEmpty && _undo.last == _state) {
@@ -277,16 +285,23 @@ class FabricationTool extends ChangeNotifier {
     if (!active || closing) return false;
     closing = true;
     canRetry = false;
+    error = null;
     _start();
     notifyListeners();
     await settled();
-    if (!canRetry && !_behind) {
-      final id = featureId;
-      if (id == null || !_state.isEmpty || await _tried(() => _deleted(id))) return true;
-    }
+    // An error by now is about the last taps: the user is to see it.
+    if (error == null && !_behind && await _tried(_dropEmpty)) return true;
     closing = false;
     notifyListeners();
     return false;
+  }
+
+  /// A frame without lines is no feature.
+  Future<bool> _dropEmpty() async {
+    if (!_state.isEmpty) return true;
+    if (featureId == null && _unsure) await _lookForMade(_partId!);
+    final id = featureId;
+    return id == null || await _deleted(id);
   }
 
   /// Cancel: a new frame goes, one that was there is put back. False when the server could not be reached: it stays open, with [error].
@@ -302,8 +317,9 @@ class FabricationTool extends ChangeNotifier {
         if (_accepted != before || _unsure) _take(await api.putState(partId, featureId!, before));
       } else {
         if (featureId == null && _unsure) await _lookForMade(partId);
-        if (featureId case final id?) await _deleted(id);
+        if (featureId case final id?) return _deleted(id);
       }
+      return true;
     });
     if (!done) {
       closing = _cancelling = false;
@@ -312,18 +328,18 @@ class FabricationTool extends ChangeNotifier {
     return done;
   }
 
-  Future<void> _deleted(String id) async {
+  Future<bool> _deleted(String id) async {
     try {
-      await delete(_partId!, id);
+      return await delete(_partId!, id);
     } on ApiException catch (e) {
-      if (e.statusCode != 404) rethrow; // Gone already.
+      if (e.statusCode != 404) rethrow;
+      return true; // Gone already.
     }
   }
 
-  Future<bool> _tried(Future<void> Function() job) async {
+  Future<bool> _tried(Future<bool> Function() job) async {
     try {
-      await job();
-      return true;
+      return await job();
     } on ApiException catch (e) {
       error = e.message;
       return false;

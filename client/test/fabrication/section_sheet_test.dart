@@ -110,11 +110,36 @@ void main() {
     expect(find.text('The wall is too thick to leave a hole.'), findsOneWidget);
     expect(tester.widget<FilledButton>(_key('section-use')).onPressed, isNull);
     await tester.enterText(_key('section-dim-t'), '4');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(_key('section-use')).onPressed, isNull, reason: 'the server has not drawn it yet');
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
     await tap(tester, 'section-use');
     expect(chosen!.section.name, 'RHS 60x50x4');
     expect(chosen!.section.source, 'typed');
+    expect(chosen!.section.json['standard'], isNull, reason: 'the server takes no empty text');
     expect(chosen!.section.dims, {'h': 60, 'b': 50, 't': 4, 'ro': 8, 'ri': 4});
+  });
+
+  testWidgets('a phone held sideways, with the keyboard up: the field and what it finds', (tester) async {
+    await open(tester, size: const Size(800, 360));
+    expect(tester.takeException(), isNull);
+    await tap(tester, 'section-family-shs_cold');
+    await tap(tester, 'section-back');
+    await tap(tester, 'section-search');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.enterText(_key('section-search'), '50x50x3');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+    expect(_key('section-size-shs_cold-SHS 50x50x3').hitTestable(), findsOneWidget);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    await tap(tester, 'section-type');
+    await tester.showKeyboard(_key('section-dim-t'));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue, reason: 'the field keeps the keyboard when the title goes');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('no server: says so, and Try again reads it', (tester) async {

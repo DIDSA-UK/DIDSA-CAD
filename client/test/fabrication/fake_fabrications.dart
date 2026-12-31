@@ -149,6 +149,10 @@ class FakeFabrications {
     final call = '${id == null ? 'create' : 'state'} ${(state['sources'] as List).length}';
     calls.add(call);
     if (await before?.call(call) case final instead?) return instead;
+    for (final s in state['sections'] as List) {
+      final section = (s as Map)['section'] as Map;
+      if (['key', 'family', 'standard'].any((k) => section[k] == '')) return json({'detail': {'type': 'invalid_state', 'reason': "'' is not a name."}}, 422);
+    }
     if (id == null && (state['sources'] as List).isEmpty) return json({'detail': {'type': 'no_lines'}}, 422);
     if (id != null && !frames.containsKey(id)) return json({'detail': 'Unknown feature'}, 404);
     final saved = id ?? 'frame-${++_made}';

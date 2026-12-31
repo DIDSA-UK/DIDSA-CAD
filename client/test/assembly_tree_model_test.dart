@@ -387,6 +387,9 @@ void main() {
       model.setOpen(row.key, true);
       expect(bodies().sublist(1, 5), [('Fabrication 1', depth), ('SHS 1', depth + 1), ('SHS 2', depth + 1), ('SHS 3', depth + 1)]);
       expect(model.keysToStore(), contains(row.key));
+      model.selectedKey = model.visibleRows().firstWhere((r) => r.label == 'SHS 1').key;
+      expect(model.selectionRevealKeys(), containsAllInOrder(['$k#bodies', row.key]), reason: 'both folders it is in');
+      model.selectedKey = null;
       model.setLivePart(live(2));
       expect(bodies(), hasLength(5));
       model.setLivePart(live(0));
