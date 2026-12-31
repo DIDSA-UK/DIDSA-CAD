@@ -99,7 +99,7 @@ void main() {
     expect(frame.members, hasLength(8));
     expect(frame.warnings, isEmpty);
     expect((frame.json['joints'] as List), isNotEmpty);
-    expect(h.viewport.bodies.map((b) => b.name), everyElement('SHS 50x50x3'));
+    expect(h.viewport.bodies.map((b) => b.name), everyElement(matches(r'^[123] SHS 50x50x3$')), reason: 'with its number in the cut list');
 
     // Opened again and cancelled: nothing changed.
     await h.editRow('Fabrication 1');

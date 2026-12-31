@@ -19,8 +19,8 @@ import '../api/document_api_client.dart';
 /// produced a Body, in that order, the same way [featureDisplayName]
 /// counts same-type Features up rather than restarting per Feature.
 ///
-/// [names]: what the server calls those that have a name (the members of a fabrication, by their section). They are not counted among the
-/// numbered ones, and of several with one name each gets a number after it: "SHS 50x50x3 (2)".
+/// [names]: what the server calls those that have a name (the members of a fabrication, by their item number and section). They are not counted among the
+/// numbered ones, and of several with one name each gets a number after it: "1 SHS 50x50x3 (2)".
 Map<String, String> bodyDisplayNames(List<FeatureDto> features, List<String> bodyIds, {Map<String, String> names = const {}}) {
   return _displayNames(features, bodyIds, 'Body', names: names);
 }

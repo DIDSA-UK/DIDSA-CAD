@@ -110,7 +110,7 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **Why a tap did nothing is said in the panel,** not in a bar at the bottom: that covered Done.
 - **The panel counts what the server built** (members and kg). Its other remarks (a loose end, a sharp corner) are "2 notes", to open.
 - **A typed square or rectangular tube** gets the corner of EN 10219-2 (2, 2.5 or 3 times the wall) until a radius is typed.
-- **Names:** "SHS 50x50x3 (2)" when several bodies have one name. Named bodies are not counted, so "Body 2" stays the second other body. Part Properties lists no bodies, so there was nothing to name there.
+- **Names** are the server's, with L's item number in front: "1 SHS 50x50x3 (2)" for the second body of item 1. (The pictures are from before L.) Named bodies are not counted, so "Body 2" stays the second other body. Part Properties lists no bodies, so there was nothing to name there.
 - **Before a delete:** "Fabrication 1 stays, but loses 2 of its 3 members", for a sketch or body that is deleted by itself or with others.
 - **D5, a search for "weldment", waits for E:** Add has no search yet.
 - **A ribbon button of one long word** is made a little smaller: "Fabrication" broke in the middle.
