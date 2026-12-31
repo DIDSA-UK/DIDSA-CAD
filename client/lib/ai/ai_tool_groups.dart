@@ -67,6 +67,13 @@ const Map<String, AiToolGroup> aiToolGroups = {
     vocabularyText: sketch3DVocabularyText,
     manualToolHint: 'the 3D Sketch tool in the Add menu',
   ),
+  // Offered only when the backend lists `ai_plan.fabrication`; the sizes it is sold in follow the text.
+  'fabrication': AiToolGroup(
+    label: 'Fabrications',
+    kinds: {'fabrication'},
+    vocabularyText: fabricationVocabularyText,
+    manualToolHint: 'Fabrication in the Add menu',
+  ),
   'loft': AiToolGroup(
     label: 'Loft',
     kinds: {'loft'},

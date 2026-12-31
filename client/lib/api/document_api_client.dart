@@ -916,6 +916,27 @@ enum BooleanOperation {
 /// duplicating per panel" reasoning [MergeMode] above already established.
 enum PatternMirrorSeedKind { body, feature }
 
+/// "8 members: 4 x SHS 40x40x3 (S275J2H Steel), ...; 21.5 kg", from a fabrication feature as the server sends it.
+String _summariseFabrication(Map<String, dynamic> json) {
+  final members = [for (final m in (json['members'] as List?) ?? const []) m as Map<String, dynamic>];
+  final sections = {
+    for (final s in ((json['state'] as Map<String, dynamic>?)?['sections'] as List?) ?? const [])
+      (s as Map<String, dynamic>)['key'] as String:
+          '${(s['section'] as Map)['name']}${s['material'] == null ? '' : ' (${(s['material'] as Map)['name']})'}',
+  };
+  final counts = <String, int>{};
+  for (final m in members) {
+    final section = sections[m['section']] ?? '?';
+    counts[section] = (counts[section] ?? 0) + 1;
+  }
+  final masses = [for (final m in members) m['mass_kg'] as num?];
+  final mass = members.isEmpty || masses.contains(null)
+      ? 'mass not known'
+      : '${masses.fold<double>(0, (sum, m) => sum + m!).toStringAsFixed(1)} kg';
+  final of = [for (final MapEntry(key: name, value: count) in counts.entries) '$count x $name'].join(', ');
+  return '${members.length} member${members.length == 1 ? '' : 's'}${of.isEmpty ? '' : ': $of'}; $mass';
+}
+
 class FeatureDto {
   final String type;
   final String id;
@@ -1335,6 +1356,9 @@ class FeatureDto {
   /// For a `fabrication`: all of it, as its own calls answer it.
   final FabricationAnswer? fabrication;
 
+  /// Only on a `"fabrication"` Feature: its members by section, and their mass, in words (for the AI's summary of the Part).
+  final String? fabricationSummary;
+
   /// Boolean family, Subtract/Common - only present on a `"boolean"`
   /// Feature: which Bodies (1+ ids, the backend's `BooleanFeature.tool_
   /// body_ids`) are folded into/against [targetBodyIds] (also 1+ entries
@@ -1593,6 +1617,7 @@ class FeatureDto {
     this.spring,
     this.sketch3D,
     this.fabrication,
+    this.fabricationSummary,
     this.toolBodyIds = const [],
     this.consumeToolBodies = true,
     this.targetBodyId,
@@ -1792,6 +1817,7 @@ class FeatureDto {
               ]
             : const [],
         spring: json['type'] == 'spring' ? SpringDto.fromJson(json) : null,
+        fabricationSummary: json['type'] == 'fabrication' ? _summariseFabrication(json) : null,
         sketch3D: json['type'] == 'sketch_3d' ? Sketch3DAnswer.fromJson(json) : null,
         fabrication: json['type'] == 'fabrication' ? FabricationAnswer(json) : null,
         toolBodyIds: (json['tool_body_ids'] as List?)?.cast<String>() ?? const [],
@@ -3524,10 +3550,14 @@ class AiPlanStepResultDto {
   /// resolved_faces`'s own doc comment in `ai_plan_schemas.py`.
   final List<SubShapeRefDto>? resolvedFaces;
 
+  /// Only on a successful `fabrication` step: members, mass, cut list and loose ends, which are no fault in it.
+  final List<String> report;
+
   AiPlanStepResultDto({
     required this.localId,
     required this.ok,
     required this.warnings,
+    this.report = const [],
     this.error,
     this.resolvedEdges,
     this.holeCount,
@@ -3539,6 +3569,7 @@ class AiPlanStepResultDto {
         localId: json['local_id'] as String,
         ok: json['ok'] as bool,
         warnings: (json['warnings'] as List? ?? const []).cast<String>(),
+        report: (json['report'] as List? ?? const []).cast<String>(),
         error: json['error'] as Map<String, dynamic>?,
         resolvedEdges: (json['resolved_edges'] as List?)
             ?.map((e) => SubShapeRefDto.fromJson(e as Map<String, dynamic>))
@@ -5547,6 +5578,36 @@ class DocumentApiClient {
               body: jsonEncode(step),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// The frame of an AI plan's `fabrication` step, whose `sketch` is by now the 3D sketch feature's id. `memberBodies`: the
+  /// body ids of each line's member, by line id, the piece from the line's start first.
+  Future<({String id, Map<String, List<String>> memberBodies})> createAiFabricationFeature(
+    String partId,
+    Map<String, dynamic> step,
+  ) =>
+      _send(
+        () => _httpClient.post(
+              _uri('/document/parts/$partId/ai-fabrication-features'),
+              headers: _headers,
+              body: jsonEncode(step),
+            ),
+        (body) {
+          final json = body as Map<String, dynamic>;
+          return (
+            id: json['id'] as String,
+            memberBodies: {
+              for (final e in (json['member_bodies'] as Map<String, dynamic>).entries) e.key: (e.value as List).cast<String>(),
+            },
+          );
+        },
+      );
+
+  /// The section catalogue (`GET /document/sections`) as it is sent, for the AI's prompt (`ai_section_summary.dart`).
+  Future<Map<String, dynamic>> sectionCatalogueForPrompt({Duration? timeout}) => _send(
+        () => _httpClient.get(_uri('/document/sections'), headers: _headers),
+        (body) => body as Map<String, dynamic>,
+        timeout: timeout,
       );
 
   /// Creates a SweepFeature from an existing SketchFeature's closed Profile,

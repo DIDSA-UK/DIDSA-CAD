@@ -5138,3 +5138,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - A frame's bodies are one group in the tree, by their section's name. The question before a delete says when a frame that stays loses members.
 - What differs from the brief, and times for 200 members: `docs/fabrications-scope.md`, section 4, "As built (D)". Pictures: `docs/fabrications-screenshots/`.
 - Tests: `client/test/fabrication/`, `test/live/fabrication_live_test.dart` (against a real server, not in CI). Open: joints, member changes and lists (E); a phone, a real graphics card, the Pi.
+
+## 2026-12-31 — Fabrications: the assistant plans a frame (`docs/fabrications-worker-briefs.md`, brief G)
+
+- A plan's `fabrication` step (`api_features` `ai_plan.fabrication`): sections, materials and joints by point name; an unknown size or material fails with the nearest real names; the dry run reports mass, cut list and loose ends.
+- App: the step is read, shown and built; the prompt has it with the common sizes; the Weldments context is Fabrications. An older backend keeps the old text.
+- What goes beyond the brief: `docs/fabrications-scope.md`, section 4, "As built (G)". Tests: `test_ai_plan_fabrication.py`, `ai_plan_fabrication_test.dart`.
+- Not verified: how well a model writes these steps (no key); a phone.

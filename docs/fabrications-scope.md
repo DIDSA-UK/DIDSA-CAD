@@ -117,6 +117,15 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **200 members** (cloud session, no graphics card, so drawing is slow with or without them): a frame of the view takes 0.10 s with the lines alone, 0.12 s with the members shown while picking, 0.10 s after Done; the app's own share is about 20 ms in all three. A tap: 0.1 s for the answer, 0.2 s for the changed meshes. All 200 for the first time: 0.2 and 0.9 s.
 - **The app has no dark theme.** The dark pictures are of the same screens in a dark Material theme.
 
+**As built (G),** the AI plan's `fabrication` step (`backend/app/document/ai_plan_fabrication.py`). What was left open in the brief, or goes beyond it:
+
+- **A member may give a `family`** ("shs_hot"), where one size is sold hot and cold formed. Without it, the cold formed one is taken and the answer says so.
+- **One joint for each point;** a second is refused, as only one would be made.
+- **A joint's `order` with two or more lines** also narrows the joint to those lines, except for `through`.
+- **A member as a body** is `<local_id>/<a>-<b>`, the two names either way round, and `/2` for the second piece of a line that is cut, counted from the line's first point as the sketch has it. A fabrication already in the Part has no members a plan can name.
+- **The step's route** is `POST /parts/{id}/ai-fabrication-features`; its `sketch` is the real 3D sketch there, and the answer adds `member_bodies`.
+- **The prompt** has the step and the sizes for any backend with `ai_plan.fabrication`, unless the Fabrications or 3D Sketch tool group is off: tool groups are on by default.
+
 ## 5. What could go wrong
 
 | Risk | Answer |
