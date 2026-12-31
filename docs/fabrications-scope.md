@@ -64,6 +64,27 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **An option that names only some of the ends** (`joint_options`) comes first when it is the one in force. `ends` says which; none means that no single choice gives what the usual rules do.
 - **An end on several members** at one place reports the kind of its first cut.
 
+**As built (C),** the feature, its API and its file (`backend/app/fabrication/state.py`, `backend/app/document/fabrication.py`, `fabrication_routes.py`). What differs from "Agreed" in the briefs, or was left open there:
+
+- **What a source names:** `line` is the flat form that a sweep's path has (`sketch_id`, `entity_type`, `entity_id`; `sketch_3d_feature_id`, `sketch_3d_line_id`; `edge_ref`). A copy made by a pattern is written with its row and column (`<pattern>#<i>,<j>#<line>`) in `line` and `except`, too; the plain number is taken as well.
+- **`line_ids` are member ids,** the same rule as `id`. `up` of a member is the one in use, `state.members[...].up` the stored one; they differ only for a member that is `turned_over`.
+- **More refusals:** `invalid_state` with `reason` (no state at all: a negative gap, two sources with one id), and in `POST` only `fabrication_failed` (the kernel made nothing). `line_missing` and `not_a_straight_line` say which `source_id`. In `PUT`, `not_a_straight_line` is for an edge that is new to the source; one that was straight and is no longer is `line_lost`.
+- **`line_lost`** is also for a line that became a construction line, one without length, and a sketch whose plane is gone. `reference_reasons` says which. A line gone from a sketch that is taken whole is no loss: its member is not there, and its choices wait in the state.
+- **One more warning: `not_built`,** when the kernel fails on the whole frame. The feature then has no bodies and can still be changed, and the part still opens.
+- **A sketch later in the tree may be a source** if that makes no ring. The same body edge in two sources is one member, the later source's.
+- **An edge's start and end go by where they are,** not by the kernel's direction, which can turn round when the body is built another way. A source on an edge has one field more, **`way`** (from its start to its end). It is stored when the frame is made or changed, and a source goes on from the one it has (or the one sent, if that lies closer along the edge, for Undo); so an edge that comes to lean the other way keeps its ends. An edge is sent by its number, and a source that had an edge keeps that one, wherever its number has gone; so **a source whose edge is changed needs a new `id`.**
+- **`anchor: "origin"`** on a section without one is the middle.
+- **"Heavier" in the usual order goes by the section's material,** not by one given to the body or the part.
+- **`joint-options` also gives `ends`:** those that a choice for it must name (none if no one choice gives it). The list is empty when the ends sent do not meet any more. A way that the kernel cannot build is left out; the one in use stays, without `bodies` and with the warning `not_built`.
+- **Two flat faces in one plane are made one** as for every body, once for each shape that members share.
+- **A copy of a member made by a Mirror or Pattern feature** has neither the section's name nor its material; the part's material counts for it.
+- **Deleting a sketch (or a body whose edge is used) takes the fabrication with it only when it has no lines of anything else** (`deleted_with`). Otherwise it stays with its other members and all that was chosen, its state as it was, and `line_lost` for what is gone; only what was made on the members that go (a plane on a face, a hole) goes too. This is not as for other features: the app has no Undo for a deleted feature, and a frame's joints would be lost for good. The list shown before a delete says all that goes, but not that a frame loses members. Lines that are lost already count as something else: a frame that loses its sketches one by one stays, empty.
+- **A pattern or mirror copy that lies on another line** (a post on the mirror line) is no second member. A source or an `except` that names the copy is stored with that other line.
+- **In a STEP file each member is a solid of its own,** with its name and material. Equal ones shared one solid there, which got the materials of all of them.
+- **A fillet on a member, or a source on an edge, is found again as on any other body:** a member that moves far at once (more than about 5% of the body's size) loses it, and it is reported.
+- `mass_kg` is exact to a millionth; Part Properties measures by itself and is out by up to 0.04% where round tube is coped onto round tube.
+- 200 members, one joint changed: 0.1 to 0.2 s for the answer and the changed meshes together, in a cloud session (the aim was 1 s); made and first shown, 1.2 s.
+
 ## 5. What could go wrong
 
 | Risk | Answer |

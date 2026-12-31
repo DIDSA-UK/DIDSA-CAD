@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, replace
 from typing import Sequence
 
 from OCC.Core.TopoDS import TopoDS_Shape
 
-from app.fabrication.build import built_shapes
+from app.fabrication.build import BUILD_ERRORS, built_shapes
 from app.fabrication.joints import Plane
 from app.fabrication.layout import Joint, JointChoice, Layout, Note, PieceSpec, bend_tangent, choice_for, lay_out
 from app.fabrication.placement import MemberLine
 from app.fabrication.shape_key import fibres
 from app.sketch3d.models import Vec, add, dot, norm, sub, times
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -34,7 +37,8 @@ def joint_options(
 ) -> list[Option]:
     """`ends`: those of a joint in the answer for the same lines and choices. None if there is no such joint any more. Where two members can
     run through, both ways round are given; where more can, the order in force or else the usual one. All of these name every end that is
-    there; if the corner is now made in a way that none of them gives (a choice for some of its ends), that way comes first."""
+    there; if the corner is now made in a way that none of them gives (a choice for some of its ends), that way comes first. One that the kernel
+    cannot build is left out, but for the one in force: it has no bodies then, and a note."""
     # All the lines: whether a bend has room is also for members that are not at this corner.
     present = lay_out(lines, choices, gap)
     now = _joint(present, ends)
@@ -56,12 +60,14 @@ def joint_options(
                 continue
             place = layout.joints.index(made)
             in_force = (made.kind, made.order, made.radius) == (now.kind, now.order, now.radius) and _cuts(layout, place) == cuts_now
-            bodies, notes = _corner(layout, place)
+            bodies, notes = _picture(layout, place)
+            if not bodies and not in_force:
+                continue
             options.append(Option(made.ends, made.kind, made.order, made.radius, in_force, notes, bodies))
     if not any(option.in_force for option in options):
         choice = choice_for(set(now.ends), choices) if now.chosen else None
         named_ends = tuple(end for end in now.ends if choice and end in choice.ends)
-        bodies, notes = _corner(present, present.joints.index(now))
+        bodies, notes = _picture(present, present.joints.index(now))
         options.insert(0, Option(named_ends, now.kind, now.order, now.radius, True, notes, bodies))
     return options
 
@@ -78,6 +84,16 @@ def _cuts(layout: Layout, joint: int) -> set:
 
 def _joint(layout: Layout, ends: Sequence[str]) -> Joint | None:
     return next((joint for joint in layout.joints if set(joint.ends) == set(ends)), None)
+
+
+def _picture(layout: Layout, joint: int) -> tuple[list[tuple[str, TopoDS_Shape]], list[Note]]:
+    """`_corner`, with no bodies when the kernel cannot build it."""
+    try:
+        return _corner(layout, joint)
+    except BUILD_ERRORS:
+        logger.exception("One way to make a corner could not be built")
+        ends = layout.joints[joint].ends
+        return [], [Note("not_built", "This corner could not be built", tuple(dict.fromkeys(end.rpartition(":")[0] for end in ends)), ends)]
 
 
 def _corner(layout: Layout, joint: int) -> tuple[list[tuple[str, TopoDS_Shape]], list[Note]]:

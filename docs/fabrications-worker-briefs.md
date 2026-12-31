@@ -14,7 +14,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Merged 30 Dec, #609 |
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Merged 31 Dec, #610 |
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Merged 31 Dec, #612 |
-| **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | |
+| **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | PR open, #616 |
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | |
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | |
@@ -117,14 +117,14 @@ Each has `gap` (mm, null = the frame's).
 
 ```
 {sections: [{key: "s1", section: <a section, above>, material: MaterialAssignment | null}],
- sources:  [{id, section: "s1", line: <SketchOrEdgeRef>} |                              # id: a UUID, made by whoever adds it
+ sources:  [{id, section: "s1", line: <SketchOrEdgeRef>} |                              # id: a UUID, made by whoever adds it; a body edge also has `way: [x, y, z]` in answers, kept by the server
             {id, section: "s1", sketch_feature_id, except: [<line id>, ...]}],      # a whole sketch, 2D or 3D
  members:  {"m...": {section: null | "s2", up: [x, y, z], turn: 0, mirror: false, anchor: 5 | "centroid" | "origin", shift: [0, 0]}},
  joints:   [{ends: ["m...:a", "m...:b"], kind, order, radius, gap}],
  gap: 0}
 ```
 
-In every answer `members` has an entry with `up` for each member. **Only `up` is filled in when a sent state leaves it out:** from the stored one, else the default. Everything else is as sent: a joint, a turn or a section that is not there any more goes back to its default, which is how Undo takes a choice away. `unsaved_up: true` in the answer says that some `up` is a default not stored yet (a line added to a sketch that is taken whole); the app then sends the state back once, so that leaning such a line over later does not turn it. Construction lines and reference lines are never members. `turn` in degrees, `shift` in mm along the section's own axes.
+In every answer `members` has an entry with `up` for each member. **Only `up` is filled in when a sent state leaves it out** (`way` is always the server's own)**:** from the stored one, else the default. Everything else is as sent: a joint, a turn or a section that is not there any more goes back to its default, which is how Undo takes a choice away. `unsaved_up: true` in the answer says that some `up` is a default not stored yet (a line added to a sketch that is taken whole); the app then sends the state back once, so that leaning such a line over later does not turn it. Construction lines and reference lines are never members. `turn` in degrees, `shift` in mm along the section's own axes.
 
 **The API** (`/document/parts/{part_id}/...`)
 

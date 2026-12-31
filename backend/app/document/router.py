@@ -221,6 +221,7 @@ from app.document.models import (
     ExtrudeEnd,
     ExtrudeFeature,
     ExtrudeType,
+    FabricationFeature,
     Feature,
     FillSurfaceFeature,
     FilletFeature,
@@ -1269,7 +1270,7 @@ def _feature_response(part: Part, feature: Feature) -> FeatureResponse:
         response.reference_reasons = {**response.reference_reasons, **state.reasons}
     if lost := lost_entities(part, feature):  # lines and points of 3D sketches
         response.has_lost_reference = True
-        response.lost_references = [*response.lost_references, *lost]
+        response.lost_references = [*response.lost_references, *(path for path in lost if path not in response.lost_references)]
         response.reference_reasons = {**response.reference_reasons, **lost}
     if isinstance(feature, SketchFeature) and feature.x_axis_ref is not None and not _sketch_alignment_resolves(part, feature):
         # An alignment that does not resolve (a deleted Sketch Line, a lost or curved edge, one that became parallel to the plane normal): the frame is the unaligned one.
@@ -1692,6 +1693,8 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
         return _bevel_gear_feature_response(part, feature)
     if isinstance(feature, BevelPairFeature):
         return _bevel_pair_feature_response(part, feature)
+    if isinstance(feature, FabricationFeature):
+        return fabrication_feature_response(part, feature)
     if isinstance(feature, WrapFeature):
         return WrapFeatureResponse(
             id=feature.id,
@@ -2185,6 +2188,7 @@ def _validate_target_body_ids(part: Part, is_cut: bool, target_body_ids: list[st
                 RackFeature,
                 SpringFeature,
                 WrapFeature,
+                FabricationFeature,
                 LoftFeature,
                 GearChainFeature,
                 PlanetaryGearFeature,
@@ -2195,7 +2199,7 @@ def _validate_target_body_ids(part: Part, is_cut: bool, target_body_ids: list[st
             raise HTTPException(
                 status_code=400,
                 detail=f"target_body_ids entry {target_id!r} does not refer to an ExtrudeFeature, "
-                "RevolveFeature, SweepFeature, ImportFeature, GearFeature, RackFeature, SpringFeature, WrapFeature, LoftFeature, "
+                "RevolveFeature, SweepFeature, ImportFeature, GearFeature, RackFeature, SpringFeature, WrapFeature, FabricationFeature, LoftFeature, "
                 "GearChainFeature, PlanetaryGearFeature, BevelGearFeature, or BevelPairFeature in this Part",
             )
 
@@ -2543,6 +2547,7 @@ _PATTERN_MIRROR_SOURCE_FEATURE_TYPES = (
     RackFeature,
     SpringFeature,
     WrapFeature,
+    FabricationFeature,
     LoftFeature,
     GearChainFeature,
     PlanetaryGearFeature,
@@ -2561,7 +2566,7 @@ _PATTERN_MIRROR_SOURCE_FEATURE_TYPES = (
 )
 _PATTERN_MIRROR_SOURCE_FEATURE_TYPES_DESCRIPTION = (
     "ExtrudeFeature, RevolveFeature, SweepFeature, ImportFeature, MirrorFeature, PatternFeature, "
-    "GearFeature, RackFeature, SpringFeature, WrapFeature, LoftFeature, GearChainFeature, PlanetaryGearFeature, BevelGearFeature, "
+    "GearFeature, RackFeature, SpringFeature, WrapFeature, FabricationFeature, LoftFeature, GearChainFeature, PlanetaryGearFeature, BevelGearFeature, "
     "BevelPairFeature, SurfaceFeature, PlanarSurfaceFeature, RevolveSurfaceFeature, "
     "SweptSurfaceFeature, LoftSurfaceFeature, RuledSurfaceFeature, KnitSurfaceFeature, "
     "OffsetSurfaceFeature, ThickenFeature, or SolidFromSurfacesFeature"
@@ -10320,7 +10325,7 @@ def delete_feature_cascade(part_id: str, feature_id: str) -> CascadeDeleteRespon
     deleted one. Deleting the Sketch itself takes both Extrudes (and
     anything downstream of either) with it, since each names the Sketch in
     its own dependency edge (see `app.document.graph.build_feature_graph`/
-    `transitive_dependents`).
+    `deleted_with`, `app.document.fabrication`, which spares a frame that also has lines of something else).
 
     Each deleted SketchFeature's underlying Sketch is deleted too, since
     a Sketch created via this Document/Part/Feature flow is owned solely
@@ -10332,7 +10337,7 @@ def delete_feature_cascade(part_id: str, feature_id: str) -> CascadeDeleteRespon
     """
     part = get_part_or_404(part_id)
     _get_feature_or_404(part, feature_id)
-    to_delete = transitive_dependents(build_feature_graph(part), feature_id)
+    to_delete = deleted_with(part, feature_id)
     deleted_features = part.delete_features(to_delete)
 
     deleted_sketch_ids = []
@@ -10353,14 +10358,14 @@ def delete_feature_cascade(part_id: str, feature_id: str) -> CascadeDeleteRespon
 )
 def preview_cascade_delete(part_id: str, feature_id: str) -> CascadeDeletePreviewResponse:
     """On-device feedback: read-only preview of exactly what `DELETE .../
-    cascade` above would remove - the same `transitive_dependents` call,
+    cascade` above would remove - the same `deleted_with` call,
     mutating nothing - so a confirmation dialog can name the real Features
     at risk instead of the stale "everything after this one in the list"
     assumption the client used to make on its own (see `CascadeDeletePreviewResponse`'s
     own docstring)."""
     part = get_part_or_404(part_id)
     _get_feature_or_404(part, feature_id)
-    to_delete = transitive_dependents(build_feature_graph(part), feature_id)
+    to_delete = deleted_with(part, feature_id)
     return CascadeDeletePreviewResponse(feature_ids=[f.id for f in part.features if f.id in to_delete])
 
 
@@ -10518,7 +10523,7 @@ def _part_mesh(part_id: str, asked: PartMeshRequest) -> list[KeyedBodyMeshRespon
     mesh_quality = DEFAULT_MESH_QUALITY if asked.quality is None else mesh_quality_from_slider(asked.quality)
     known = frozenset(asked.known)
 
-    def answer(body_id: str, source: str, shape: TopoDS_Shape, **rest: bool) -> KeyedBodyMeshResponse:
+    def answer(body_id: str, source: str, shape: TopoDS_Shape, **rest: bool | str | None) -> KeyedBodyMeshResponse:
         mesh_key, mesh = keyed_mesh(shape, mesh_quality, known)
         return KeyedBodyMeshResponse(body_id=body_id, source=source, mesh_key=mesh_key, mesh=mesh, **rest)
 
@@ -10553,6 +10558,7 @@ def _part_mesh(part_id: str, asked: PartMeshRequest) -> list[KeyedBodyMeshRespon
                 body_id,
                 "computed",
                 shape,
+                name=body_name(part, body_id),
                 hidden=body_is_hidden(part, body_id, also_hidden),
                 is_surface=produces == Produces.SURFACE,
                 is_curve=produces == Produces.CURVE,
@@ -10588,6 +10594,7 @@ def _assembly_body_mesh_responses(part: Part, mesh_quality: MeshQuality) -> list
                 body_id=body_id,
                 source="computed",
                 mesh=_mesh_vertex_data(tessellate_shape(shape, mesh_quality)),
+                name=body_name(part, body_id),
                 hidden=body_is_hidden(part, body_id),
                 is_surface=owning_feature is not None
                 and resolve_feature_produces(owning_feature, part) == Produces.SURFACE,
@@ -11688,6 +11695,8 @@ def export_part_assembly_glb(part_id: str) -> Response:
 
 
 # Gear-family routes live in gears_routes.py; included last so every helper they import from this module exists.
+from app.document.fabrication import body_name, deleted_with  # noqa: E402
+from app.document.fabrication_routes import fabrication_feature_response, fabrication_router  # noqa: E402
 from app.document.gears_routes import gear_router  # noqa: E402
 from app.document.sketch_3d_routes import sketch_3d_feature_response, sketch_3d_router  # noqa: E402
 from app.document.slicer_models import slicer_models_router  # noqa: E402
@@ -11695,6 +11704,7 @@ from app.document.spring_routes import spring_router  # noqa: E402
 from app.document.wrap_routes import wrap_router  # noqa: E402
 from app.sections.routes import sections_router  # noqa: E402
 
+router.include_router(fabrication_router)
 router.include_router(gear_router)
 router.include_router(sketch_3d_router)
 router.include_router(slicer_models_router)

@@ -74,6 +74,7 @@ gets no colour at all, so an unpainted export is unchanged.
 import os
 import tempfile
 
+from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.GProp import GProp_GProps
 from OCC.Core.IFSelect import IFSelect_RetDone
@@ -86,9 +87,11 @@ from OCC.Core.TDataStd import TDataStd_Name
 from OCC.Core.TDocStd import TDocStd_Document
 from OCC.Core.TopAbs import TopAbs_FACE
 from OCC.Core.TopExp import TopExp_Explorer
+from OCC.Core.TopLoc import TopLoc_Location
 from OCC.Core.XCAFDoc import XCAFDoc_ColorSurf, XCAFDoc_DocumentTool
 
 from app.document.appearance import DEFAULT_LOOK
+from app.document.fabrication import body_name
 from app.document.models import MaterialAssignment, Part
 
 # One Body's resolved look for STEP: the Body's own appearance, and the faces (by index, `TopExp_Explorer` order, the
@@ -158,6 +161,13 @@ def _set_body_colours(shape_tool, colour_tool, label, shape, look: BodyLook) -> 
         explorer.Next()
 
 
+def _of_its_own(shape):
+    """`shape` with its place worked into it. Equal members of a fabrication are one shape in several places: STEP then has one solid for all of
+    them, which gets the material of each and none of their names."""
+    place = shape.Location().Transformation()
+    return BRepBuilderAPI_Transform(shape.Located(TopLoc_Location()), place, True).Shape()
+
+
 def export_step(
     bodies: dict[str, object], part: Part | None = None, appearances: dict[str, BodyLook] | None = None
 ) -> bytes:
@@ -203,6 +213,9 @@ def export_step(
         return label
 
     for body_id, shape in bodies.items():
+        section_name = body_name(part, body_id) if part is not None else None
+        if section_name is not None:
+            shape = _of_its_own(shape)
         label = shape_tool.AddShape(shape, False)
 
         look = appearances.get(body_id) if appearances else None
@@ -217,13 +230,13 @@ def export_step(
             # Part Properties -> STEP product identity. Every Body in this
             # export shares the same Part-level name/part number/revision/
             # description (there is exactly one Part per export) - a real
-            # per-Body distinguishing name isn't tracked anywhere in this
-            # app yet, so the Part's own name is used for every Body's own
-            # shape label, matching what a single-Part STEP export from most
+            # per-Body distinguishing name is only known for a member of a
+            # fabrication (its section), so otherwise the Part's own name is
+            # used for every Body's own shape label, matching what a single-Part STEP export from most
             # mainstream CAD tools looks like (one product name repeated
             # across its constituent solids unless the user names them
             # individually).
-            display_name = part.part_number or part.name
+            display_name = section_name or part.part_number or part.name
             TDataStd_Name.Set(label, display_name)
 
             volume_props = GProp_GProps()

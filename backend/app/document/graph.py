@@ -46,6 +46,7 @@ from app.document.models import (
     DeleteFaceFeature,
     ExtrudeFeature,
     ExtrudeType,
+    FabricationFeature,
     Feature,
     FillSurfaceFeature,
     FilletFeature,
@@ -777,6 +778,8 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
             depends_on = _rack_dependencies(feature)
         elif isinstance(feature, SpringFeature):
             depends_on = _plane_ref_only_dependencies(feature.plane_ref)
+        elif isinstance(feature, FabricationFeature):
+            depends_on = tuple(_fabrication_dependencies(part, feature))
         elif isinstance(feature, WrapFeature):
             depends_on = tuple({feature.sketch_feature_id, base_feature_id(feature.face_ref.body_id)})
         elif isinstance(feature, BevelGearFeature):
@@ -791,6 +794,16 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
             depends_on = _plane_ref_only_dependencies(feature.plane_ref)
         nodes.append(GraphNode(id=feature.id, depends_on=depends_on))
     return nodes
+
+
+def _fabrication_dependencies(part: Part, feature: FabricationFeature) -> set[str]:
+    """The sketches it is taken from, and the Features whose Bodies have the edges it runs along."""
+    found: set[str | None] = {source.sketch_feature_id for source in feature.state.sources}
+    # The lines of one sketch are looked up once: a frame can name hundreds.
+    lines = [source.line for source in feature.state.sources if source.line is not None]
+    found.update(sketch_feature_id_for_sketch(part, i) for i in {r.sketch_entity_ref.sketch_id for r in lines if r.sketch_entity_ref is not None})
+    found.update(_sketch_or_edge_ref_dependency(part, ref) for ref in lines if ref.sketch_entity_ref is None)
+    return found - {None}
 
 
 def _revolve_dependencies(part: Part, feature: RevolveFeature) -> tuple[str, ...]:
@@ -1248,6 +1261,8 @@ def used_up_sketch_ids(part: Part, excluded: frozenset[str] = frozenset()) -> fr
         guides = (ref for guide in getattr(feature, "guide_curves", ()) for ref in guide)
         for ref in (*getattr(feature, "path_refs", ()), *getattr(feature, "boundary_refs", ()), *guides):
             used.add(_sketch_or_edge_ref_dependency(part, ref))
+        if isinstance(feature, FabricationFeature):
+            used |= _fabrication_dependencies(part, feature)
     return frozenset(f.id for f in part.features if f.id in used and isinstance(f, (SketchFeature, Sketch3DFeature)))
 
 

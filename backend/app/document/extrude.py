@@ -76,6 +76,7 @@ from app.document.models import (
     ExtrudeFeature,
     ExtrudeSide,
     ExtrudeType,
+    FabricationFeature,
     Feature,
     FillSurfaceFeature,
     FilletFeature,
@@ -3240,6 +3241,12 @@ def _apply_feature_to_bodies_impl(
             _register_solids(bodies, feature.face_ref.body_id, shape)
         return
 
+    if isinstance(feature, FabricationFeature):
+        from app.document.fabrication import add_members_to_bodies
+
+        add_members_to_bodies(part, feature, bodies, excluded_feature_ids)
+        return
+
     if isinstance(feature, SpringFeature):
         # Mirrors the RackFeature branch just above: a spring whose numbers no longer make one (or
         # whose sweep fails) is skipped, anything else (a missing plane) fails the request.
@@ -3535,7 +3542,7 @@ def _apply_feature_to_bodies(
         logger.warning("Skipping %s %s: a plane it uses cannot be made", feature.type, feature.id)
     finally:
         _coarse_pass.reset(coarse)
-    if unify:
+    if unify and not isinstance(feature, FabricationFeature):  # its members come unified, once for all that share a shape
         for body_id, shape in list(bodies.items()):
             if before.get(body_id) is shape:
                 continue
