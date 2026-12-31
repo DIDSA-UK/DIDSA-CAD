@@ -15,9 +15,9 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Merged 31 Dec, #610 |
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Merged 31 Dec, #612 |
 | **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | Merged 31 Dec, #616 |
-| **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | PR open, #618 |
+| **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | Merged 31 Dec, #618 |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | Started 31 Dec |
-| **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | PR open, #620 |
+| **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | Merged 31 Dec, #620 |
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D | |
@@ -443,6 +443,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 8. Undo and Redo cover all of it.
 9. **A search in Add, Features** (decision D5): there is none today. One field that filters all groups, the same in both places that show them: the picker (`client/lib/viewport3d/feature_picker_sheet.dart`, 3k tokens; desktop) and **the phone's Start menu, Features tab** (`part_screen.dart` 33030-33070, `client/test/start_menu_test.dart`); `FeatureEntrySpec` gets other words to be found by. "weldment", "frame", "tube" and "profile" find Fabrication; add the common words of other programs for the rest ("boss", "pad", "pipe", "round").
 
+**From L (#618):** read the scope's "As built (L)". The cut list answer also has `too_long`, and items and bars have `standard`.
+
 **Tests:** `client/test/fabrication/`: each of the above with recorded answers; "like this" on a table (4 corners, then 8); a slow server; phone and desktop sizes. Then once against a real server.
 
 **Done when:** the tests and CI pass, the PR has pictures of each sheet at 390 x 844 and on a desktop window, light and dark, and the scope says what differs.
@@ -508,6 +510,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 **The owner owes:** the leave to merge, in the new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
 
 **For the stage review:**
+- G (#620): with a new server the step and the section sizes (about 10,000 characters) go into every AI conversation unless Fabrications or 3D Sketch is switched off (tool groups are on by default). Two refusals name the wrong grades ("steel" for a stainless-only size; "Aluminium alloy"). How well a model writes the steps was not tried.
+- L (#618): a Boss with several targets that do not all touch does not tell the bodies apart, so a copy left separate that way is not counted as itself. The 316L density source was only seen as a search result.
 - C (#616, "Second review" in the PR): a member whose line is deleted, carrying a plane with a sketch on it, makes `/mesh` 422 for the whole part until the plane is deleted (as for any lost sketch plane). One rare mirror case can show another section's name and material.
 - A: round tube coped onto round is up to 40% over the speed goal.
 - B: UPN root and toe radii in the data are whole millimetres where `tf` is 7.5, 8.5, 10.5: check whether the publisher or the script rounded. 113 sizes are off their published kg/m (listed in `backend/tests/data/section_mass_exceptions.json`; stainless tube and angle by up to 8%), and the catalogue keeps the published figure. B's last fix commit, `0b62033`, was not reviewed again.
