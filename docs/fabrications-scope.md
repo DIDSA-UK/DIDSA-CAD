@@ -118,6 +118,8 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **200 members** (cloud session, no graphics card, so drawing is slow with or without them): a frame of the view takes 0.10 s with the lines alone, 0.12 s with the members shown while picking, 0.10 s after Done; the app's own share is about 20 ms in all three. A tap: 0.1 s for the answer, 0.2 s for the changed meshes. All 200 for the first time: 0.2 and 0.9 s.
 - **The app has no dark theme.** The dark pictures are of the same screens in a dark Material theme.
 
+**As built (D2),** the menus (`kFeatureGroups`): Start, Create, Modify, Copy and combine, Curves, Surfaces, with a "Recently used" row of four. A tap on a 3D sketch selects it and offers its actions; Edit, the tree or a double tap opens it. The owner asked in that session for the selection drawer's X to get a row of its own.
+
 **As built (G),** the AI plan's `fabrication` step (`backend/app/document/ai_plan_fabrication.py`). What was left open in the brief, or goes beyond it:
 
 - **A member may give a `family`** ("shs_hot"), where one size is sold hot and cold formed. Without it, the cold formed one is taken and the answer says so.
