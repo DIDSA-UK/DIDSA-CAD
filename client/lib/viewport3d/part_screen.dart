@@ -177,6 +177,7 @@ import 'solid_from_surfaces_panel.dart';
 import 'thicken_panel.dart';
 import 'tool_notice.dart';
 import 'reference_planes.dart';
+import 'recent_features.dart';
 import 'relative_path_dialog.dart';
 import 'save_all_dialog.dart';
 import 'save_copies_dialog.dart';
@@ -12623,6 +12624,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _sketch3DApi = (widget.sketch3DApiFactory?.call() ?? Sketch3DApi())..insertBeforeProvider = _insertBeforeFor;
     _fabricationApi = (widget.fabricationApiFactory?.call() ?? FabricationApi())..insertBeforeProvider = _insertBeforeFor;
     _fabrication.addListener(_onFabricationChanged);
+    unawaited(_takeRecentFeatures(RecentFeatures.load()));
     _storageService = widget.storageService ?? createStorageService();
     _assemblyDocumentClient = widget.assemblyDocumentClient ??
         AssemblyDocumentClient(storageService: _storageService, documentApiClient: _api);
@@ -14410,6 +14412,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _referencesNotice.dispose();
     _folderChangeOffer.dispose();
     _extrudeDebounce?.cancel();
+    _doubleTap3D?.cancel();
     _wrap.dispose();
     _surfaceDebounce?.cancel();
     _sectionPreviewDebounce?.cancel();
@@ -14605,6 +14608,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _pruneBar(partId);
         _recomputeCreatePlaneGeometries();
         _takeSketch3DGeometries();
+        // What was selected of a sketch that is gone (deleted, or an Undo) went with it.
+        bool gone(SelectionEntityRef e) => e.sketchFeatureId.isNotEmpty && _featureById(e.sketchFeatureId) == null;
+        if (_selectedEntities.any(gone)) _selectedEntities = {..._selectedEntities}..removeWhere(gone);
       });
     });
     if (!applied) return;
@@ -18444,14 +18450,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// are wired up; the rest render disabled in the sheet itself and so
   /// never produce an action here.
   Future<void> _onFeaturePressed() async {
-    final action = await showFeaturePickerSheet(context, offered: _serverLists);
+    final action = await showFeaturePickerSheet(context, offered: _serverLists, recent: _recentFeatures);
     if (!mounted || action == null) return;
     await _runFeatureAction(action);
   }
 
-  /// Starts the feature [action] - from the Feature picker sheet, or from a ribbon button on the desktop layout.
+  /// The features chosen last, the newest first ([RecentFeatures]).
+  List<FeaturePickerAction> _recentFeatures = const [];
+
+  Future<void> _takeRecentFeatures(Future<List<FeaturePickerAction>> list) async {
+    final recent = await list;
+    if (mounted) setState(() => _recentFeatures = recent);
+  }
+
+  /// Starts the feature [action] - from the Feature picker sheet, the Start menu, or a ribbon button on the desktop layout.
   Future<void> _runFeatureAction(FeaturePickerAction action) async {
     if (_busy) return;
+    unawaited(_takeRecentFeatures(RecentFeatures.used(action)));
+    if (action == FeaturePickerAction.newSketch) return _startNewSketchPicker();
     _gathering = const {};
     // C10-1: a create flow is not an edit: whatever record an edit that never ended its rollback left must not be taken for this flow's own
     // (its end would reselect that edit's feature, [_finishFeatureEdit]). Not while an edit's panel is still open (a ribbon button is live
@@ -18472,6 +18488,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       if (stillRolledBack) return;
     }
     switch (action) {
+      case FeaturePickerAction.newSketch:
+        break; // Above.
       case FeaturePickerAction.extrude:
         await _extrudeSelectedFeature();
       case FeaturePickerAction.surface:
@@ -18869,7 +18887,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       Sketch3DEntityRefDto(featureId: entity.sketchFeatureId, entityType: type, entityId: entity.sketchEntityId);
 
   /// What of a 3D sketch the next taps select, with no tool open: its points and lines after Plane, its lines after Fill Surface, which
-  /// both work on what is selected. Empty, as at most times: a tap opens the sketch.
+  /// both work on what is selected. Empty, as at most times: a tap selects the sketch.
   Set<SelectionEntityKind> _gathering = const {};
 
   static const Set<SelectionEntityKind> _gatheringForPlane = {SelectionEntityKind.sketchPoint, SelectionEntityKind.sketchLine};
@@ -18881,9 +18899,53 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// What of a 3D sketch the last tap was on, when it opened the sketch or was told no.
   SelectionEntityRef? _notSelected3D;
 
-  /// Whether a tap on this of a 3D sketch, with no tool open, selects it or lets it go.
-  bool _selects3D(SelectionEntityRef entity) =>
-      _gathering.contains(entity.kind) || _ctrlClick || _selectClick != SelectClick.replace && _selectedEntities.contains(entity);
+  /// What of a 3D sketch was tapped last with no tool open, while another tap on it is the second of a double tap ([_doubleTap3D] runs).
+  SelectionEntityRef? _tapped3D;
+  Timer? _doubleTap3D;
+
+  /// From one tap to the next. Longer than [kDoubleTapTimeout], which is up to when the second one begins.
+  static const Duration _doubleTap3DTime = Duration(milliseconds: 450);
+
+  /// The 3D sketch that is selected, by a tap on something of it or on its row in the tree.
+  FeatureDto? get _selected3DSketch {
+    final id = _liveTreeTapSelection ? _liveTreeTapFeatureId : null;
+    final feature = id == null ? null : _featureById(id);
+    return feature?.type == 'sketch_3d' ? feature : null;
+  }
+
+  /// Selects the sketch [entity] is of, in the tree as well. The entity is what is selected in the view, for the plane square to it.
+  void _select3DSketch(SelectionEntityRef entity) {
+    final id = entity.sketchFeatureId;
+    final key = _treeModel.liveFeatureKey(id) ?? '#feature:$id';
+    _selectLiveKey(key, {entity}, featureId: id);
+    _treeModel.selectedKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _treeModel.selectedKey == key) _treeController.expandToSelection();
+    });
+  }
+
+  /// What the view lights: [_selectedEntities], and all of a 3D sketch that is selected. The same set as long as neither changes: the view
+  /// draws its lights again for a new one.
+  Set<SelectionEntityRef> get _litEntities {
+    final id = _anyToolOpen ? null : _selected3DSketch?.id;
+    final shown = _visibleSketchGeometries[id];
+    if (id == null || shown == null) return _selectedEntities;
+    if (!identical(_lit3DFrom.$1, _selectedEntities) || !identical(_lit3DFrom.$2, shown)) {
+      SelectionEntityRef ref(SelectionEntityKind kind, String entity) =>
+          SelectionEntityRef(kind: kind, sketchFeatureId: id, sketchEntityId: entity);
+      _lit3DFrom = (_selectedEntities, shown);
+      _lit3D = {
+        ..._selectedEntities,
+        for (final line in shown.lineIds) ref(SelectionEntityKind.sketchLine, line),
+        if (shown.lineIds.isEmpty)
+          for (final point in shown.pointIds) ref(SelectionEntityKind.sketchPoint, point),
+      };
+    }
+    return _lit3D;
+  }
+
+  Set<SelectionEntityRef> _lit3D = const {};
+  (Set<SelectionEntityRef>?, SketchGeometry3D?) _lit3DFrom = (null, null);
 
   bool get _anyToolOpen =>
       _anyToolSessionActive ||
@@ -18941,7 +19003,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return 'This tool';
   }
 
-  /// A tap on a line or point of a 3D sketch opens the sketch. False when an open tool takes it, or it goes to what is selected.
+  /// A tap on a line or point of a 3D sketch selects the sketch, a second one at once opens it. False when an open tool takes it, or it goes
+  /// to what is selected.
   bool _tryHandleSketch3DTap(SelectionEntityRef entity) {
     _notSelected3D = null;
     if (!_isOf3DSketch(entity)) return false;
@@ -18949,13 +19012,22 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_anyToolOpen) {
       if (_toolTakes3D(entity.kind)) return false;
       _showSnackNow('$_openToolName does not take a $what of a 3D sketch here');
-    } else if (_selects3D(entity)) {
+    } else if (_gathering.contains(entity.kind) || _ctrlClick) {
       return false;
     } else if (_gathering.isNotEmpty) {
       // Only Fill Surface gathers one kind: Plane takes both.
       _showSnackNow('Fill Surface does not take a $what of a 3D sketch');
-    } else if (!_busy) {
-      unawaited(_onFeatureTap(_featureById(entity.sketchFeatureId)!));
+    } else if (_tapped3D == entity && (_doubleTap3D?.isActive ?? false)) {
+      _doubleTap3D!.cancel();
+      if (!_busy) unawaited(_onFeatureTap(_featureById(entity.sketchFeatureId)!));
+    } else {
+      _tapped3D = entity;
+      _doubleTap3D?.cancel();
+      _doubleTap3D = Timer(_doubleTap3DTime, () {});
+      // Tapped again it is let go, as everything else.
+      if (_selectClick != SelectClick.replace && _selectedEntities.contains(entity)) return false;
+      _select3DSketch(entity);
+      return true;
     }
     _notSelected3D = entity;
     return true;
@@ -21125,7 +21197,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       at: at,
     );
     if (!mounted || action == null) return;
+    await _runFeatureMenuAction(feature, action);
+  }
 
+  Future<void> _runFeatureMenuAction(FeatureDto feature, FeatureContextMenuAction action) async {
     switch (action) {
       case FeatureContextMenuAction.edit:
         await _onFeatureTap(feature);
@@ -22549,9 +22624,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   bool _fabricationTakes(SelectionEntityRef entity) => _frameLineOf(entity) != null;
 
-  /// The Add menu's Fabrication, and that of a sketch's own menu ([wholeSketch]).
+  /// The Add menu's Fabrication (of a selected 3D sketch, the whole of it), and that of a sketch's own menu ([wholeSketch]).
   Future<void> _startFabrication({FeatureDto? wholeSketch}) async {
     if (_part == null || _busy) return;
+    wholeSketch ??= _selected3DSketch;
     final lines = [for (final e in _selectedEntities) if (_frameLineOf(e) case final line?) line];
     final section = await showSectionSheet(context, api: _fabricationApi);
     if (section == null || !mounted || _part == null || _anyToolOpen) return;
@@ -23959,7 +24035,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _createPlaneMode = null;
         _selectedEntities = _entitiesBeforeCreatePlane ?? {};
         // Another end can be picked in place of a wrong one.
-        if (_selectedEntities.any(_isOf3DSketch)) _gathering = _gatheringForPlane;
+        if (_selectedEntities.any(_isOf3DSketch) && _selected3DSketch == null) _gathering = _gatheringForPlane;
         _entitiesBeforeCreatePlane = null;
       });
     }
@@ -24170,7 +24246,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _createPlaneMode = null;
       _selectedEntities = _entitiesBeforeCreatePlane ?? {};
       // Another point can be picked in place of a wrong one.
-      if (!wasEditing && _selectedEntities.any(_isOf3DSketch)) _gathering = _gatheringForPlane;
+      if (!wasEditing && _selectedEntities.any(_isOf3DSketch) && _selected3DSketch == null) _gathering = _gatheringForPlane;
       _entitiesBeforeCreatePlane = null;
       _previewCreatePlaneFeatureId = null;
       _editingCreatePlaneFeatureId = null;
@@ -33536,17 +33612,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final busy = _busy;
     final viewport = _viewportKey.currentState;
     VoidCallback? when(bool enabled, VoidCallback action) => enabled && !busy ? action : null;
-    RibbonCommand feature(String label, String svg, FeaturePickerAction action) => RibbonCommand(
-          label: label,
-          svg: 'assets/icons/feature/$svg.svg',
-          onPressed: when(part, () => unawaited(_runFeatureAction(action))),
-        );
     RibbonCommand featureAt(FeatureEntrySpec entry) => RibbonCommand(
           label: entry.label,
           svg: entry.icon,
           onPressed: when(part, () => unawaited(_runFeatureAction(entry.action))),
         );
-    final sketch3D = [if (_serverLists('sketch_3d')) feature('3D Sketch', 'feature_sketch_3d', FeaturePickerAction.sketch3D)];
+    RibbonGroup groupOf(FeatureGroupSpec group, [bool Function(FeaturePickerAction)? only]) => RibbonGroup(
+          [for (final entry in group.entriesOn(_serverLists)) if (only == null || only(entry.action)) featureAt(entry)],
+          title: group.title,
+        );
     RibbonCommand standardView(String label, StandardView view, String keys) => RibbonCommand(
           label: label,
           icon: Icons.view_in_ar_outlined,
@@ -33574,72 +33648,30 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         groups: touch
             ? [
                 ...exitEditAloneGroup,
-                RibbonGroup([
-                  RibbonCommand(
-                    label: 'New Sketch',
-                    svg: 'assets/icons/feature/feature_new_sketch.svg',
-                    onPressed: when(part, _startNewSketchPicker),
-                  ),
-                ]),
-                for (final group in kFeatureGroups)
-                  RibbonGroup([for (final entry in group.entriesOn(_serverLists)) featureAt(entry)], title: group.title),
+                if (recentFeatureEntries(_recentFeatures, _serverLists) case final recent when recent.isNotEmpty)
+                  RibbonGroup([for (final entry in recent) featureAt(entry)], title: kRecentFeaturesTitle, repeats: true),
+                for (final group in kFeatureGroups) groupOf(group),
               ]
             : [
-          ...exitEditAloneGroup,
-          RibbonGroup([
-            RibbonCommand(
-              label: 'New Sketch',
-              svg: 'assets/icons/feature/feature_new_sketch.svg',
-              onPressed: when(part, _startNewSketchPicker),
-            ),
-            ...sketch3D,
-          ]),
-          RibbonGroup([
-            feature('Extrude', 'feature_extrude', FeaturePickerAction.extrude),
-            feature('Revolve', 'feature_revolve', FeaturePickerAction.revolve),
-            feature('Sweep', 'feature_sweep', FeaturePickerAction.sweep),
-            feature('Wrap', 'feature_wrap', FeaturePickerAction.wrap),
-            feature('Loft', 'feature_loft', FeaturePickerAction.loft),
-            if (_serverLists('fabrications')) feature('Fabrication', 'feature_fabrication', FeaturePickerAction.fabrication),
-          ]),
-          RibbonGroup([
-            feature('Fillet', 'feature_fillet', FeaturePickerAction.fillet),
-            feature('Chamfer', 'feature_chamfer', FeaturePickerAction.chamfer),
-            feature('Shell', 'feature_shell', FeaturePickerAction.shell),
-          ]),
-          RibbonGroup([
-            feature('Mirror', 'feature_mirror', FeaturePickerAction.mirror),
-            feature('Pattern', 'feature_pattern', FeaturePickerAction.pattern),
-          ]),
-          RibbonGroup([
-            feature('Merge', 'feature_merge', FeaturePickerAction.merge),
-            feature('Subtract', 'feature_merge', FeaturePickerAction.subtract),
-            feature('Common', 'feature_merge', FeaturePickerAction.common),
-            feature('Split', 'feature_split', FeaturePickerAction.split),
-          ]),
-          RibbonGroup([
-            feature('Plane', 'feature_plane', FeaturePickerAction.plane),
-            feature('Move Face', 'feature_move_face', FeaturePickerAction.moveFace),
-            feature('Move Body', 'feature_move_body', FeaturePickerAction.moveBody),
-            RibbonCommand(
-              label: 'All features',
-              icon: Icons.more_horiz,
-              tooltip: 'Every feature, including surfaces and curves',
-              onPressed: when(part, () => unawaited(_onFeaturePressed())),
-            ),
-          ]),
-        ],
+                ...exitEditAloneGroup,
+                for (final group in kFeatureGroups.map((g) => groupOf(g, kRibbonFeatures.contains)))
+                  if (group.commands.isNotEmpty) group,
+                RibbonGroup([
+                  RibbonCommand(
+                    label: 'All features',
+                    icon: Icons.more_horiz,
+                    tooltip: 'Every feature, including surfaces and curves',
+                    onPressed: when(part, () => unawaited(_onFeaturePressed())),
+                  ),
+                ]),
+              ],
       ),
       RibbonTabData(
         id: 'sketch',
         label: 'Sketch',
         groups: [
           RibbonGroup([
-            RibbonCommand(
-              label: 'New Sketch',
-              svg: 'assets/icons/feature/feature_new_sketch.svg',
-              onPressed: when(part, _startNewSketchPicker),
-            ),
+            featureAt(featureEntryOf(FeaturePickerAction.newSketch)),
             RibbonCommand(
               label: 'Sketch on face',
               svg: 'assets/icons/feature/feature_new_sketch.svg',
@@ -33649,8 +33681,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                 () => unawaited(_onNewSketchOnFaceTapped()),
               ),
             ),
-            ...sketch3D,
-            feature('Plane', 'feature_plane', FeaturePickerAction.plane),
+            if (_serverLists('sketch_3d')) featureAt(featureEntryOf(FeaturePickerAction.sketch3D)),
+            featureAt(featureEntryOf(FeaturePickerAction.plane)),
           ]),
         ],
       ),
@@ -33854,6 +33886,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// "2 edges, 1 face selected" - the selection by kind.
   String _selectionSummary() {
+    if (_selected3DSketch case final sketch?) return '${_surfaceFeatureDisplayName(sketch)} selected';
     if (_selectedEntities.isEmpty) return 'Nothing selected';
     final counts = <String, int>{};
     for (final entity in _selectedEntities) {
@@ -33925,9 +33958,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                     !_selectOtherSheetOpen;
 
   Widget _buildSelectionDrawer() {
+    final sketch = _selected3DSketch;
+    SelectionFeatureButton button(String label, FeatureContextMenuAction action) =>
+        (label: label, onPressed: _busy ? null : () => unawaited(_runFeatureMenuAction(sketch!, action)));
     return SelectionListDrawer(
                       selectedEntities: _selectedEntities,
-                      onRemove: _toggleSelectedEntity,
+                      // Of a 3D sketch a tap would select the sketch again.
+                      onRemove: (entity) => !_anyToolOpen && _isOf3DSketch(entity)
+                          ? setState(() => _selectedEntities = {..._selectedEntities}..remove(entity))
+                          : _toggleSelectedEntity(entity),
+                      sketchNames: {if (sketch != null) sketch.id: _surfaceFeatureDisplayName(sketch)},
                       onClearAll: _clearSelectionFromDrawer,
                       header: SelectionContextPanel(
                         selectedEntities: _selectedEntities,
@@ -33950,6 +33990,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         onMoveFace: _onMoveFaceTapped,
                         onShell: _onShellTapped,
                         onWrap: _onWrapTapped,
+                        // As in the menu of its row in the tree.
+                        featureButtons: [
+                          if (sketch != null) ...[
+                            button('Edit', FeatureContextMenuAction.edit),
+                            button(_isFeatureHidden(sketch.id) ? 'Show' : 'Hide', FeatureContextMenuAction.toggleVisibility),
+                            button('Delete', FeatureContextMenuAction.delete),
+                            if (_serverLists('fabrications')) button('Fabrication', FeatureContextMenuAction.fabrication),
+                          ],
+                        ],
+                        moreFeatureButtons: [
+                          if (sketch != null && _rollbackBarMovable) button('Roll back to here', FeatureContextMenuAction.rollBackToHere),
+                        ],
                         // Bug fix (on-device feedback: the breadcrumb bar
                         // used to float over the viewport as its own
                         // overlay, obscuring part of this same drawer no
@@ -36045,7 +36097,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   selectedEntities: _sending?.lit(_focusStack?.currentOccurrencePath ?? const []) ??
                       // The end face, or the direction, is lit only while it is being picked: on the preview its number can be another one's.
                       switch (_extrudePick) {
-                        null => _selectedEntities,
+                        null => _litEntities,
                         _ExtrudePick.end => {if (_extrudeEndEntity != null) _extrudeEndEntity!},
                         _ExtrudePick.direction => {if (_extrudeDirectionEntity case final entity?) entity},
                       },

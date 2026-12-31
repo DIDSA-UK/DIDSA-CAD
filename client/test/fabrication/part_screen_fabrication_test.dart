@@ -413,8 +413,8 @@ void main() {
     await h.start();
     await press(h, 'ribbon-tab-features');
     expect(_key('start-tile-Fabrication'), findsNothing);
-    final sketchBased = kFeatureGroups.first;
-    expect(sketchBased.entriesOn((_) => false).map((e) => e.action), isNot(contains(FeaturePickerAction.fabrication)));
-    expect(sketchBased.entriesOn((f) => f == 'fabrications').map((e) => e.action), contains(FeaturePickerAction.fabrication));
+    final create = kFeatureGroups[1];
+    expect(create.entriesOn((_) => false).map((e) => e.action), isNot(contains(FeaturePickerAction.fabrication)));
+    expect(create.entriesOn((f) => f == 'fabrications').map((e) => e.action), contains(FeaturePickerAction.fabrication));
   });
 }

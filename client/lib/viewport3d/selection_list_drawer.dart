@@ -37,6 +37,9 @@ class SelectionListDrawer extends StatelessWidget {
   /// real call site now always supplies a complete map).
   final Map<String, String> bodyNames;
 
+  /// The names of sketches whose points and lines are to say whose they are, by feature id.
+  final Map<String, String> sketchNames;
+
   /// Bug report 2026-10-14, item 6: when non-null, an X ("Clear selection") at
   /// the top-right of the sheet, next to the drag handle, clears the whole
   /// selection (which closes the drawer, since [PartScreen] shows it only
@@ -54,6 +57,7 @@ class SelectionListDrawer extends StatelessWidget {
     required this.onRemove,
     this.header,
     this.bodyNames = const {},
+    this.sketchNames = const {},
     this.onClearAll,
   });
 
@@ -333,6 +337,7 @@ class SelectionListDrawer extends StatelessWidget {
       return bodyNames[id] ?? 'Curve ${id.length > 8 ? id.substring(0, 8) : id}';
     }
     if (entity.kind == SelectionEntityKind.sketchPoint || entity.kind == SelectionEntityKind.sketchLine) {
+      if (sketchNames[entity.sketchFeatureId] case final name?) return '$name, ${entity.kind == SelectionEntityKind.sketchLine ? 'line' : 'point'}';
       final id = entity.sketchEntityId;
       return '${_labelFor(entity.kind)} #${id.length > 8 ? id.substring(0, 8) : id}';
     }

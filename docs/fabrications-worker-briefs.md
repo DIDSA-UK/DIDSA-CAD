@@ -20,7 +20,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | Merged 31 Dec, #620 |
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Merged 31 Dec, #622 |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
-| **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | Now | |
+| **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | Now | In review, PR below |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D | |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
 | **H** | VR | Strongest, high | | DIDSA-VR | E merged | Check the brief against E |

@@ -11,6 +11,7 @@ void main() {
   late List<String> ran;
   late Map<AssemblyLens, String> remembered;
   late RibbonCommand? shown;
+  late bool recent;
 
   List<RibbonTabData> tabs() {
     RibbonCommand command(String label, {bool enabled = true, bool selected = false, String? tooltip}) => RibbonCommand(
@@ -23,6 +24,7 @@ void main() {
     if (lens == AssemblyLens.part) {
       return [
         RibbonTabData(id: 'features', label: 'Features', groups: [
+          if (recent) RibbonGroup([command('Extrude')], title: 'Recently used', repeats: true),
           RibbonGroup([command('New Sketch')]),
           RibbonGroup([command('Extrude'), command('Fillet', enabled: false, tooltip: 'Needs an edge')], title: 'Modify'),
         ]),
@@ -75,6 +77,7 @@ void main() {
     ran = [];
     remembered = {};
     shown = null;
+    recent = false;
   });
 
   testWidgets('shows the Part lens tabs, with the first tab selected and its groups and titles', (tester) async {
@@ -148,6 +151,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('start-menu')), findsNothing);
     expect(shown, isNull);
+  });
+
+  testWidgets('a group that repeats commands has tiles of its own', (tester) async {
+    recent = true;
+    await open(tester);
+    expect(find.byKey(const ValueKey('start-recent-Extrude')), findsOneWidget);
+    expect(find.byKey(const ValueKey('start-tile-Extrude')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('start-recent-Extrude')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(shown?.label, 'Extrude');
+  });
+
+  test('the groups, their order and what is in them, as the owner approved', () {
+    expect({for (final g in kFeatureGroups) g.title: g.entries.map((e) => e.label).join(', ')}, {
+      'Start': 'New Sketch, 3D Sketch, Plane',
+      'Create': 'Extrude, Revolve, Sweep, Loft, Wrap, Fabrication, Spring',
+      'Modify': 'Fillet, Chamfer, Shell, Scale Body, Move Face, Delete Face',
+      'Copy and combine': 'Mirror, Pattern, Move/Copy Body, Merge, Subtract, Common, Split, Delete Body',
+      'Curves': 'Helix, Intersection Curve',
+      'Surfaces': 'Extrude Surface, Planar Surface, Revolve Surface, Swept Surface, Loft Surface, Ruled Surface, Knit Surfaces, '
+          'Offset Surface, Fill Surface, Thicken, Solid from Surfaces',
+    });
+    expect(kFeatureGroups.map((g) => g.title), ['Start', 'Create', 'Modify', 'Copy and combine', 'Curves', 'Surfaces']);
   });
 
   test('the shared feature table has every picker action exactly once', () {

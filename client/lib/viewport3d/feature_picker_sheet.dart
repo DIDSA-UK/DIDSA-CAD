@@ -8,6 +8,8 @@ import '../layout/adaptive_sheet.dart';
 /// [chamfer], (Prompt F) [revolve], and [sweep] are all wired to a real
 /// flow.
 enum FeaturePickerAction {
+  // A sketch on a plane or a flat face: no feature flow of its own, but it is where most of them start.
+  newSketch,
   extrude,
   revolve,
   sweep,
@@ -83,38 +85,15 @@ enum FeaturePickerAction {
 /// Feature entry offers - same drag-handle/rounded-top-corner shape as
 /// [showPlaneContextSheet], so both Stage 19b fly-ups feel consistent.
 ///
-/// Grouped into collapsible sections (mirrors the old build tree panel's own
-/// Bodies/Planes `ExpansionTile` grouping - `_buildGroupedTree` - rather
-/// than a flat list, now that this sheet has grown past a handful of rows):
-/// Sketch-based (Extrude/Revolve/Sweep/Loft), Reference (Plane), Surfacing
-/// (Extrude Surface - its own section, split out from Reference, since it's
-/// also reachable via a long-press-on-Sketch entry of the same name - see
-/// `feature_context_menu.dart`'s `showSurface` - and reads oddly grouped
-/// alongside a pure reference Plane), and Direct Edit (Delete Body/Scale
-/// Body/Move Body/Delete Face/Move Face - all five previously ambient-
-/// entry-only, with no guided "Add" FAB entry at all before this) on the
-/// left; Modify (Fillet/Chamfer), Repeat (Mirror/Pattern - not titled
-/// "Pattern" itself, since that collided with the "Pattern" entry it
-/// contains - see that section's own doc comment), and Combine (Merge/
-/// Subtract/Common/Split, all four real/enabled - see [_CombineSection]) on
-/// the right.
-///
-/// On-device feedback: every section now starts collapsed (`initiallyExpanded:
-/// false`, previously only Combine did) - with several sections, opening the
-/// sheet already fully expanded showed more rows than fit most viewports at
-/// once. Bug fix: laid out as two independently-scrolling columns (a `Row`
-/// of two `Expanded` `SingleChildScrollView`s, left: Sketch-based/Reference/
-/// Surfacing/Direct Edit, right: Modify/Repeat/Combine) rather than one long
-/// vertical list - expanding a section in one column no longer pushes the
-/// other column's rows off-screen or resets its scroll position; Direct Edit
-/// joined the left column specifically to keep both columns' own row counts
-/// roughly balanced (right already had Modify/Repeat/Combine's own 8 rows
-/// across 3 sections). The two-column area gets a bounded height (a fraction
-/// of the screen) so each column's
-/// own [SingleChildScrollView] has something concrete to scroll within.
+/// The [recent] ones are a row at the top. Under it [kFeatureGroups], each a section that opens (all closed at first: open, they are more
+/// rows than fit most screens), in two columns that scroll on their own, so opening one in a column does not move the other's.
 ///
 /// [offered]: whether the server lists a feature; an entry that [FeatureEntrySpec.needs] one it does not list is left out.
-Future<FeaturePickerAction?> showFeaturePickerSheet(BuildContext context, {bool Function(String feature)? offered}) {
+Future<FeaturePickerAction?> showFeaturePickerSheet(
+  BuildContext context, {
+  bool Function(String feature)? offered,
+  List<FeaturePickerAction> recent = const [],
+}) {
   return showAdaptiveSheet<FeaturePickerAction>(
     context: context,
     // C3: added a sixth entry (Plane) - scroll-controlled so this sheet can
@@ -128,6 +107,7 @@ Future<FeaturePickerAction?> showFeaturePickerSheet(BuildContext context, {bool 
     ),
     builder: (context) {
       final columnAreaHeight = MediaQuery.sizeOf(context).height * 0.6;
+      final lately = recentFeatureEntries(recent, offered ?? (_) => false);
       Widget column(List<FeatureGroupSpec> groups) => Expanded(
             child: SingleChildScrollView(
               child: Column(
@@ -147,14 +127,18 @@ Future<FeaturePickerAction?> showFeaturePickerSheet(BuildContext context, {bool 
               padding: EdgeInsets.only(top: 8),
               child: _DragHandle(),
             ),
-            SizedBox(
-              height: columnAreaHeight,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  column(kFeatureGroups.sublist(0, kFeaturePickerLeftColumnGroups)),
-                  column(kFeatureGroups.sublist(kFeaturePickerLeftColumnGroups)),
-                ],
+            if (lately.isNotEmpty) _RecentRow(entries: lately),
+            // On a low screen it gives way to the row above.
+            Flexible(
+              child: SizedBox(
+                height: columnAreaHeight,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    column(kFeatureGroups.sublist(0, kFeaturePickerLeftColumnGroups)),
+                    column(kFeatureGroups.sublist(kFeaturePickerLeftColumnGroups)),
+                  ],
+                ),
               ),
             ),
           ],
@@ -189,35 +173,49 @@ class FeatureGroupSpec {
 }
 
 /// How many of [kFeatureGroups] the picker puts in its left column (the rest go right).
-const int kFeaturePickerLeftColumnGroups = 5;
+const int kFeaturePickerLeftColumnGroups = 3;
 
-/// Every feature, grouped. The one table behind [showFeaturePickerSheet] and the Start menu's Features tab
-/// (`docs/touch-viewport-ux-plan.md` section 3), so the two cannot drift. Notes on the groups:
-///
-/// - "Surfacing" holds every surface-producing tool (Extrude Surface was split out of "Reference"; Revolve / Swept / Loft
-///   Surface reuse their solid sibling's icon, Planar and Ruled Surface have their own); "From Surfaces" is the mirror image
-///   (solid-producing, surface-consuming), kept apart so "Surfacing" keeps meaning "produces a Surface".
-/// - "Direct Edit" was ambient-entry-only before the picker listed it; each entry starts the same picking flow
-///   `selection_actions.dart`'s `contextActionsFor` buttons trigger.
-/// - "Repeat" is not called "Pattern": that collided with the "Pattern" entry it contains (`find.text('Pattern')` matched
-///   both the header and the row).
+/// Every feature, grouped by what it does to the part. The one table behind [showFeaturePickerSheet], the Start menu's Features tab
+/// (`docs/touch-viewport-ux-plan.md` section 3) and, of [kRibbonFeatures], the desktop ribbon's, so they cannot drift. The owner approved the
+/// groups and their order (`docs/fabrications-worker-briefs.md`, brief D2).
 const List<FeatureGroupSpec> kFeatureGroups = [
-  FeatureGroupSpec('Sketch-based', [
+  FeatureGroupSpec('Start', [
+    FeatureEntrySpec('New Sketch', 'assets/icons/feature/feature_new_sketch.svg', FeaturePickerAction.newSketch),
     FeatureEntrySpec('3D Sketch', 'assets/icons/feature/feature_sketch_3d.svg', FeaturePickerAction.sketch3D, needs: 'sketch_3d'),
+    FeatureEntrySpec('Plane', 'assets/icons/feature/feature_plane.svg', FeaturePickerAction.plane),
+  ]),
+  FeatureGroupSpec('Create', [
     FeatureEntrySpec('Extrude', 'assets/icons/feature/feature_extrude.svg', FeaturePickerAction.extrude),
     FeatureEntrySpec('Revolve', 'assets/icons/feature/feature_revolve.svg', FeaturePickerAction.revolve),
     FeatureEntrySpec('Sweep', 'assets/icons/feature/feature_sweep.svg', FeaturePickerAction.sweep),
-    FeatureEntrySpec('Wrap', 'assets/icons/feature/feature_wrap.svg', FeaturePickerAction.wrap),
     FeatureEntrySpec('Loft', 'assets/icons/feature/feature_loft.svg', FeaturePickerAction.loft),
+    FeatureEntrySpec('Wrap', 'assets/icons/feature/feature_wrap.svg', FeaturePickerAction.wrap),
     FeatureEntrySpec('Fabrication', 'assets/icons/feature/feature_fabrication.svg', FeaturePickerAction.fabrication, needs: 'fabrications'),
-    FeatureEntrySpec('Helix', 'assets/icons/feature/feature_helix.svg', FeaturePickerAction.helix),
-    FeatureEntrySpec('Intersection Curve', 'assets/icons/feature/feature_intersection_curve.svg', FeaturePickerAction.intersectionCurve),
     FeatureEntrySpec('Spring', 'assets/icons/feature/feature_spring.svg', FeaturePickerAction.spring),
   ]),
-  FeatureGroupSpec('Reference', [
-    FeatureEntrySpec('Plane', 'assets/icons/feature/feature_plane.svg', FeaturePickerAction.plane),
+  FeatureGroupSpec('Modify', [
+    FeatureEntrySpec('Fillet', 'assets/icons/feature/feature_fillet.svg', FeaturePickerAction.fillet),
+    FeatureEntrySpec('Chamfer', 'assets/icons/feature/feature_chamfer.svg', FeaturePickerAction.chamfer),
+    FeatureEntrySpec('Shell', 'assets/icons/feature/feature_shell.svg', FeaturePickerAction.shell),
+    FeatureEntrySpec('Scale Body', 'assets/icons/feature/feature_scale.svg', FeaturePickerAction.scaleBody),
+    FeatureEntrySpec('Move Face', 'assets/icons/feature/feature_move_face.svg', FeaturePickerAction.moveFace),
+    FeatureEntrySpec('Delete Face', 'assets/icons/feature/feature_delete_face.svg', FeaturePickerAction.deleteFace),
   ]),
-  FeatureGroupSpec('Surfacing', [
+  FeatureGroupSpec('Copy and combine', [
+    FeatureEntrySpec('Mirror', 'assets/icons/feature/feature_mirror.svg', FeaturePickerAction.mirror),
+    FeatureEntrySpec('Pattern', 'assets/icons/feature/feature_pattern.svg', FeaturePickerAction.pattern),
+    FeatureEntrySpec('Move/Copy Body', 'assets/icons/feature/feature_move_body.svg', FeaturePickerAction.moveBody),
+    FeatureEntrySpec('Merge', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.merge),
+    FeatureEntrySpec('Subtract', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.subtract),
+    FeatureEntrySpec('Common', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.common),
+    FeatureEntrySpec('Split', 'assets/icons/feature/feature_split.svg', FeaturePickerAction.split),
+    FeatureEntrySpec('Delete Body', 'assets/icons/feature/feature_delete_body.svg', FeaturePickerAction.deleteBody),
+  ]),
+  FeatureGroupSpec('Curves', [
+    FeatureEntrySpec('Helix', 'assets/icons/feature/feature_helix.svg', FeaturePickerAction.helix),
+    FeatureEntrySpec('Intersection Curve', 'assets/icons/feature/feature_intersection_curve.svg', FeaturePickerAction.intersectionCurve),
+  ]),
+  FeatureGroupSpec('Surfaces', [
     FeatureEntrySpec('Extrude Surface', 'assets/icons/feature/feature_surface.svg', FeaturePickerAction.surface),
     FeatureEntrySpec('Planar Surface', 'assets/icons/feature/feature_planar_surface.svg', FeaturePickerAction.planarSurface),
     FeatureEntrySpec('Revolve Surface', 'assets/icons/feature/feature_revolve.svg', FeaturePickerAction.revolveSurface),
@@ -227,34 +225,79 @@ const List<FeatureGroupSpec> kFeatureGroups = [
     FeatureEntrySpec('Knit Surfaces', 'assets/icons/feature/feature_knit.svg', FeaturePickerAction.knitSurface),
     FeatureEntrySpec('Offset Surface', 'assets/icons/feature/feature_offset_surface.svg', FeaturePickerAction.offsetSurface),
     FeatureEntrySpec('Fill Surface', 'assets/icons/feature/feature_surface.svg', FeaturePickerAction.fillSurface),
-  ]),
-  FeatureGroupSpec('From Surfaces', [
     FeatureEntrySpec('Thicken', 'assets/icons/feature/feature_thicken.svg', FeaturePickerAction.thicken),
     FeatureEntrySpec('Solid from Surfaces', 'assets/icons/feature/feature_solid_from_surfaces.svg', FeaturePickerAction.solidFromSurfaces),
   ]),
-  FeatureGroupSpec('Direct Edit', [
-    FeatureEntrySpec('Delete Body', 'assets/icons/feature/feature_delete_body.svg', FeaturePickerAction.deleteBody),
-    FeatureEntrySpec('Scale Body', 'assets/icons/feature/feature_scale.svg', FeaturePickerAction.scaleBody),
-    FeatureEntrySpec('Move/Copy Body', 'assets/icons/feature/feature_move_body.svg', FeaturePickerAction.moveBody),
-    FeatureEntrySpec('Delete Face', 'assets/icons/feature/feature_delete_face.svg', FeaturePickerAction.deleteFace),
-    FeatureEntrySpec('Move Face', 'assets/icons/feature/feature_move_face.svg', FeaturePickerAction.moveFace),
-    FeatureEntrySpec('Shell', 'assets/icons/feature/feature_shell.svg', FeaturePickerAction.shell),
-  ]),
-  FeatureGroupSpec('Modify', [
-    FeatureEntrySpec('Fillet', 'assets/icons/feature/feature_fillet.svg', FeaturePickerAction.fillet),
-    FeatureEntrySpec('Chamfer', 'assets/icons/feature/feature_chamfer.svg', FeaturePickerAction.chamfer),
-  ]),
-  FeatureGroupSpec('Repeat', [
-    FeatureEntrySpec('Mirror', 'assets/icons/feature/feature_mirror.svg', FeaturePickerAction.mirror),
-    FeatureEntrySpec('Pattern', 'assets/icons/feature/feature_pattern.svg', FeaturePickerAction.pattern),
-  ]),
-  FeatureGroupSpec('Combine', [
-    FeatureEntrySpec('Merge', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.merge),
-    FeatureEntrySpec('Subtract', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.subtract),
-    FeatureEntrySpec('Common', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.common),
-    FeatureEntrySpec('Split', 'assets/icons/feature/feature_split.svg', FeaturePickerAction.split),
-  ]),
 ];
+
+/// The features on the desktop ribbon's Features tab, in the groups and the order of [kFeatureGroups]; the rest are under "All features".
+const Set<FeaturePickerAction> kRibbonFeatures = {
+  FeaturePickerAction.newSketch,
+  FeaturePickerAction.sketch3D,
+  FeaturePickerAction.plane,
+  FeaturePickerAction.extrude,
+  FeaturePickerAction.revolve,
+  FeaturePickerAction.sweep,
+  FeaturePickerAction.loft,
+  FeaturePickerAction.wrap,
+  FeaturePickerAction.fabrication,
+  FeaturePickerAction.fillet,
+  FeaturePickerAction.chamfer,
+  FeaturePickerAction.shell,
+  FeaturePickerAction.moveFace,
+  FeaturePickerAction.mirror,
+  FeaturePickerAction.pattern,
+  FeaturePickerAction.moveBody,
+  FeaturePickerAction.merge,
+  FeaturePickerAction.subtract,
+  FeaturePickerAction.common,
+  FeaturePickerAction.split,
+};
+
+/// The entry of [kFeatureGroups] that starts [action].
+FeatureEntrySpec featureEntryOf(FeaturePickerAction action) =>
+    kFeatureGroups.expand((group) => group.entries).firstWhere((entry) => entry.action == action);
+
+/// What the row of the features used last shows: of [recent], those that a server that lists what [offered] says yes to can do.
+List<FeatureEntrySpec> recentFeatureEntries(List<FeaturePickerAction> recent, bool Function(String feature) offered) =>
+    FeatureGroupSpec(kRecentFeaturesTitle, [for (final action in recent) featureEntryOf(action)]).entriesOn(offered);
+
+const String kRecentFeaturesTitle = 'Recently used';
+
+class _RecentRow extends StatelessWidget {
+  const _RecentRow({required this.entries});
+
+  final List<FeatureEntrySpec> entries;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        key: const ValueKey('picker-recent'),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(kRecentFeaturesTitle, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final entry in entries)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ActionChip(
+                        key: ValueKey('picker-recent-${entry.label}'),
+                        avatar: SvgIcon(entry.icon),
+                        label: Text(entry.label),
+                        onPressed: () => Navigator.of(context).pop(entry.action),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
 
 /// One collapsible group of Feature entries - mirrors the old build tree panel's
 /// own Bodies/Planes `ExpansionTile` convention (dense, compact visual

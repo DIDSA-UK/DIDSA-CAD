@@ -170,7 +170,7 @@ class _StartGroup extends StatelessWidget {
         Wrap(
           spacing: 6,
           runSpacing: 6,
-          children: [for (final command in group.commands) _StartTile(command: command)],
+          children: [for (final command in group.commands) _StartTile(command: command, name: group.repeats ? 'recent' : 'tile')],
         ),
       ],
     );
@@ -180,9 +180,12 @@ class _StartGroup extends StatelessWidget {
 /// One command: an icon over a one-line label. Greyed when it cannot run (its tooltip shows on long press), filled when it
 /// is a toggle that is on (Measure, Section, the current render mode).
 class _StartTile extends StatelessWidget {
-  const _StartTile({required this.command});
+  const _StartTile({required this.command, required this.name});
 
   final RibbonCommand command;
+
+  /// For its key.
+  final String name;
 
   @override
   Widget build(BuildContext context) {
@@ -198,7 +201,7 @@ class _StartTile extends StatelessWidget {
           color: command.selected ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(10),
           child: InkWell(
-            key: ValueKey('start-tile-${command.label}'),
+            key: ValueKey('start-$name-${command.label}'),
             borderRadius: BorderRadius.circular(10),
             // Disabled tiles stay in the tree so a long press can show why; they just do nothing.
             onTap: enabled ? () => Navigator.of(context).pop(command) : () {},

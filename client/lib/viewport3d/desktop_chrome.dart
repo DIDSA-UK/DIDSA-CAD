@@ -43,10 +43,13 @@ class RibbonCommand {
 
 /// A run of related buttons, set off from the next by a divider.
 class RibbonGroup {
-  const RibbonGroup(this.commands, {this.title});
+  const RibbonGroup(this.commands, {this.title, this.repeats = false});
 
   final List<RibbonCommand> commands;
   final String? title;
+
+  /// Its commands are in other groups of the tab too (the ones used last).
+  final bool repeats;
 }
 
 /// A ribbon tab: its name and button groups.

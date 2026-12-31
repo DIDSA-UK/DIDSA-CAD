@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
+import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
 import 'package:didsa_cad_client/viewport3d/feature_tree_helpers.dart';
 import 'package:didsa_cad_client/viewport3d/fillet_panel.dart';
+import 'package:didsa_cad_client/viewport3d/part_screen.dart';
+import 'package:didsa_cad_client/viewport3d/selection_context_panel.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 import 'package:didsa_cad_client/viewport3d/sweep_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +85,16 @@ class _Backend {
       };
       others.add(plane);
       return json(plane, 201);
+    }
+    if (path.endsWith('/visibility')) {
+      final sent = jsonDecode(r.body) as Map<String, dynamic>;
+      return json({'hidden_feature_ids': sent['hidden'] == true ? sent['feature_ids'] : <String>[]});
+    }
+    if (path.endsWith('/cascade-preview')) return json({'feature_ids': [path.split('/').reversed.elementAt(1)]});
+    if (r.method == 'DELETE' && path.endsWith('/cascade')) {
+      final id = path.split('/').reversed.elementAt(1);
+      sketches.sketches.remove(id);
+      return json({'deleted_feature_ids': [id], 'deleted_sketch_ids': <String>[]});
     }
     if (r.method == 'DELETE' && path.startsWith('/document/parts/part-1/features/')) {
       sketches.sketches.remove(path.split('/').last);
@@ -168,9 +181,9 @@ void main() {
     await p.start();
     expect(find.byKey(const ValueKey('start-tile-New Sketch')), findsOneWidget);
     expect(p.tile, findsNothing);
-    final sketchBased = kFeatureGroups.first;
-    expect(sketchBased.entriesOn((_) => false).map((e) => e.action), isNot(contains(FeaturePickerAction.sketch3D)));
-    expect(sketchBased.entriesOn((f) => f == 'sketch_3d').map((e) => e.action), contains(FeaturePickerAction.sketch3D));
+    final start = kFeatureGroups.first;
+    expect(start.entriesOn((_) => false).map((e) => e.action), isNot(contains(FeaturePickerAction.sketch3D)));
+    expect(start.entriesOn((f) => f == 'sketch_3d').map((e) => e.action), contains(FeaturePickerAction.sketch3D));
   });
 
   testWidgets('its lines are in the part view, dashed when for construction', (tester) async {
@@ -182,12 +195,159 @@ void main() {
     expect(shown.lineSegments.last.$2.y, 300);
   });
 
-  testWidgets('a tap on a line opens the sketch, with the part as it was before it', (tester) async {
+  const lineA = SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: 's1', sketchEntityId: 'a');
+  const lineB = SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: 's1', sketchEntityId: 'b');
+
+  Finder button(String label) => find.byKey(ValueKey('selection-feature-$label'));
+
+  /// The buttons over the list of what is selected, in their order.
+  List<String> offered(WidgetTester tester) => [
+        for (final b in tester.widgetList<OutlinedButton>(
+            find.descendant(of: find.byType(SelectionContextPanel), matching: find.byType(OutlinedButton))))
+          (b.child! as Text).data!,
+      ];
+
+  /// Two taps at once.
+  Future<void> doubleTap(WidgetTester tester, PartHand p, SelectionEntityRef entity) async {
+    p.viewport.onSelectionToggle!(entity);
+    await tester.pump(const Duration(milliseconds: 200));
+    await p.pick(entity);
+  }
+
+  testWidgets('a tap on a line selects the sketch, lit in the view and the tree, and offers what can be done with it', (tester) async {
+    server
+      ..apiFeatures = ['sketch_3d', 'fabrications', 'plane.square_to_line']
+      ..sketches.add(_bent())
+      ..sketches.add(_bent());
+    final p = await open(tester);
+    await p.tapInView('s1', 'a');
+    expect(find.byType(Sketch3DScreen), findsNothing);
+    expect(p.viewport.selectedEntities, {lineA, lineB}, reason: 'all of it is lit');
+    expect(offered(tester), ['Edit', 'Hide', 'Delete', 'Fabrication', 'Create Plane', 'Roll back to here']);
+    expect(find.text('3D Sketch 1, line'), findsOneWidget);
+    // A tap on another line of it, or on another sketch, selects that instead.
+    await p.tapInView('s1', 'b');
+    expect(p.viewport.selectedEntities, {lineA, lineB});
+    await p.tapInView('s2', 'a');
+    expect(p.viewport.selectedEntities.map((e) => e.sketchFeatureId).toSet(), {'s2'});
+    expect(find.text('3D Sketch 2, line'), findsOneWidget);
+    await p.showTree();
+    expect(tester.widget<AssemblyTreeView>(find.byType(AssemblyTreeView).last).model.selectedKey, '#feature:s2');
+    expect(find.byKey(const ValueKey('tree-bar-edit')), findsOneWidget);
+  });
+
+  testWidgets('a point selects it too, and the lights are the same set until something changes', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    const q = SelectionEntityRef(kind: SelectionEntityKind.sketchPoint, sketchFeatureId: 's1', sketchEntityId: 'q');
+    await p.pick(q);
+    final lit = p.viewport.selectedEntities;
+    expect(lit, {q, lineA, lineB});
+    expect(offered(tester), ['Edit', 'Hide', 'Delete', 'Roll back to here']);
+    tester.element(find.byType(PartScreen)).markNeedsBuild();
+    await p.settle();
+    expect(p.viewport.selectedEntities, same(lit));
+  });
+
+  testWidgets('a later tap on the same line, the X of the list, or an empty tap lets it go', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    for (final letGo in [
+      () => p.tapInView('s1', 'a'),
+      () => tester.tap(find.byTooltip('Remove from selection')),
+      () async => p.viewport.onClearSelection!(),
+    ]) {
+      await p.tapInView('s1', 'a');
+      expect(p.viewport.selectedEntities, hasLength(2));
+      await letGo();
+      await p.settle();
+      expect(p.viewport.selectedEntities, isEmpty);
+      expect(find.byType(Sketch3DScreen), findsNothing);
+      expect(button('Edit'), findsNothing);
+    }
+  });
+
+  testWidgets('Hide and Show, then Delete', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.tapInView('s1', 'a');
+    await tester.tap(button('Hide'));
+    await p.settle();
+    expect(p.viewport.sketchGeometries, isEmpty);
+    expect(p.viewport.selectedHiddenSketchId, 's1');
+    await tester.tap(button('Show'));
+    await p.settle();
+    expect(p.viewport.sketchGeometries, contains('s1'));
+    await tester.tap(button('Delete'));
+    await p.settle();
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
+    await p.settle();
+    expect(server.sketches.sketches, isEmpty);
+    expect(p.viewport.selectedEntities, isEmpty);
+    expect(find.byType(SelectionContextPanel), findsNothing);
+  });
+
+  testWidgets('with Plane open and cancelled, a tap on another line still selects', (tester) async {
+    server
+      ..apiFeatures = ['sketch_3d', 'plane.square_to_line']
+      ..sketches.add(_bent())
+      ..sketches.add(_bent());
+    final p = await open(tester);
+    await p.tapInView('s1', 'a');
+    await tester.tap(find.text('Create Plane'));
+    await p.settle();
+    expect(server.planes.single['plane_type'], 'square_to_line');
+    await tester.tap(find.text('Cancel').last);
+    await p.settle();
+    expect(p.viewport.selectedEntities, {lineA, lineB});
+    await p.tapInView('s2', 'a');
+    expect(p.viewport.selectedEntities.map((e) => e.sketchFeatureId).toSet(), {'s2'});
+  });
+
+  testWidgets('after Fill Surface the taps still gather lines', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.start();
+    await tester.ensureVisible(find.byKey(const ValueKey('start-tile-Fill Surface')));
+    await tester.tap(find.byKey(const ValueKey('start-tile-Fill Surface')));
+    await p.settle();
+    await p.tapInView('s1', 'a');
+    expect(p.viewport.selectedEntities, {lineA});
+    expect(button('Edit'), findsNothing);
+    await p.tapInView('s1', 'b');
+    expect(p.viewport.selectedEntities, {lineA, lineB});
+  });
+
+  testWidgets('the features used last are above the groups of the Start menu, once there are any', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.start();
+    expect(find.text(kRecentFeaturesTitle), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('start-tile-Fillet')));
+    await p.settle();
+    await tester.tap(find.text('Cancel').last);
+    await p.settle();
+    await p.start();
+    expect(find.text(kRecentFeaturesTitle), findsOneWidget);
+    expect(find.byKey(const ValueKey('start-recent-Fillet')), findsOneWidget);
+    expect((await SharedPreferences.getInstance()).getStringList('recent_features'), ['fillet']);
+  });
+
+  testWidgets('Edit opens the sketch from there', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.tapInView('s1', 'a');
+    await tester.tap(button('Edit'));
+    await p.settle();
+    expect(find.byType(Sketch3DScreen), findsOneWidget);
+  });
+
+  testWidgets('a double tap on a line opens the sketch, with the part as it was before it', (tester) async {
     server.sketches
       ..add(_bent())
       ..add(_bent());
     final p = await open(tester);
-    await p.tapInView('s1', 'a');
+    await doubleTap(tester, p, lineA);
     final screen = tester.widget<Sketch3DScreen>(find.byType(Sketch3DScreen));
     expect(screen.opened.id, 's1');
     expect(screen.title, '3D Sketch 1');

@@ -20052,8 +20052,10 @@ void main() {
         ]);
         await tester.tap(find.byKey(const ValueKey('ribbon-All features')));
         await _settleSheet(tester);
-        await tester.ensureVisible(find.text('From Surfaces'));
-        await tester.tap(find.text('From Surfaces'));
+        // The tree has a folder of that name.
+        final surfaces = find.descendant(of: find.byType(ExpansionTile), matching: find.text('Surfaces'));
+        await tester.ensureVisible(surfaces);
+        await tester.tap(surfaces);
         await _settleSheet(tester);
         await tester.ensureVisible(find.text('Thicken'));
         await tester.tap(find.text('Thicken'));
