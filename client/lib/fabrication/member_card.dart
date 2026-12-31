@@ -323,7 +323,8 @@ class _MemberCardState extends State<MemberCard> {
                         child: ActionChip(
                           key: ValueKey('member-joint-${j.ends.join(',')}'),
                           avatar: const Icon(Icons.join_inner, size: 18),
-                          label: Text('$where: ${layout.kindWords(j, j.kind, j.order)}'),
+                          label: Text(where),
+                          tooltip: layout.kindWords(j, j.kind, j.order),
                           onPressed: open ? () => tool.setFocus(JointFocus(j.ends)) : null,
                         ),
                       ),
@@ -346,6 +347,6 @@ class _MemberCardState extends State<MemberCard> {
     final mine = [for (final e in joint.ends) if (lines.contains(memberOfEnd(e))) e];
     if (mine.isEmpty) return null;
     if (lines.length > 1) return 'Joint';
-    return switch (mine.first.split(':').last) { 'a' => 'Start', 'b' => 'End', _ => 'On the way' };
+    return switch (mine.first.split(':').last) { 'a' => 'Start joint', 'b' => 'End joint', _ => 'Joint on the way' };
   }
 }

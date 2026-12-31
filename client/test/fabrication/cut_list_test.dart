@@ -33,7 +33,7 @@ void main() {
   test('ends in words', () {
     String words(String cut, double angle) => CutItem.endWords((cut: cut, angleDeg: angle));
     expect([words('square', 0), words('mitre', 45), words('mitre', 22.5), words('cope', 0), words('compound', 12)],
-        ['square', '45° mitre', '22.5° mitre', 'cope', '12° several cuts']);
+        ['square', '45° mitre', '22.5° mitre', 'cope', '12°, several cuts']);
   });
 
   test('lengths as they are typed', () {

@@ -62,8 +62,8 @@ class CutItem {
   /// "square", "45° mitre"; the angle is how far the cut is from square.
   static String endWords(({String cut, double angleDeg}) end) {
     if (end.cut == 'square') return 'square';
-    final words = end.cut == 'compound' ? 'several cuts' : end.cut;
-    return end.angleDeg < 0.05 ? words : '${end.angleDeg.toStringAsFixed(1).replaceFirst('.0', '')}° $words';
+    final several = end.cut == 'compound', words = several ? 'several cuts' : end.cut;
+    return end.angleDeg < 0.05 ? words : '${end.angleDeg.toStringAsFixed(1).replaceFirst('.0', '')}°${several ? ',' : ''} $words';
   }
 
   /// Both ends in words, once if they are cut alike.

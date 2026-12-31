@@ -6,9 +6,13 @@
 // Skipped when DIDSA_LIVE_URL is not set; NOT run by CI.
 import 'dart:convert';
 
+import 'package:didsa_cad_client/api/fabrication_api.dart';
+import 'package:didsa_cad_client/fabrication/cut_list.dart';
+import 'package:didsa_cad_client/fabrication/cut_list_panel.dart';
 import 'package:didsa_cad_client/fabrication/fabrication_state.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
+import 'package:didsa_cad_client/viewport3d/start_menu_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -83,6 +87,7 @@ void main() {
     await press('fabrication-whole-sketch');
     await h.until(() => built(8));
     await h.tapInView(sketch, lines.last);
+    await press('member-take-out');
     await h.until(() => built(7));
     await press('fabrication-undo');
     await h.until(() => built(8));
@@ -105,6 +110,7 @@ void main() {
     await h.editRow('Fabrication 1');
     await h.until(() => built(8));
     await h.tapInView(sketch, lines[2]);
+    await press('member-take-out');
     await h.until(() => built(7));
     await press('fabrication-cancel');
     await h.until(() => h.viewport.bodies.length == 8);
@@ -168,6 +174,7 @@ void main() {
     expect((await stored()).state.sections.last.choice.section.name, 'RHS 60x50x3');
     // The edge out, and in again by Undo, which sends its `way` back.
     await h.pick(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: body.bodyId, id: body.mesh.edgeIds.first));
+    await press('member-take-out');
     await h.until(() => built(3));
     await press('fabrication-undo');
     await h.until(() => built(4));
@@ -215,6 +222,98 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('fabrication-done')));
     await h.until(() => h.viewport.bodies.length == 5);
     expect(shown(), isFalse);
+    client.close();
+  }, skip: liveServer == null);
+
+  testWidgets('joints, members and the cut list of a table', (tester) async {
+    await tester.runAsync(LivePart.configure);
+    final client = http.Client();
+    final part = LivePart(client);
+    await tester.runAsync(() async {
+      await part.start();
+      final base = await part.outline([(0, 0), (800, 0), (800, 500), (0, 500)]);
+      await part.extrude(base.feature, 700);
+    });
+    final h = PartHand(tester);
+    Future<void> press(String key) async {
+      await tester.ensureVisible(find.byKey(ValueKey(key)));
+      await h.settle();
+      await tester.tap(find.byKey(ValueKey(key)));
+      await h.settle();
+    }
+
+    bool there(String key) => find.byKey(ValueKey(key)).evaluate().isNotEmpty;
+    bool still() => !there('fabrication-working') && !there('frame-card-busy');
+    await h.open(client, partId: part.id);
+    await h.until(() => h.viewport.bodies.length == 1);
+    final body = h.viewport.bodies.single;
+    await h.start();
+    await press('ribbon-tab-features');
+    await tester.enterText(find.descendant(of: find.byType(StartMenuSheet), matching: find.byType(TextField)), 'weldment');
+    await h.settle();
+    await press('start-tile-Fabrication');
+    await h.until(() => there('section-use'));
+    await tester.enterText(find.byKey(const ValueKey('section-search')), '50x50x3');
+    await h.settle();
+    await press('section-size-shs_cold-SHS 50x50x3');
+    await press('section-use');
+
+    // The twelve edges of a block: a cage with eight corners, all alike.
+    h.viewport.onBoxSelect!([
+      for (final edge in {...body.mesh.edgeIds}) SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: body.bodyId, id: edge),
+    ]);
+    await h.until(() => h.viewport.previewExtraBodies.length == 12 && still());
+    expect(h.viewport.dots, hasLength(8));
+
+    Future<FabricationAnswer> stored() async => FabricationAnswer((await tester.runAsync(() async => [
+          for (final f in await part.call('GET', '/document/parts/${part.id}/features') as List)
+            if ((f as Map)['type'] == 'fabrication') f as Map<String, dynamic>,
+        ]))!
+        .single);
+    h.viewport.onDotTap!(h.viewport.dots.first.id);
+    await h.until(() => there('joint-option-0') && still());
+    expect(find.text('Same for the 7 others like this'), findsOneWidget);
+    await press('joint-same');
+    await tester.ensureVisible(find.widgetWithText(InkWell, 'Mitre'));
+    await h.settle();
+    await tester.tap(find.widgetWithText(InkWell, 'Mitre'));
+    await h.settle();
+    await h.until(still);
+    var frame = await stored();
+    expect([for (final j in frame.joints) (j.kind, j.chosen)], everyElement(('mitre', true)));
+    expect(frame.members, hasLength(12));
+    expect(frame.warnings, isEmpty);
+
+    final member = frame.members.first;
+    await press('frame-card-close');
+    final edge = frame.state.sources.firstWhere((s) => s.id == member.sourceId).line!.edgeRef!;
+    await h.pick(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edge.bodyId, id: edge.index));
+    await h.until(() => there('member-size-up') && tester.widget<IconButton>(find.byKey(const ValueKey('member-size-up'))).onPressed != null);
+    await press('member-size-up');
+    await press('member-turn-left');
+    await h.until(still);
+    frame = await stored();
+    final changed = frame.members.firstWhere((m) => m.id == member.id);
+    expect(frame.state.sectionByKey(changed.section)!.choice.section.name, isNot('SHS 50x50x3'));
+    expect(frame.state.choiceOf(member.id).turn, 90);
+    await press('frame-card-close');
+
+    await press('fabrication-cut-list');
+    await h.until(() => there('cut-item-1') && still());
+    expect(find.textContaining('12 pieces'), findsOneWidget);
+    expect(find.textContaining('both ends 45°, several cuts'), findsWidgets, reason: 'three meet in a mitre');
+    await tester.tap(find.byKey(const ValueKey('cut-item-1')));
+    await h.settle();
+    expect(h.viewport.selectedEntities.length, inInclusiveRange(1, 11));
+    await tester.tap(find.text('Bars to buy'));
+    await h.settle();
+    expect(find.byType(BarDrawing), findsWidgets);
+    expect(tester.takeException(), isNull);
+    final file = (await tester.runAsync(() => FabricationApi(httpClient: client).cutListFile(part.id, const BuyingSettings())))!;
+    expect(utf8.decode(file), contains('SHS 50x50x3'));
+    await press('frame-card-close');
+    await press('fabrication-cancel');
+    await h.until(() => h.viewport.bodies.length == 1);
     client.close();
   }, skip: liveServer == null);
 }

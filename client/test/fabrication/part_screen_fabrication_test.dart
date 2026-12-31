@@ -188,6 +188,14 @@ void main() {
     h.viewport.onBoxSelect!([line('a'), line('c'), line('d'), const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'box', id: 3)]);
     await h.settle();
     expect(stored(), ['edge 2', 'a', 'c']);
+    // The member on the edge has a card like any other.
+    await h.pick(edge);
+    expect(lit(h), {'edge 2'});
+    await press(h, 'member-turn-left');
+    final state = FabricationState(server.frames.frames.values.single);
+    expect(state.choiceOf(memberIdOf(state.sources.first.id)).turn, 90);
+    await press(h, 'member-take-out');
+    expect(stored(), ['a', 'c']);
     await press(h, 'fabrication-cancel');
     expect(server.frames.frames, isEmpty);
     expect(h.viewport.bodies.map((b) => b.bodyId), ['box']);
@@ -478,6 +486,7 @@ void main() {
     expect(lit(h), {'a'});
     await h.tapInView('s1', 'b');
     expect(lit(h), {'b'});
+    expect(h.viewport.previewChosenBodyIds, {'frame-1#${id('b')}'});
     h.viewport.onSelectClick!(SelectClick.toggle);
     await h.tapInView('s1', 'a');
     expect(lit(h), {'a', 'b'});
@@ -494,6 +503,7 @@ void main() {
     await h.tapInView('s1', 'c');
     expect(stored(), ['a', 'b', 'c']);
     expect(_key('member-card'), findsNothing);
+    expect(h.viewport.previewChosenBodyIds, isEmpty);
     await press(h, 'fabrication-done');
   });
 
@@ -513,6 +523,20 @@ void main() {
     await tester.tap(find.text('Change Member'));
     await h.until(() => _key('member-card').evaluate().isNotEmpty);
     expect(lit(h), {'b'});
+    await press(h, 'frame-card-close');
+    await press(h, 'fabrication-cancel');
+  });
+
+  testWidgets('from what is offered with members selected', (tester) async {
+    final h = await begin(tester);
+    await press(h, 'fabrication-whole-sketch');
+    await press(h, 'fabrication-done');
+    await h.pick(SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'frame-1#${id('b')}', id: 1));
+    expect(_key('selection-feature-Change Member'), findsOneWidget);
+    await h.pick(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'frame-1#${id('c')}', id: 1));
+    await press(h, 'selection-feature-Change Members');
+    await h.until(() => _key('member-card').evaluate().isNotEmpty);
+    expect(lit(h), {'b', 'c'});
     await press(h, 'frame-card-close');
     await press(h, 'fabrication-cancel');
   });

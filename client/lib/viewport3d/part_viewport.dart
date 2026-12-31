@@ -823,6 +823,9 @@ class PartViewport extends StatefulWidget {
   /// [transientCoarsePreviewBodies], not part of [bodies], so never picked.
   final List<BodyMeshDto> previewExtraBodies;
 
+  /// Those of [previewExtraBodies] that are chosen: drawn in the colour of what is selected.
+  final Set<String> previewChosenBodyIds;
+
   /// Whether [previewExtraBodies] are drawn with their edges, as [bodies] are: where members of a frame meet shows only by them.
   final bool previewExtraEdges;
 
@@ -1266,6 +1269,7 @@ class PartViewport extends StatefulWidget {
     this.coarseOverlayMeshes = const {},
     this.transientCoarsePreviewBodies = const [],
     this.previewExtraBodies = const [],
+    this.previewChosenBodyIds = const {},
     this.previewExtraEdges = false,
     this.hoverTakes,
     this.dots = const [],
@@ -2356,6 +2360,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         widget.coarseOverlayMeshes != oldWidget.coarseOverlayMeshes ||
         widget.transientCoarsePreviewBodies != oldWidget.transientCoarsePreviewBodies ||
         widget.previewExtraBodies != oldWidget.previewExtraBodies ||
+        !setEquals(widget.previewChosenBodyIds, oldWidget.previewChosenBodyIds) ||
         widget.skippedPreviewBodyIds != oldWidget.skippedPreviewBodyIds ||
         widget.renderMode != oldWidget.renderMode ||
         widget.bodyColourHex != oldWidget.bodyColourHex ||
@@ -3527,7 +3532,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       if (mesh.vertices.isEmpty) continue;
       final material = NormalDepthUnlitMaterial()
         ..alphaMode = AlphaMode.blend
-        ..baseColorFactor = vm.Vector4(1.0, 0.65, 0.0, 0.45);
+        ..baseColorFactor = widget.previewChosenBodyIds.contains(body.bodyId) ? _selectedColor : vm.Vector4(1.0, 0.65, 0.0, 0.45);
       final geometry = _previewFaceCache.obtain(
         EdgeBatchKey(partId: '', bodyId: body.bodyId, sectionSignature: ''),
         mesh,
@@ -8872,7 +8877,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                 _pointerOverViewport = false;
                 _pointerExitedAt = event.localPosition;
                 // Also fired as the region is torn down with the viewport: nothing to tell then.
-                if (mounted) _reportHoverOccurrence();
+                if (!mounted) return;
+                if (_dotUnderCursor != null) setState(() => _dotUnderCursor = null);
+                _reportHoverOccurrence();
               },
               child: Listener(
                 // Also where nothing is painted: see [PartViewport.spaceCursor].

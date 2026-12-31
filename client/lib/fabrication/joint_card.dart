@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,12 +39,17 @@ class _JointCardState extends State<JointCard> {
   final LatestCall _call = LatestCall();
   List<JointOption>? _options;
 
+  CornerExtent? _extent;
+
   /// The answer [_options] go with.
   FabricationAnswer? _optionsOf;
   String? _error;
 
   /// Every change is made to the joints like this one, too.
   bool _alsoOthers = false;
+
+  final ScrollController _across = ScrollController();
+  double _tileWidth = 112;
 
   ViewCubeBasis? _view;
   Timer? _rest;
@@ -72,6 +78,7 @@ class _JointCardState extends State<JointCard> {
     widget.view?.removeListener(_turned);
     widget.keys.release(this);
     _rest?.cancel();
+    _across.dispose();
     super.dispose();
   }
 
@@ -88,6 +95,7 @@ class _JointCardState extends State<JointCard> {
         if (!mounted) return;
         setState(() {
           _options = options;
+          _extent = CornerExtent.of(options);
           _optionsOf = answer;
           _error = null;
         });
@@ -132,6 +140,11 @@ class _JointCardState extends State<JointCard> {
     if (options == null || options.length < 2 || tool.closing) return;
     final at = now == null ? 0 : options.indexOf(now) + by;
     _take(options[at % options.length]);
+    // The one the keys come to is to be seen.
+    if (!_across.hasClients) return;
+    final left = (at % options.length) * (_tileWidth + 8), seen = _across.position;
+    final to = seen.pixels.clamp(math.max(0.0, left + _tileWidth - seen.viewportDimension), math.max(0.0, left)).clamp(0.0, seen.maxScrollExtent).toDouble();
+    if (to != seen.pixels) unawaited(_across.animateTo(to, duration: const Duration(milliseconds: 150), curve: Curves.easeOut));
   }
 
   /// The joint as it is, as a choice: what a change of its order, radius or gap goes on from.
@@ -158,7 +171,6 @@ class _JointCardState extends State<JointCard> {
       for (final w in layout.answer.warnings)
         if (w.ends.any(joint.ends.contains)) w.message,
     };
-    final bounds = options == null ? null : boundsOfOptions(options);
     return FrameCard(
       key: const ValueKey('joint-card'),
       title: 'Joint of ${members.length} members',
@@ -176,22 +188,25 @@ class _JointCardState extends State<JointCard> {
                     TextButton(key: const ValueKey('joint-retry'), onPressed: () => unawaited(_load()), child: const Text('Try again')),
                   ]),
                 )
-              : ListView(
+              : LayoutBuilder(builder: (context, box) => ListView(
                   key: const ValueKey('joint-options'),
+                  controller: _across,
                   scrollDirection: Axis.horizontal,
                   children: [
                     for (final (i, o) in (options ?? const <JointOption>[]).indexed)
                       _OptionTile(
                         key: ValueKey('joint-option-$i'),
+                        // Three go side by side where they nearly do.
+                        width: _tileWidth = options!.length == 3 ? ((box.maxWidth - 16) / 3).clamp(90, 112) : 112,
                         words: layout.kindWords(joint, o.kind, o.order),
                         chosen: o == now,
                         warning: o.warnings.isNotEmpty,
                         tooltip: [for (final w in o.warnings) w.message].join('\n'),
                         onTap: open ? () => _take(o) : null,
-                        picture: CornerPicture(option: o, bounds: bounds, view: _view, members: members),
+                        picture: CornerPicture(option: o, extent: _extent, view: _view, members: members),
                       ),
                   ],
-                ),
+                )),
         ),
         for (final n in notes)
           Padding(
@@ -202,7 +217,7 @@ class _JointCardState extends State<JointCard> {
               Expanded(child: Text(n, style: small)),
             ]),
           ),
-        if (kind == 'through' && order != null && order.length > 2) ..._order(order, open),
+        if (kind == 'through' && order != null && order.length > 2) ..._order(order, members, open),
         const SizedBox(height: 10),
         Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (kind == 'bend')
@@ -259,7 +274,7 @@ class _JointCardState extends State<JointCard> {
     tool.change(next);
   }
 
-  List<Widget> _order(List<String> order, bool open) => [
+  List<Widget> _order(List<String> order, List<String> members, bool open) => [
         const SizedBox(height: 6),
         Text('Who runs through first: drag to change', style: Theme.of(context).textTheme.bodySmall),
         ReorderableListView(
@@ -282,6 +297,12 @@ class _JointCardState extends State<JointCard> {
                   height: 40,
                   child: Row(children: [
                     SizedBox(width: 24, child: Text('${i + 1}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                    Container(
+                      width: 14,
+                      height: 14,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(color: cornerColour(members, id), borderRadius: BorderRadius.circular(3)),
+                    ),
                     Expanded(child: Text(widget.layout.memberWords(id), overflow: TextOverflow.ellipsis)),
                     const Icon(Icons.drag_handle),
                   ]),
@@ -293,8 +314,9 @@ class _JointCardState extends State<JointCard> {
 }
 
 class _OptionTile extends StatelessWidget {
-  const _OptionTile({super.key, required this.words, required this.chosen, required this.warning, required this.tooltip, required this.onTap, required this.picture});
+  const _OptionTile({super.key, required this.width, required this.words, required this.chosen, required this.warning, required this.tooltip, required this.onTap, required this.picture});
 
+  final double width;
   final String words;
   final bool chosen;
   final bool warning;
@@ -322,7 +344,7 @@ class _OptionTile extends StatelessWidget {
             child: InkWell(
               onTap: onTap,
               child: SizedBox(
-                width: 112,
+                width: width,
                 child: Column(children: [
                   Expanded(
                     child: Stack(children: [

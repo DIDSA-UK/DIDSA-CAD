@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_scene/scene.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -10,21 +12,53 @@ import '../viewport3d/scene_preferences.dart';
 import '../viewport3d/view_cube.dart' show ViewCubeBasis;
 import 'fabrication_state.dart';
 
-/// All of [options] fits in it, so that their pictures are all of the same size.
-MeshBounds? boundsOfOptions(Iterable<JointOption> options) => boundsOfPoints([
+/// What all of the options take up, so that their pictures are all of the same size.
+class CornerExtent {
+  const CornerExtent._(this.points, this.bounds);
+
+  static CornerExtent? of(Iterable<JointOption> options) {
+    final points = [
       for (final o in options)
         for (final b in o.bodies) ...meshExtentPoints(b.mesh),
-    ]);
+    ];
+    final bounds = boundsOfPoints(points);
+    return bounds == null ? null : CornerExtent._(points, bounds);
+  }
 
-/// The colours of the members at a corner, in the order they come.
-const List<int> _colours = [0xFFE09A3C, 0xFF6F9BC8, 0xFF8DB36B, 0xFFB583C2, 0xFFC7B24E, 0xFF72B5AE];
+  final List<vm.Vector3> points;
+  final MeshBounds bounds;
+
+  /// [camera] is turned already; it is moved and set so that every point is in sight, in the middle, as large as [size] allows.
+  void frame(OrbitCamera camera, Size size) {
+    final center = bounds.center;
+    var left = double.infinity, right = -double.infinity, low = double.infinity, high = -double.infinity;
+    for (final p in points) {
+      final d = p - center, x = d.dot(camera.right), y = d.dot(camera.up);
+      left = math.min(left, x);
+      right = math.max(right, x);
+      low = math.min(low, y);
+      high = math.max(high, y);
+    }
+    camera
+      ..setZoomBoundsForRadius(bounds.boundingSphereRadius, center: center)
+      ..setTarget(center + camera.right * ((left + right) / 2) + camera.up * ((low + high) / 2))
+      ..isPerspective = false
+      ..distance = bounds.boundingSphereRadius * 4
+      ..halfHeight = 1.06 * math.max((high - low) / 2, (right - left) / 2 * size.height / size.width);
+  }
+}
+
+const List<Color> _colours = [Color(0xFFE09A3C), Color(0xFF6F9BC8), Color(0xFF8DB36B), Color(0xFFB583C2), Color(0xFFC7B24E), Color(0xFF72B5AE)];
+
+/// The colour that [member] has in the pictures of a corner of [members].
+Color cornerColour(List<String> members, String member) => _colours[math.max(0, members.indexOf(member)) % _colours.length];
 
 /// One way to make a corner, drawn by the renderer of the 3D view, from the side the user looks from.
 class CornerPicture extends StatefulWidget {
-  const CornerPicture({super.key, required this.option, required this.bounds, required this.view, required this.members});
+  const CornerPicture({super.key, required this.option, required this.extent, required this.view, required this.members});
 
   final JointOption option;
-  final MeshBounds? bounds;
+  final CornerExtent? extent;
 
   /// Null: from the usual corner.
   final ViewCubeBasis? view;
@@ -74,8 +108,7 @@ class _CornerPictureState extends State<CornerPicture> {
     for (final body in widget.option.bodies) {
       if (body.mesh.vertices.isEmpty) continue;
       // The second piece of a member cut in two is `<id>_2`.
-      final at = widget.members.indexOf(body.memberId.split('_').first);
-      final colour = Color(_colours[(at < 0 ? 0 : at) % _colours.length]);
+      final colour = cornerColour(widget.members, body.memberId.split('_').first);
       final material = PhysicallyBasedMaterial()
         ..baseColorFactor = vm.Vector4(colour.r, colour.g, colour.b, 1)
         ..roughnessFactor = 0.6
@@ -94,20 +127,20 @@ class _CornerPictureState extends State<CornerPicture> {
 
   @override
   Widget build(BuildContext context) {
-    final scene = _scene, bounds = widget.bounds;
+    final scene = _scene, extent = widget.extent;
     if (_noScene || widget.option.bodies.isEmpty) {
       return Center(child: Icon(_noScene ? Icons.image_not_supported_outlined : Icons.block, color: Theme.of(context).colorScheme.outline));
     }
-    if (scene == null || bounds == null) return const SizedBox.expand();
-    return RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _CornerPainter(scene, bounds, widget.view, _edges, widget.option)));
+    if (scene == null || extent == null) return const SizedBox.expand();
+    return RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _CornerPainter(scene, extent, widget.view, _edges, widget.option)));
   }
 }
 
 class _CornerPainter extends CustomPainter {
-  _CornerPainter(this.scene, this.bounds, this.view, this.edges, this.option);
+  _CornerPainter(this.scene, this.extent, this.view, this.edges, this.option);
 
   final Scene scene;
-  final MeshBounds bounds;
+  final CornerExtent extent;
   final ViewCubeBasis? view;
   final List<LineSegmentsGeometry> edges;
   final JointOption option;
@@ -115,12 +148,9 @@ class _CornerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final radius = bounds.boundingSphereRadius;
-    final camera = OrbitCamera()
-      ..setZoomBoundsForRadius(radius, center: bounds.center)
-      ..setTarget(bounds.center);
+    final camera = OrbitCamera();
     if (view case final view?) camera.orientation = OrbitCamera.orientationLookingFrom(view.back, vm.Vector3.zero(), view.up);
-    camera.frameRadius(radius * 0.8, size);
+    extent.frame(camera, size);
     // One and a half pixels wide.
     for (final e in edges) {
       e.width = 1.5 * 2 * camera.halfHeight / size.height;
@@ -133,5 +163,5 @@ class _CornerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CornerPainter old) =>
-      old.scene != scene || old.view != view || old.bounds.center != bounds.center || old.bounds.boundingSphereRadius != bounds.boundingSphereRadius || old.option != option;
+      old.scene != scene || old.view != view || old.extent != extent || old.option != option;
 }

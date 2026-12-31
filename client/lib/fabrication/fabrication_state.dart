@@ -346,6 +346,13 @@ class FabricationState extends _Json {
         members: {...members}..removeWhere((member, _) => memberIds.contains(member)),
       )._tidied();
 
+  /// The member that [line] is, or would be; null for an edge that is none.
+  String? memberOfLine(FrameLine line) {
+    if (line.bodyId == null) return line.memberId;
+    final source = sources.where((s) => s.lineKey == line.key).firstOrNull;
+    return source == null ? null : memberIdOf(source.id);
+  }
+
   FrameSource? wholeSourceOf(String sketchFeatureId) => sources.where((s) => s.sketchFeatureId == sketchFeatureId).firstOrNull;
 
   /// Takes every line of [sketch], also those drawn later. Lines of it that are members already keep the section they have.

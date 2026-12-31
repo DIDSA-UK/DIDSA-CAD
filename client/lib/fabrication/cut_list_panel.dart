@@ -287,7 +287,7 @@ class _CutListPanelState extends State<CutListPanel> {
       Wrap(spacing: 10, runSpacing: 10, children: [
         NumberBox(key: const ValueKey('bars-stock'), label: 'Bar length', value: buying.stockMm, above: 0, onChanged: (v) => model.setBuying(buying.copyWith(stockMm: v))),
         NumberBox(key: const ValueKey('bars-kerf'), label: 'Saw cut', value: buying.kerfMm, least: 0, width: 92, onChanged: (v) => model.setBuying(buying.copyWith(kerfMm: v))),
-        NumberBox(key: const ValueKey('bars-trim'), label: 'Trim each end', value: buying.trimMm, least: 0, onChanged: (v) => model.setBuying(buying.copyWith(trimMm: v))),
+        NumberBox(key: const ValueKey('bars-trim'), label: 'End trim', value: buying.trimMm, least: 0, onChanged: (v) => model.setBuying(buying.copyWith(trimMm: v))),
       ]),
       const SizedBox(height: 8),
       Text(

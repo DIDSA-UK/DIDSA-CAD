@@ -234,6 +234,7 @@ void main() {
     keys.previous!();
     await tester.pumpAndSettle();
     expect(stored().joints.single.kind, 'open');
+    expect(tester.getRect(_key('joint-option-2')).right, lessThanOrEqualTo(390), reason: 'the one the keys come to is in sight');
     await focus(tester, MemberFocus({_id('a')}));
     keys.next!();
     await tester.pumpAndSettle();
@@ -324,7 +325,7 @@ void main() {
   testWidgets('from a member to the joint at its end', (tester) async {
     await show(tester);
     await focus(tester, MemberFocus({_id('b')}));
-    expect(find.textContaining('Start: Mitre'), findsOneWidget);
+    expect(find.text('Start joint').hitTestable(), findsOneWidget);
     await tap(tester, 'member-joint-${(server.corners[1]['ends'] as List).join(',')}');
     expect(_key('joint-card'), findsOneWidget);
   });
