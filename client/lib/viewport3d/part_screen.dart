@@ -22602,7 +22602,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return true;
   }
 
-  /// The server's plain delete is only for the last feature of a part. What is built on the frame goes with it: that is asked first.
+  /// The server's plain delete is only for the last feature of a part. What is built on the frame goes with it, and another frame can lose
+  /// members: that is asked first.
   Future<bool> _deleteFabrication(String partId, String featureId) async {
     final going = await _api.previewCascadeDelete(partId, featureId);
     if (!mounted) return false;
@@ -22610,10 +22611,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       for (final (i, f) in _features.indexed)
         if (going.contains(f.id)) featureDisplayName(_features, i),
     ];
-    if (going.any((id) => id != featureId) && !await showCascadeDeleteDialog(context, names, notes: _framesLosingMembers({...going, featureId}))) {
-      return false;
-    }
+    final others = going.any((id) => id != featureId);
+    final notes = _framesLosingMembers({...going, featureId});
+    if ((others || notes.isNotEmpty) && !await showCascadeDeleteDialog(context, names, notes: notes)) return false;
     await _api.cascadeDeleteFeature(partId, featureId);
+    if (others && mounted) await _refreshAfterFeatureDelete();
     return true;
   }
 

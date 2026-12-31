@@ -295,7 +295,8 @@ void main() {
     final h = await begin(tester);
     await h.tapInView('s1', 'a');
     server.others.add({'type': 'fillet', 'id': 'f9', 'edge_refs': <Object>[], 'radius': 2.0, 'locked': false, 'produces': 'body'});
-    server.going['frame-1'] = ['frame-1', 'f9'];
+    server.sketches.add(_u());
+    server.going['frame-1'] = ['frame-1', 'f9', 's2'];
     await press(h, 'fabrication-done');
     await h.editRow('Fabrication 1');
     await h.until(() => _key('fabrication-panel').evaluate().isNotEmpty);
@@ -305,11 +306,33 @@ void main() {
     await h.settle();
     expect(_key('fabrication-panel'), findsOneWidget);
     expect(server.frames.frames, hasLength(1));
-    server.going.clear();
+    expect(h.viewport.sketchGeometries.keys, contains('s2'));
     await press(h, 'fabrication-done');
-    expect(_key('fabrication-panel'), findsNothing);
+    await tester.tap(find.text('Delete all'));
+    await h.until(() => _key('fabrication-panel').evaluate().isEmpty);
     expect(server.frames.frames, isEmpty);
-    expect(server.others, hasLength(1));
+    expect(server.others, isEmpty);
+    expect(h.viewport.sketchGeometries.keys, ['s1']);
+  });
+
+  testWidgets('an emptied frame that another frame stands on: Done says what that one loses', (tester) async {
+    final h = await begin(tester);
+    await h.tapInView('s1', 'a');
+    final first = FabricationState(server.frames.frames.values.single);
+    var n = 0;
+    server.frames.frames['frame-2'] = FabricationState.empty
+        .withLines([FrameLine.ofEdge(bodyId: 'frame-1#${memberIdOf('s1/a')}', edge: 3), const FrameLine.ofSketch(sketchFeatureId: 's1', lineId: 'b')],
+            first.sections.single.choice, () => 'n${n++}')
+        .json;
+    await press(h, 'fabrication-done');
+    await h.editRow('Fabrication 1');
+    await h.until(() => _key('fabrication-panel').evaluate().isNotEmpty);
+    await h.tapInView('s1', 'a');
+    await press(h, 'fabrication-done');
+    expect(find.textContaining('Fabrication 2 stays, but loses 1 of its 2 members'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await h.until(() => _key('fabrication-panel').evaluate().isEmpty);
+    expect(server.frames.frames.keys, ['frame-2']);
   });
 
   testWidgets('opened again: meshes that come late do not bring back a member that was tapped out', (tester) async {

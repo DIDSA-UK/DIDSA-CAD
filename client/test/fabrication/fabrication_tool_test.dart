@@ -12,6 +12,7 @@ import '../sketch3d/fake_sketch_http.dart' show json;
 import 'fake_fabrications.dart';
 
 final SectionChoice _tube = FabricationAnswer(recorded['one'] as Map<String, dynamic>).state.sections.single.choice;
+final SectionChoice _other = SectionChoice(SteelSection({..._tube.section.json, 'name': 'another'}), _tube.material);
 FrameLine _line(String id) => FrameLine.ofSketch(sketchFeatureId: 'sk', lineId: id);
 
 /// The tool on a fake server, with what it told `PartScreen`.
@@ -236,6 +237,36 @@ void main() {
       b.tool.change(b.tool.state.withWholeSketch((featureId: 'sk', sketchId: null), _tube, b.tool.newId));
       await b.tool.settled();
       expect(b.wanted, ['a']);
+    });
+
+    test('a whole sketch that is refused takes nothing tapped after it, and Undo and Redo do not empty the frame', () async {
+      for (final undoIt in [true, false]) {
+        b = _Bench()..tool.open('p', _tube);
+        b.tap('a');
+        await b.tool.settled();
+        final gate = Completer<void>();
+        b.server.before = (_) async {
+          b.server.before = null;
+          await gate.future;
+          return json({'detail': {'type': 'fabrication_failed'}}, 422);
+        };
+        b.tool.change(b.tool.state.withWholeSketch((featureId: 'sk', sketchId: null), _tube, b.tool.newId));
+        await Future<void>.delayed(Duration.zero);
+        if (undoIt) {
+          b.tool.undo();
+        } else {
+          b.tool.change(b.tool.state.withLines([const FrameLine.ofSketch(sketchFeatureId: 'other', lineId: 'c')], _other, b.tool.newId));
+        }
+        gate.complete();
+        await b.tool.settled();
+        expect(b.stored, undoIt ? ['a'] : ['a', 'c']);
+        expect(b.wanted, b.stored);
+        expect(b.tool.canRedo, isFalse);
+        if (undoIt) continue;
+        expect(b.tool.state.sectionByKey(b.tool.state.sources.last.section)!.choice, _other);
+        b.tool.undo();
+        expect(b.wanted, ['a']);
+      }
     });
 
     test('Done stays open when the last tap is refused; pressed again it goes', () async {

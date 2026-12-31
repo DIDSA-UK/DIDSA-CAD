@@ -90,6 +90,8 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **State outside `part_screen.dart`:** `fabrication_tool.dart` holds the frame as the user wants it, its Undo, and the one call that is on its way. What is tapped meanwhile goes in the next call. A line the server refuses goes out again with the reason, and out of Undo; without an answer the taps stay and the panel has "Try again". A frame whose making was never answered is looked for by its source ids, so it is not made twice or left behind.
 - **`fabrication_state.dart` keeps the JSON it read,** so fields it does not know go back as they came. Section `s1`, `s2`... are reused when equal and dropped when no line has them.
 - **While the tool is open the part's mesh leaves the frame out** and its members are drawn over it, as Wrap does; so a tap goes through a member to its line, and edges of the frame itself cannot be lines of it.
+- **Done on a frame without lines** deletes it. What is built on it goes with it, and another frame may lose members: that is asked first.
+- **A sketch that its Extrude hid** shows while a frame takes lines of it.
 - **Whole sketch** takes the only sketch in view at once, and is then "Take sketch out". With several, the next line tapped says which. A line taken out of a whole sketch goes in `except`; lines of it that already have another section keep it.
 - **A box takes the sketch lines in it,** and edges only when there is no such line: round a sketch on a body it would take both.
 - **Why a tap did nothing is said in the panel,** not in a bar at the bottom: that covered Done.

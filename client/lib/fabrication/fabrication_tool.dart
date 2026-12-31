@@ -243,25 +243,26 @@ class FabricationTool extends ChangeNotifier {
     _accepted = taken.state;
   }
 
-  /// Leaves out what the server will not have of [sent], here and in the history. What was tapped since then stays, and is sent next. When
-  /// there is nothing to leave out, back to what the server took last.
+  /// Leaves out what the server will not have of [sent], here and in the history. What was tapped since then stays, and is sent next.
   void _takeRefusal(FabricationRefused refused, FabricationState sent) {
     error = refused.message;
     final taken = {for (final s in _accepted.sources) s.id};
     final named = sent.sources.where((s) => s.id == refused.sourceId).toList();
     final bad = named.isNotEmpty ? named : [for (final s in sent.sources) if (!taken.contains(s.id)) s];
-    FabricationState without(FabricationState state) => bad.fold(state, (left, s) => left.withoutSource(s.id));
-    // A whole sketch took the place of its single lines, which are not to go with it.
-    final next = bad.any((s) => s.isWholeSketch) ? _state : without(_state);
-    if (next == sent) {
-      _state = _accepted;
-      _redo.clear();
-    } else {
-      _state = next;
+    final ids = {for (final s in bad) s.id};
+    if (bad.isNotEmpty && !bad.any((s) => s.isWholeSketch)) {
+      FabricationState without(FabricationState state) => ids.fold(state, (left, id) => left.withoutSource(id));
+      _state = without(_state);
       for (final history in [_undo, _redo]) {
         for (var i = 0; i < history.length; i++) {
           history[i] = without(history[i]);
         }
+      }
+    } else {
+      // A whole sketch took the place of its single lines, and a change to one names no source: back to what the server took last.
+      _state = _accepted.withChanges(sent, _state, not: ids);
+      for (final history in [_undo, _redo]) {
+        history.removeWhere((state) => state == sent || state.sources.any((s) => ids.contains(s.id)));
       }
     }
     // A step that changes nothing any more is no step.

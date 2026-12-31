@@ -320,6 +320,30 @@ class FabricationState extends _Json {
     ]);
   }
 
+  /// This with what was changed from [before] to [after], but nothing of the sources [not].
+  FabricationState withChanges(FabricationState before, FabricationState after, {Set<String> not = const {}}) {
+    final had = {for (final s in before.sources) s.id: s};
+    final has = {for (final s in after.sources) s.id};
+    var next = this;
+    for (final id in had.keys) {
+      if (!has.contains(id)) next = next.withoutSource(id);
+    }
+    for (final s in after.sources) {
+      if (s == had[s.id] || not.contains(s.id)) continue;
+      final (withIt, section) = next.withSection(after.sectionByKey(s.section)!.choice);
+      final all = withIt.sources;
+      final changed = FrameSource({...s.json, 'section': section});
+      final at = all.indexWhere((old) => old.id == s.id);
+      if (at < 0) {
+        all.add(changed);
+      } else {
+        all[at] = changed;
+      }
+      next = withIt._with(sources: all);
+    }
+    return next._tidied();
+  }
+
   /// Without anything of [sketch].
   FabricationState withoutSketch(FrameSketch sketch, {Iterable<String> memberIds = const []}) {
     final prefix = _lineKey(sketch.sketchId ?? sketch.featureId, '');
