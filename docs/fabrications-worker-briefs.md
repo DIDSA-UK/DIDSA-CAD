@@ -22,7 +22,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
 | **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | | Merged 31 Dec, #626 |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | | Merged 31 Dec, #628 |
-| **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged; beside H1 | PR #630 |
+| **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | | Merged 31 Dec, #630 |
 | **H1** | VR: the design table | Strongest, high | | DIDSA-VR | E merged | Started |
 | **H2** | VR: at true size in the room, and guests | Strongest, high | | DIDSA-VR | H1 merged | |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |
@@ -545,11 +545,11 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 **Fourth manager, 31 Dec 2026:** D2 is merged (#626) and E started; the owner authorised this manager to merge ("You are authorised to merge all PRs relating to the plan").
 
-E is merged (#628); the owner has not tried it yet. F and H1 are started.
+E is merged (#628); the owner has not tried it yet. F is merged (#630); H1 is running.
 
-**Next:** merge F and H1 when CI and both reviews pass, then H2, then the whole-plan review (a fresh manager) and the list of device checks. Then F and H after checking their briefs against E, the whole-plan review and the list of device checks. Not session I.
+**Next:** merge H1 when CI and both reviews pass, then H2, then the whole-plan review (a fresh manager) and the list of device checks. Then F and H after checking their briefs against E, the whole-plan review and the list of device checks. Not session I.
 
-**Also open, not blocking:** the owner was asked whether the AI's Fabrications group should be off by default, and has not answered. 13 stainless tubes drawn sharp (needs their PDFs). The bevel pair cancel test fails now and then (not this plan's).
+**Also open, not blocking:** the owner was asked whether the AI's Fabrications group should be off by default, and has not answered. 13 stainless tubes drawn sharp (needs their PDFs). The bevel pair cancel test fails now and then (not this plan's). So does the slicer test leastPlastic-bracket on arm64 (0.02 g; noted on #630).
 
 **The owner tried D, 31 Dec 2026,** in their words:
 1. "Reorganise features in the part lens start menu. 3d sketch should go with normal sketch. Fabrications seems badly located. Rethink the whole set of features and offer ideas." (Groups: `kFeatureGroups`, `feature_picker_sheet.dart`; the desktop ribbon: `_ribbonTabs`, `part_screen.dart`. A layout has been proposed to them; waiting for their choice.)
