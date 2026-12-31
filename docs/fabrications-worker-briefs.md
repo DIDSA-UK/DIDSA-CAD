@@ -14,9 +14,9 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Merged 30 Dec, #609 |
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Merged 31 Dec, #610 |
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Merged 31 Dec, #612 |
-| **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | PR open, #616 |
-| **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
-| **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | |
+| **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | Merged 31 Dec, #616 |
+| **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | Started 31 Dec |
+| **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | Started 31 Dec |
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | |
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | |
@@ -336,6 +336,7 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 4. **Copies made by Mirror and Pattern:** `PartBodies` (`part_bodies.py`) remembers which body each copy was made from, kept through its copy constructor as `sketches_3d` is; filled where they are made (`extrude.py`: Mirror 2830-2853, Pattern 3060-3100, Move Body with `make_copy` 2936; a single copy has the feature's bare id). A copy of a member then has its material (mass, STEP) and is counted, a mirrored one under the key of its mirror image. **Count one for each member and copy, not for each body:** a member that a later cut has split has several bodies, and so has its copy. `not_counted`: copies that were joined with something else, by feature, with how many.
 5. The two calls. CSV: commas, quotes where needed, UTF-8 with a mark so that Excel reads it; angles and lengths to 0.1. A name that starts with `=`, `+`, `-` or `@` is written so that a spreadsheet does not run it.
 6. `api_features`: `cut_list`.
+7. **316L density** (B's follow-up, put here to save a PR): stainless 316L / 1.4404 from 7.96 to 8.0, which B derived from Aalco's masses. Find a named source (EN 10088-1, from memory only so far); if none says 8.0 for 316L, change nothing and say so. Change it in `backend/app/sections/materials.py`, `backend/tests/data/section_materials.json`, `client/lib/materials/material_seed_data.dart`, `MASS_DENSITIES` in `backend/tests/test_sections.py`, `backend/app/sections/data/README.md` and `tools/section_tables.py` (`grep -n 7.96`; do not run the script, which needs PDFs). No migration for installs that already have 7.96.
 
 **From A (#609):** use `shape_key` and `mirror_key` as `build.py` gives them. They come from where the fibres of a piece begin and end, not from the solid's corners.
 
@@ -374,6 +375,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 8. Taking out the last member leaves an empty frame; Done with an empty frame deletes the feature. Cancel puts everything back; closing the app half way leaves a frame that opens. **Open again** from the tree to go on. A lost line shows in the panel with "Take out". When a sketch is closed that a frame takes whole, send the state back if `unsaved_up`.
 9. **Names:** members by the server's `name`, in the tree, the pickers, measure and the materials. In the tree a fabrication's bodies are one group that opens, with their number.
 10. A frame of 200 members stays smooth to orbit: measure the time of a frame, and what a tap costs.
+
+**From C (#616):** read the scope's "As built (C)". A body-edge source has `way` in answers: send it back or leave it out. Deleting one sketch of a frame that uses several keeps the frame (`line_lost`), but the list shown before a delete does not say the frame will lose members: **make it say so.**
 
 **From B (#610):** IPE, HEA, HEB, UPE and UPN have no `common` size, so "the common ones first" must cope with none. Materials are named per family, not per size. Stainless UPE is a family of its own (`ss_upe`).
 
@@ -490,10 +493,13 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 ## Not yet briefed
 
 - **I, end caps, gussets, base plates; American and aluminium sections:** waits for the owner to have used the first release. Caps, gussets and plates are bodies of the same feature with ids of their own, so the state gets a list `extras`; nothing before it needs to change.
+- **B follow-up** (316L's density is in brief L): 13 stainless SHS/RHS (100x100x6, 120x120x6, 150x150x5/8/10, 200x200x5/6/8/10, 150x100x8, 200x100x5/10, 250x150x8) are drawn sharp but their masses fit rounded corners: take the Blue Book cold formed rule in `tools/section_tables.py`, say it is an assumption, drop them from `section_mass_exceptions.json` and correct that group's reason. It needs the publishers' PDFs attached again by the owner.
 
 ## Hand-over
 
 **31 Dec 2026, about 01:10 UTC, second manager to third.** P (#606), A (#609), M (#612) and B (#610) are merged. **Nothing is in flight.**
+
+**Third manager, 31 Dec:** C merged (#616). L and D started. The owner: "You are authorised to merge PRs related to the fabrications plan", then "Carry on. I'll check in in the morning."
 
 **Next:** start C (strongest model, high effort; C gets a second full review in a fresh session before it is merged). Then L and D, as the table says.
 
@@ -502,6 +508,7 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 **The owner owes:** the leave to merge, in the new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
 
 **For the stage review:**
+- C (#616, "Second review" in the PR): a member whose line is deleted, carrying a plane with a sketch on it, makes `/mesh` 422 for the whole part until the plane is deleted (as for any lost sketch plane). One rare mirror case can show another section's name and material.
 - A: round tube coped onto round is up to 40% over the speed goal.
 - B: UPN root and toe radii in the data are whole millimetres where `tf` is 7.5, 8.5, 10.5: check whether the publisher or the script rounded. 113 sizes are off their published kg/m (listed in `backend/tests/data/section_mass_exceptions.json`; stainless tube and angle by up to 8%), and the catalogue keeps the published figure. B's last fix commit, `0b62033`, was not reviewed again.
 - M: the assembly mesh and VR's glb still mesh everything each time. A single body over 150,000 triangles and edge segments is sometimes sent again in full (left on purpose).
