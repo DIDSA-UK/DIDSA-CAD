@@ -75,7 +75,7 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **An edge's start and end go by where they are,** not by the kernel's direction, which can turn round when the body is built another way. An edge is sent by its number, and a source that had an edge keeps that one, wherever its number has gone; so **a source whose edge is changed needs a new `id`.**
 - **`anchor: "origin"`** on a section without one is the middle.
 - **"Heavier" in the usual order goes by the section's material,** not by one given to the body or the part.
-- **`joint-options` also gives `ends`:** those that a choice for it must name (none if no one choice gives it). The list is empty when the ends sent do not meet any more. A way that the kernel cannot build is left out.
+- **`joint-options` also gives `ends`:** those that a choice for it must name (none if no one choice gives it). The list is empty when the ends sent do not meet any more. A way that the kernel cannot build is left out; the one in use stays, without `bodies` and with the warning `not_built`.
 - **Two flat faces in one plane are made one** as for every body, once for each shape that members share.
 - **A copy of a member made by a Mirror or Pattern feature** has neither the section's name nor its material; the part's material counts for it.
 - **Deleting a sketch takes the whole fabrication with it,** as it does for every other feature, also when other sketches are in the same one. The usual list of what else goes says so first.

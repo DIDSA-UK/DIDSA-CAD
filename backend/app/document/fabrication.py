@@ -344,16 +344,17 @@ def section_of_body(part: Part, body_id: str) -> UsedSection | None:
     if len(keys) == 1:
         return state.used(*keys)
     for source in reversed(state.sources):
-        if _takes(part, source, member):
+        if member in members_of(part, source):
             return state.used(source.section)
     return None
 
 
-def _takes(part: Part, source: Source, member: str) -> bool:
+def members_of(part: Part, source: Source) -> set[str]:
+    """The members it has when all is well. Told without a place for any of them, so also of a sketch whose plane is gone."""
     if source.line is not None:
         if source.line.edge_ref is not None:
-            return member_id(source.id) == member
-        return member_id("/".join(map(str, _sketch_of_line(part, source.line)))) == member
+            return {member_id(source.id)}
+        return {member_id("/".join(map(str, _sketch_of_line(part, source.line))))}
     feature = part.get_feature(source.sketch_feature_id)
     if isinstance(feature, Sketch3DFeature):
         line_ids = [line.id for line in feature.state.lines if not line.construction]
@@ -361,7 +362,7 @@ def _takes(part: Part, source: Source, member: str) -> bool:
         sketch = all_sketches().get(getattr(feature, "sketch_id", None))
         drawn = _drawn_lines(sketch.expand_pattern_and_mirror_instances()) if sketch is not None else ()
         line_ids = [line_id for line_id, _, construction in drawn if not construction]
-    return any(line_id not in source.excepted and member_id(f"{source.sketch_feature_id}/{line_id}") == member for line_id in line_ids)
+    return {member_id(f"{source.sketch_feature_id}/{line_id}") for line_id in line_ids if line_id not in source.excepted}
 
 
 def section_material(part: Part, body_id: str) -> MaterialAssignment | None:

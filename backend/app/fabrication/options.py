@@ -38,7 +38,7 @@ def joint_options(
     """`ends`: those of a joint in the answer for the same lines and choices. None if there is no such joint any more. Where two members can
     run through, both ways round are given; where more can, the order in force or else the usual one. All of these name every end that is
     there; if the corner is now made in a way that none of them gives (a choice for some of its ends), that way comes first. One that the kernel
-    cannot build is left out."""
+    cannot build is left out, but for the one in force: it has no bodies then, and a note."""
     # All the lines: whether a bend has room is also for members that are not at this corner.
     present = lay_out(lines, choices, gap)
     now = _joint(present, ends)
@@ -60,16 +60,15 @@ def joint_options(
                 continue
             place = layout.joints.index(made)
             in_force = (made.kind, made.order, made.radius) == (now.kind, now.order, now.radius) and _cuts(layout, place) == cuts_now
-            if (corner := _corner_or_none(layout, place)) is None:
+            bodies, notes = _picture(layout, place)
+            if not bodies and not in_force:
                 continue
-            bodies, notes = corner
             options.append(Option(made.ends, made.kind, made.order, made.radius, in_force, notes, bodies))
     if not any(option.in_force for option in options):
         choice = choice_for(set(now.ends), choices) if now.chosen else None
         named_ends = tuple(end for end in now.ends if choice and end in choice.ends)
-        if (corner := _corner_or_none(present, present.joints.index(now))) is not None:
-            bodies, notes = corner
-            options.insert(0, Option(named_ends, now.kind, now.order, now.radius, True, notes, bodies))
+        bodies, notes = _picture(present, present.joints.index(now))
+        options.insert(0, Option(named_ends, now.kind, now.order, now.radius, True, notes, bodies))
     return options
 
 
@@ -87,12 +86,14 @@ def _joint(layout: Layout, ends: Sequence[str]) -> Joint | None:
     return next((joint for joint in layout.joints if set(joint.ends) == set(ends)), None)
 
 
-def _corner_or_none(layout: Layout, joint: int) -> tuple[list[tuple[str, TopoDS_Shape]], list[Note]] | None:
+def _picture(layout: Layout, joint: int) -> tuple[list[tuple[str, TopoDS_Shape]], list[Note]]:
+    """`_corner`, with no bodies when the kernel cannot build it."""
     try:
         return _corner(layout, joint)
     except BUILD_ERRORS:
         logger.exception("One way to make a corner could not be built")
-        return None
+        ends = layout.joints[joint].ends
+        return [], [Note("not_built", "This corner could not be built", tuple(dict.fromkeys(end.rpartition(":")[0] for end in ends)), ends)]
 
 
 def _corner(layout: Layout, joint: int) -> tuple[list[tuple[str, TopoDS_Shape]], list[Note]]:

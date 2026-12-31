@@ -455,11 +455,15 @@ def test_up_is_kept_while_a_whole_sketch_cannot_be_read(monkeypatch):
     part_id = new_part()
     sketch, frame = portal(part_id, sections=(RHS,))
     edited(part_id, sketch, {"op": "move", "points": {"a": [0, 0, 800]}})  # its own default would be another now
+    other = new_sketch_3d(part_id, *steps({"a": (0, 0, 900), "b": (900, 0, 900)}, {"ab": "ab"}))
     before = got(part_id, frame)
+    more = changed(part_id, frame, sources=[whole(sketch), whole(other, id="other")])
+    assert mid(other, "ab") in more["state"]["members"]
     with monkeypatch.context() as broken:
         broken.setattr(fabrication, "_read_sketch", lambda *_: fabrication.NO_PLACE)
         now = ok(put(part_id, frame, state(whole(sketch), sections=(RHS,), gap=1)), 200)
         assert codes(now) == ["line_lost"] and now["members"] == []
+        assert now["state"]["members"].keys() == before["state"]["members"].keys()  # and not the one whose source was taken out
     now = got(part_id, frame)
     assert [m["up"] for m in now["members"]] == [m["up"] for m in before["members"]] and now["unsaved_up"] is False
 
@@ -725,8 +729,12 @@ def test_a_way_to_make_a_corner_that_cannot_be_built_is_left_out(monkeypatch):
         return build(layout)
 
     monkeypatch.setattr(options, "built_shapes", fails)
-    for broken, left in ((("mitre",), {"through", "open"}), (("through",), {"mitre", "open"}), (("mitre", "through", "open"), set())):
-        assert {o["kind"] for o in ask()} == left
+    kinds = lambda ways: {o["kind"]: (o["chosen"], bool(o["bodies"]), [w["code"] for w in o["warnings"]]) for o in ways}  # noqa: E731
+    fine, now = (False, True, []), (True, True, [])
+    broken = ("mitre",)
+    assert kinds(ask()) == {"through": now, "open": fine}
+    broken = ("through",)  # the one in use is still there, without a picture
+    assert kinds(ask()) == {"mitre": fine, "through": (True, False, ["not_built"]), "open": fine}
     assert got(part_id, frame) == frame
 
 
@@ -742,7 +750,8 @@ def test_a_frame_that_cannot_be_built_can_still_be_read_and_changed(monkeypatch)
         now = changed(part_id, frame, gap=1)
         assert codes(now) == ["not_built"] and now["members"] == [] and bodies(part_id) == {}
         ends = frame["joints"][0]["ends"]
-        assert ok(client.post(url(part_id, frame, "/joint-options"), json={"ends": ends}), 200) == []
+        ways = ok(client.post(url(part_id, frame, "/joint-options"), json={"ends": ends}), 200)
+        assert {"mitre", "open"} <= {o["kind"] for o in ways} and all(o["bodies"] for o in ways)  # so the corner can be put right
         assert refused(post(part_id, state(whole(sketch), gap=7)))["type"] == "fabrication_failed"
     assert ok(put(part_id, frame, frame["state"]), 200) == frame
 

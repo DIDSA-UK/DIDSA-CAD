@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import logging
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -19,6 +20,8 @@ from app.document.fabrication import (
     Read,
     body_id_of,
     made_frame,
+    members_of,
+    read_lines,
     with_steady_ids,
 )
 from app.document.feature_insert import takes_insert_before
@@ -40,13 +43,15 @@ from app.document.schemas import (
 )
 from app.document.store import get_part_or_404
 from app.document.subshape_identity import bodies_before_feature
-from app.fabrication.build import Fabrication, Member
+from app.fabrication.build import BUILD_ERRORS, Fabrication, Member
 from app.fabrication.layout import Note
 from app.fabrication.options import joint_options
 from app.fabrication.placement import resolve_up
 from app.fabrication.state import FabricationState, InvalidState, MemberChoice, state_from_dict, state_to_dict
 from app.sections.check import check_dims
 from app.sketch.models import SketchEntityType
+
+logger = logging.getLogger(__name__)
 
 fabrication_router = APIRouter()
 
@@ -108,11 +113,12 @@ def _with_stored_ups(state: FabricationState, stored: FabricationState) -> Fabri
     return dataclasses.replace(state, members={**state.members, **members})
 
 
-def _without_strangers(state: FabricationState, sent: FabricationState, read: Read) -> FabricationState:
+def _without_strangers(part: Part, state: FabricationState, sent: FabricationState, read: Read) -> FabricationState:
     """Without what `_with_stored_ups` added for members that this state does not have: an old state put back is that state again."""
-    if any(member is None for _, member, _ in read.lost):  # a whole sketch that cannot be read: nobody knows whose the others are
-        return state
     here = {line.id for line in read.lines} | {member for _, member, _ in read.lost} | set(sent.members)
+    for index, member, _ in read.lost:
+        if member is None:  # a whole sketch whose plane is gone, say: its lines are still known
+            here |= members_of(part, state.sources[index])
     return dataclasses.replace(state, members={member: choice for member, choice in state.members.items() if member in here})
 
 
@@ -241,7 +247,7 @@ def put_fabrication_state(part_id: str, feature_id: str, payload: FabricationSta
         line = state.sources[index].line
         if why == NOT_STRAIGHT and line.edge_ref.signature is None:  # not one that it had, and that was straight then
             raise _refusal("not_a_straight_line", source_id=state.sources[index].id)
-    candidate.state = read.with_ups(_without_strangers(state, sent, read))
+    candidate.state = read.with_ups(_without_strangers(edited, state, sent, read))
     if payload.dry_run:
         request.state.document_unchanged = True  # for `SessionHooks`
         return _response(edited, candidate, dataclasses.replace(read, unsaved_up=frozenset()), frame)
@@ -258,9 +264,12 @@ def post_joint_options(part_id: str, feature_id: str, payload: FabricationJointO
     changes nothing (`app.session_hooks._NON_MUTATING`)."""
     part = get_part_or_404(part_id)
     feature = _get_fabrication_feature_or_404(part, feature_id)
-    read, frame = made_frame(part, feature.state, _bodies_before(part, feature))
-    if not frame.joints:  # also when it could not be built
-        return Response("[]", media_type="application/json")
+    lines = read_lines(part, feature.state, _bodies_before(part, feature), frozenset()).lines
+    try:
+        found = joint_options(lines, feature.state.joints, feature.state.gap, payload.ends)
+    except BUILD_ERRORS:
+        logger.exception("The ways to make a corner could not be worked out")
+        found = []
     options = [
         FabricationJointOption(
             ends=list(option.ends),
@@ -271,7 +280,7 @@ def post_joint_options(part_id: str, feature_id: str, payload: FabricationJointO
             warnings=[_warning(note) for note in option.notes],
             bodies=[FabricationOptionBody(member_id=member, mesh=keyed_mesh(shape, DEFAULT_MESH_QUALITY)[1]) for member, shape in option.bodies],
         )
-        for option in joint_options(read.lines, feature.state.joints, feature.state.gap, payload.ends)
+        for option in found
     ]
     # As `router._part_mesh_response` does: by FastAPI every number would be copied first, and the lists of the mesh cache warned of.
     return Response(_OPTIONS.dump_json(options, warnings=False), media_type="application/json")
