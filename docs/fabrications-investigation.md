@@ -114,6 +114,19 @@ no line has lost its length, and no corner has turned over; what is implied and 
 
 **So the slow part is not the joints but the picture.** It is the same for any part with many bodies, and it is session M of the plan.
 
+**After session M** (`mesh_cache.py`, `mesh.changed`), the same trial, before and after on one machine (the app asks by `POST .../mesh`):
+
+| Asked | Before | After |
+|---|---|---|
+| 200 members, everything | 4.5 s, 22 MB | 1 to 2 s, 22 MB (10 shapes meshed instead of 200) |
+| Nothing changed | 4.5 s, 22 MB | 0.02 s, 34 KB |
+| **One of the 200 changed** (the aim: 0.3 s, 200 KB) | 4.5 s, 22 MB | **0.04 s, 145 KB** |
+| A plate with 1600 holes and a small body: the first time | 16 s, 42 MB | 15 s, 42 MB |
+| The same, the small one changed | 9 s, 42 MB | 0.03 s, 111 KB |
+
+**What is left is not the picture:** when a feature with 200 bodies is built again, `_unify_same_domain` (`extrude.py`) checks and tidies each of them, about 2 s in all, also those that did not change and copies of one shape.
+It is part of the call that changes the feature, not of `/mesh`. With the plate it is 9 s. Not timed: the Pi (`backend/tests/bench_mesh_changed.py`).
+
 Several endless half spaces in one cut leave nothing at all: blocks of a sensible size do not.
 
 **Built on 30 Dec 2026** (session A, `backend/app/fabrication/`). Measured with `fabrications-trials/speed.py`, nothing remembered, on that session's machine:

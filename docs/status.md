@@ -5101,3 +5101,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Cuts are worked out from lines and outlines alone (`joints.py`); the kernel only makes pieces it has not made before (`build.py`), and equal ones share a shape.
 - Speeds: `docs/fabrications-investigation.md`, 3.3. Round tube coped onto round posts is a little over the goal.
 - Tests: `test_fabrication_shapes.py`, `test_fabrication_joints.py`. Open: the Pi (one command, in 3.3); the feature and its API (session C).
+
+## 2026-12-30 — Only bodies that changed are meshed and sent (`docs/fabrications-worker-briefs.md`, session M)
+
+- Server: `mesh_cache.py` keeps meshes by shape, quality and place (one shape in many places is meshed once). Every body of `GET` and `POST /parts/{id}/mesh` has a `mesh_key`; `POST` with `known` leaves out those meshes. `mesh.changed`.
+- `POST .../mesh` changes no revision and takes no lock (`session_hooks.py`). The assembly mesh and VR's glb are as before.
+- App: `getPartMesh` keeps the meshes of its last answers, the older ones up to a size (`part_mesh_store.dart`); an unchanged body has the same `MeshDto`, and the viewport keeps its geometry.
+- One of 200 bodies changed: 4.5 s and 22 MB before, 0.04 s and 145 KB now (investigation, 3.3). Tests: `test_mesh_cache.py`, `part_mesh_changed_test.dart`.
+- Open: the Pi (`backend/tests/bench_mesh_changed.py` has the command), a phone; `_unify_same_domain` takes 2 s for 200 bodies each time their feature is built again.
