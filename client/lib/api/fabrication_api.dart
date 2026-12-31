@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../config.dart';
+import '../fabrication/cut_list.dart';
 import '../fabrication/fabrication_state.dart';
 import '../fabrication/section_catalogue.dart';
 import 'document_api_client.dart' show InsertBeforeClient;
@@ -11,7 +13,7 @@ import 'sketch_api_client.dart' show ApiException, decodeOrUnreadable;
 
 /// The outline of a section, for its drawing: closed loops of lines and arcs in mm, the middle of its box at 0,0, y up.
 class SectionOutline {
-  const SectionOutline({required this.loops, required this.kgPerMSteel});
+  const SectionOutline({required this.loops, required this.kgPerMSteel, required this.centroid, required this.anchors});
 
   factory SectionOutline.fromJson(Map<String, dynamic> json) {
     vm.Vector2 point(Object? v) => vm.Vector2(((v as List)[0] as num).toDouble(), (v[1] as num).toDouble());
@@ -24,6 +26,8 @@ class SectionOutline {
           ],
       ],
       kgPerMSteel: (json['kg_m_steel'] as num).toDouble(),
+      centroid: point(json['centroid']),
+      anchors: {for (final e in (json['anchors'] as Map).entries) e.key as String: point(e.value)},
     );
   }
 
@@ -32,6 +36,10 @@ class SectionOutline {
 
   /// At 7850 kg/m³.
   final double kgPerMSteel;
+  final vm.Vector2 centroid;
+
+  /// Where the line can run: `1` to `9`, `centroid`.
+  final Map<String, vm.Vector2> anchors;
 }
 
 /// The server refused a fabrication or a section (422). Nothing was saved.
@@ -47,6 +55,7 @@ class FabricationRefused extends ApiException {
     'no_lines',
     'line_missing',
     'fabrication_failed',
+    'cut_list_failed',
   };
 
   String get type => detailType!;
@@ -63,6 +72,7 @@ class FabricationRefused extends ApiException {
         'no_lines' => 'A frame needs a line',
         'line_missing' => 'That line is not in the part at this point of its history',
         'fabrication_failed' => 'The server could not make a member there',
+        'cut_list_failed' => 'The part can not be built, so there is no cut list',
         _ => 'The server refused it',
       };
 }
@@ -95,9 +105,31 @@ class FabricationApi {
   Future<FabricationAnswer> get(String partId, String featureId) =>
       _send(() => _http.get(_uri(partId, _feature(featureId)), headers: _headers), _answer);
 
-  /// Puts a whole fabrication in the place of the one that is there: how it is changed, and how Undo and Cancel work.
+  /// Puts a whole fabrication in the place of the one that is there: how it is changed, and how Undo and Cancel work. The answer has no
+  /// numbers of the cut list: they would cost a build of all that comes after the frame, at every tap.
   Future<FabricationAnswer> putState(String partId, String featureId, FabricationState state) => _send(
-      () => _http.put(_uri(partId, _feature(featureId, '/state')), headers: _headers, body: jsonEncode({'state': state.json})), _answer);
+      () => _http.put(_uri(partId, _feature(featureId, '/state')),
+          headers: _headers, body: jsonEncode({'state': state.json, 'numbered': false})),
+      _answer);
+
+  /// The ways to make the corner where [ends] meet. None when they do not meet any more.
+  Future<List<JointOption>> jointOptions(String partId, String featureId, List<String> ends) => _send(
+      () => _http.post(_uri(partId, _feature(featureId, '/joint-options')), headers: _headers, body: jsonEncode({'ends': ends})),
+      (body) => [for (final o in body as List) JointOption(o as Map<String, dynamic>)]);
+
+  static Uri _cutList(String partId, [String rest = '']) =>
+      Uri.parse('${ApiConfig.baseUrl}/document/parts/${Uri.encodeComponent(partId)}/cut-list$rest');
+
+  /// Over every fabrication of the part.
+  Future<CutList> cutList(String partId, BuyingSettings buying) => _send(
+      () => _http.post(_cutList(partId), headers: _headers, body: jsonEncode(buying.toJson())),
+      (body) => CutList.fromJson(body as Map<String, dynamic>));
+
+  /// The same as a CSV file, ready to be saved.
+  Future<Uint8List> cutListFile(String partId, BuyingSettings buying) async {
+    final response = await _asked(() => _http.post(_cutList(partId, '.csv'), headers: _headers, body: jsonEncode(buying.toJson())));
+    return response.bodyBytes;
+  }
 
   SectionCatalogue? _catalogue;
   String? _catalogueFrom;
@@ -122,6 +154,11 @@ class FabricationApi {
   void close() => _http.close();
 
   Future<T> _send<T>(Future<http.Response> Function() request, T Function(Object? body) read) async {
+    final response = await _asked(request);
+    return decodeOrUnreadable(response.body, read, name: 'FabricationApi', statusCode: response.statusCode);
+  }
+
+  static Future<http.Response> _asked(Future<http.Response> Function() request) async {
     final http.Response response;
     try {
       response = await request().timeout(ApiConfig.documentRequestTimeout);
@@ -129,7 +166,7 @@ class FabricationApi {
       throw ApiException('Could not reach the server: $e');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) throw _errorOf(response);
-    return decodeOrUnreadable(response.body, read, name: 'FabricationApi', statusCode: response.statusCode);
+    return response;
   }
 
   static ApiException _errorOf(http.Response response) {

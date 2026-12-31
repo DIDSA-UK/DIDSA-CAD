@@ -526,3 +526,21 @@ def test_a_part_that_cannot_be_built_has_no_cut_list(monkeypatch, error):
         assert client.post(f"/document/parts/{part_id}/{call}", json={}).status_code == 422
     answer = ok(client.get(f"/document/parts/{part_id}/fabrication-features/{frame['id']}"), 200)
     assert [m["item"] for m in answer["members"]] == [None] * 3
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_change_without_the_numbers_does_not_build_the_part(monkeypatch, dry_run):
+    from app.document import fabrication_routes
+
+    part_id = new_part()
+    _, frame = made(part_id, *steps(*TABLE))
+    asked = []
+    numbers = fabrication_routes.item_numbers
+    monkeypatch.setattr(fabrication_routes, "item_numbers", lambda *args: asked.append(1) or numbers(*args))
+    url = f"/document/parts/{part_id}/fabrication-features/{frame['id']}/state"
+    change = {"state": frame["state"] | {"gap": 1.0}, "dry_run": dry_run}
+    bare = ok(client.put(url, json=change | {"numbered": False}), 200)
+    assert {m["item"] for m in bare["members"]} == {None} and not asked
+    with_them = ok(client.put(url, json=change), 200)
+    assert asked and {m["item"] for m in with_them["members"]} == {1, 2, 3}
+    assert [m | {"item": None} for m in with_them["members"]] == bare["members"]

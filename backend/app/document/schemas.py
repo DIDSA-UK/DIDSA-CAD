@@ -1540,10 +1540,12 @@ class FabricationFeatureCreate(BaseModel):
 
 
 class FabricationStateUpdate(BaseModel):
-    """The whole state, every time. `dry_run`: the answer it would get, and nothing is changed."""
+    """The whole state, every time. `dry_run`: the answer it would get, and nothing is changed. `numbered`: with the `item` of each member, for
+    which the whole Part is built; a client that sends a change with every tap does without."""
 
     state: FabricationStateSchema
     dry_run: bool = False
+    numbered: bool = True
 
 
 class FabricationEndResponse(BaseModel):
@@ -1557,7 +1559,7 @@ class FabricationEndResponse(BaseModel):
 class FabricationMemberResponse(BaseModel):
     """One body. `line_ids`: the member ids of its lines, several for a bent piece. `section`: its key in the state. `start` and `end`: on the
     middle line of the section. `up`: the one in use, which is not the stored one of a member that is `turned_over`. `mass_kg`: null without
-    a material. `item`: its number in the cut list."""
+    a material. `item`: its number in the cut list; null, too, when that was not asked for."""
 
     id: str
     line_ids: list[str]

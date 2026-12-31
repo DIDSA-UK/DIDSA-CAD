@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'find_field.dart';
+import 'find_words.dart';
 import 'svg_icon.dart';
 import '../layout/adaptive_sheet.dart';
+import '../layout/layout_mode.dart';
 
 /// Actions available from the "Add" FAB's second-level Feature picker.
 /// [extrude], (C3) [plane], (on-device feedback) [fillet], (Prompt E)
@@ -85,7 +88,7 @@ enum FeaturePickerAction {
 /// Feature entry offers - same drag-handle/rounded-top-corner shape as
 /// [showPlaneContextSheet], so both Stage 19b fly-ups feel consistent.
 ///
-/// The [recent] ones are a row at the top. Under it [kFeatureGroups], each a section that opens (all closed at first: open, they are more
+/// A search field at the top looks through all of them. The [recent] ones are a row under it. Under it [kFeatureGroups], each a section that opens (all closed at first: open, they are more
 /// rows than fit most screens), in two columns that scroll on their own, so opening one in a column does not move the other's.
 ///
 /// [offered]: whether the server lists a feature; an entry that [FeatureEntrySpec.needs] one it does not list is left out.
@@ -105,8 +108,31 @@ Future<FeaturePickerAction?> showFeaturePickerSheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
     ),
-    builder: (context) {
-      final columnAreaHeight = MediaQuery.sizeOf(context).height * 0.6;
+    builder: (context) => _FeaturePicker(offered: offered, recent: recent),
+  );
+}
+
+class _FeaturePicker extends StatefulWidget {
+  const _FeaturePicker({required this.offered, required this.recent});
+
+  final bool Function(String feature)? offered;
+  final List<FeaturePickerAction> recent;
+
+  @override
+  State<_FeaturePicker> createState() => _FeaturePickerState();
+}
+
+class _FeaturePickerState extends State<_FeaturePicker> {
+  String _typed = '';
+
+  @override
+  Widget build(BuildContext context) {
+      final offered = widget.offered, recent = widget.recent;
+      final desktop = LayoutModeScope.isDesktop(context);
+      final keyboard = desktop ? 0.0 : MediaQuery.viewInsetsOf(context).bottom;
+      final columnAreaHeight = (MediaQuery.sizeOf(context).height - keyboard) * 0.6;
+      final searching = _typed.trim().isNotEmpty;
+      final found = searching ? featuresFound(_typed, offered ?? (_) => false) : const <FeatureEntrySpec>[];
       final lately = recentFeatureEntries(recent, offered ?? (_) => false);
       Widget column(List<FeatureGroupSpec> groups) => Expanded(
             child: SingleChildScrollView(
@@ -119,7 +145,9 @@ Future<FeaturePickerAction?> showFeaturePickerSheet(
               ),
             ),
           );
-      return SafeArea(
+      return Padding(
+        padding: EdgeInsets.only(bottom: keyboard),
+        child: SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -127,12 +155,24 @@ Future<FeaturePickerAction?> showFeaturePickerSheet(
               padding: EdgeInsets.only(top: 8),
               child: _DragHandle(),
             ),
-            if (lately.isNotEmpty) _RecentRow(entries: lately),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: FindField(
+                key: const ValueKey('picker-find'),
+                hint: 'Search features',
+                autofocus: desktop, // On a phone the keyboard would hide the list.
+                onChanged: (typed) => setState(() => _typed = typed),
+                onSubmitted: () {
+                  if (found.isNotEmpty) Navigator.of(context).pop(found.first.action);
+                },
+              ),
+            ),
+            if (lately.isNotEmpty && !searching) _RecentRow(entries: lately),
             // On a low screen it gives way to the row above.
             Flexible(
               child: SizedBox(
                 height: columnAreaHeight,
-                child: Row(
+                child: searching ? _Found(entries: found, typed: _typed) : Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     column(kFeatureGroups.sublist(0, kFeaturePickerLeftColumnGroups)),
@@ -143,14 +183,39 @@ Future<FeaturePickerAction?> showFeaturePickerSheet(
             ),
           ],
         ),
+        ),
       );
-    },
-  );
+  }
+}
+
+/// What the search found, in one list.
+class _Found extends StatelessWidget {
+  const _Found({required this.entries, required this.typed});
+
+  final List<FeatureEntrySpec> entries;
+  final String typed;
+
+  @override
+  Widget build(BuildContext context) => entries.isEmpty
+      ? Center(child: Text('No feature found for “${typed.trim()}”', key: const ValueKey('picker-found-none')))
+      : ListView(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          children: [
+            for (final entry in entries)
+              ListTile(
+                key: ValueKey('picker-found-${entry.label}'),
+                dense: true,
+                leading: SvgIcon(entry.icon),
+                title: Text(entry.label),
+                onTap: () => Navigator.of(context).pop(entry.action),
+              ),
+          ],
+        );
 }
 
 /// One feature the picker (and the phone Start menu's Features tab) offers.
 class FeatureEntrySpec {
-  const FeatureEntrySpec(this.label, this.icon, this.action, {this.needs});
+  const FeatureEntrySpec(this.label, this.icon, this.action, {this.needs, this.also = ''});
 
   final String label;
   final String icon;
@@ -158,6 +223,9 @@ class FeatureEntrySpec {
 
   /// What the server must list for this to be offered, or null.
   final String? needs;
+
+  /// Words of other programs that a search finds it by.
+  final String also;
 }
 
 /// A titled run of [FeatureEntrySpec]s.
@@ -180,55 +248,63 @@ const int kFeaturePickerLeftColumnGroups = 3;
 /// groups and their order (`docs/fabrications-worker-briefs.md`, brief D2).
 const List<FeatureGroupSpec> kFeatureGroups = [
   FeatureGroupSpec('Start', [
-    FeatureEntrySpec('New Sketch', 'assets/icons/feature/feature_new_sketch.svg', FeaturePickerAction.newSketch),
-    FeatureEntrySpec('3D Sketch', 'assets/icons/feature/feature_sketch_3d.svg', FeaturePickerAction.sketch3D, needs: 'sketch_3d'),
-    FeatureEntrySpec('Plane', 'assets/icons/feature/feature_plane.svg', FeaturePickerAction.plane),
+    FeatureEntrySpec('New Sketch', 'assets/icons/feature/feature_new_sketch.svg', FeaturePickerAction.newSketch, also: '2D draw drawing'),
+    FeatureEntrySpec('3D Sketch', 'assets/icons/feature/feature_sketch_3d.svg', FeaturePickerAction.sketch3D, needs: 'sketch_3d', also: 'space wireframe'),
+    FeatureEntrySpec('Plane', 'assets/icons/feature/feature_plane.svg', FeaturePickerAction.plane, also: 'datum workplane work reference offset'),
   ]),
   FeatureGroupSpec('Create', [
-    FeatureEntrySpec('Extrude', 'assets/icons/feature/feature_extrude.svg', FeaturePickerAction.extrude),
-    FeatureEntrySpec('Revolve', 'assets/icons/feature/feature_revolve.svg', FeaturePickerAction.revolve),
-    FeatureEntrySpec('Sweep', 'assets/icons/feature/feature_sweep.svg', FeaturePickerAction.sweep),
-    FeatureEntrySpec('Loft', 'assets/icons/feature/feature_loft.svg', FeaturePickerAction.loft),
-    FeatureEntrySpec('Wrap', 'assets/icons/feature/feature_wrap.svg', FeaturePickerAction.wrap),
-    FeatureEntrySpec('Fabrication', 'assets/icons/feature/feature_fabrication.svg', FeaturePickerAction.fabrication, needs: 'fabrications'),
-    FeatureEntrySpec('Spring', 'assets/icons/feature/feature_spring.svg', FeaturePickerAction.spring),
+    FeatureEntrySpec('Extrude', 'assets/icons/feature/feature_extrude.svg', FeaturePickerAction.extrude, also: 'boss base pad cut pocket hole extrusion push pull'),
+    FeatureEntrySpec('Revolve', 'assets/icons/feature/feature_revolve.svg', FeaturePickerAction.revolve, also: 'lathe turned spin shaft groove rotate revolution'),
+    FeatureEntrySpec('Sweep', 'assets/icons/feature/feature_sweep.svg', FeaturePickerAction.sweep, also: 'pipe swept follow path rib slot'),
+    FeatureEntrySpec('Loft', 'assets/icons/feature/feature_loft.svg', FeaturePickerAction.loft, also: 'blend transition multi-section'),
+    FeatureEntrySpec('Wrap', 'assets/icons/feature/feature_wrap.svg', FeaturePickerAction.wrap, also: 'emboss engrave deboss text project'),
+    FeatureEntrySpec('Fabrication', 'assets/icons/feature/feature_fabrication.svg', FeaturePickerAction.fabrication, needs: 'fabrications', also: 'weldment frame generator structural structure member steel tube tubing pipe profile section beam channel angle box truss SHS RHS CHS joint trim mitre'),
+    FeatureEntrySpec('Spring', 'assets/icons/feature/feature_spring.svg', FeaturePickerAction.spring, also: 'coil compression'),
   ]),
   FeatureGroupSpec('Modify', [
-    FeatureEntrySpec('Fillet', 'assets/icons/feature/feature_fillet.svg', FeaturePickerAction.fillet),
-    FeatureEntrySpec('Chamfer', 'assets/icons/feature/feature_chamfer.svg', FeaturePickerAction.chamfer),
-    FeatureEntrySpec('Shell', 'assets/icons/feature/feature_shell.svg', FeaturePickerAction.shell),
-    FeatureEntrySpec('Scale Body', 'assets/icons/feature/feature_scale.svg', FeaturePickerAction.scaleBody),
-    FeatureEntrySpec('Move Face', 'assets/icons/feature/feature_move_face.svg', FeaturePickerAction.moveFace),
-    FeatureEntrySpec('Delete Face', 'assets/icons/feature/feature_delete_face.svg', FeaturePickerAction.deleteFace),
+    FeatureEntrySpec('Fillet', 'assets/icons/feature/feature_fillet.svg', FeaturePickerAction.fillet, also: 'round radius rounded blend edge'),
+    FeatureEntrySpec('Chamfer', 'assets/icons/feature/feature_chamfer.svg', FeaturePickerAction.chamfer, also: 'bevel edge'),
+    FeatureEntrySpec('Shell', 'assets/icons/feature/feature_shell.svg', FeaturePickerAction.shell, also: 'hollow thin wall thickness'),
+    FeatureEntrySpec('Scale Body', 'assets/icons/feature/feature_scale.svg', FeaturePickerAction.scaleBody, also: 'resize size enlarge shrink'),
+    FeatureEntrySpec('Move Face', 'assets/icons/feature/feature_move_face.svg', FeaturePickerAction.moveFace, also: 'push pull press offset direct'),
+    FeatureEntrySpec('Delete Face', 'assets/icons/feature/feature_delete_face.svg', FeaturePickerAction.deleteFace, also: 'remove heal defeature direct'),
   ]),
   FeatureGroupSpec('Copy and combine', [
-    FeatureEntrySpec('Mirror', 'assets/icons/feature/feature_mirror.svg', FeaturePickerAction.mirror),
-    FeatureEntrySpec('Pattern', 'assets/icons/feature/feature_pattern.svg', FeaturePickerAction.pattern),
-    FeatureEntrySpec('Move/Copy Body', 'assets/icons/feature/feature_move_body.svg', FeaturePickerAction.moveBody),
-    FeatureEntrySpec('Merge', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.merge),
-    FeatureEntrySpec('Subtract', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.subtract),
-    FeatureEntrySpec('Common', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.common),
-    FeatureEntrySpec('Split', 'assets/icons/feature/feature_split.svg', FeaturePickerAction.split),
-    FeatureEntrySpec('Delete Body', 'assets/icons/feature/feature_delete_body.svg', FeaturePickerAction.deleteBody),
+    FeatureEntrySpec('Mirror', 'assets/icons/feature/feature_mirror.svg', FeaturePickerAction.mirror, also: 'symmetry symmetric reflect flip'),
+    FeatureEntrySpec('Pattern', 'assets/icons/feature/feature_pattern.svg', FeaturePickerAction.pattern, also: 'array linear circular rectangular copy repeat'),
+    FeatureEntrySpec('Move/Copy Body', 'assets/icons/feature/feature_move_body.svg', FeaturePickerAction.moveBody, also: 'translate rotate transform duplicate'),
+    FeatureEntrySpec('Merge', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.merge, also: 'combine join union boolean add fuse'),
+    FeatureEntrySpec('Subtract', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.subtract, also: 'combine cut difference boolean remove'),
+    FeatureEntrySpec('Common', 'assets/icons/feature/feature_merge.svg', FeaturePickerAction.common, also: 'combine intersect intersection boolean'),
+    FeatureEntrySpec('Split', 'assets/icons/feature/feature_split.svg', FeaturePickerAction.split, also: 'divide slice cut partition'),
+    FeatureEntrySpec('Delete Body', 'assets/icons/feature/feature_delete_body.svg', FeaturePickerAction.deleteBody, also: 'remove keep'),
   ]),
   FeatureGroupSpec('Curves', [
-    FeatureEntrySpec('Helix', 'assets/icons/feature/feature_helix.svg', FeaturePickerAction.helix),
-    FeatureEntrySpec('Intersection Curve', 'assets/icons/feature/feature_intersection_curve.svg', FeaturePickerAction.intersectionCurve),
+    FeatureEntrySpec('Helix', 'assets/icons/feature/feature_helix.svg', FeaturePickerAction.helix, also: 'spiral coil thread screw'),
+    FeatureEntrySpec('Intersection Curve', 'assets/icons/feature/feature_intersection_curve.svg', FeaturePickerAction.intersectionCurve, also: 'cross section'),
   ]),
   FeatureGroupSpec('Surfaces', [
-    FeatureEntrySpec('Extrude Surface', 'assets/icons/feature/feature_surface.svg', FeaturePickerAction.surface),
-    FeatureEntrySpec('Planar Surface', 'assets/icons/feature/feature_planar_surface.svg', FeaturePickerAction.planarSurface),
-    FeatureEntrySpec('Revolve Surface', 'assets/icons/feature/feature_revolve.svg', FeaturePickerAction.revolveSurface),
-    FeatureEntrySpec('Swept Surface', 'assets/icons/feature/feature_sweep.svg', FeaturePickerAction.sweptSurface),
-    FeatureEntrySpec('Loft Surface', 'assets/icons/feature/feature_loft.svg', FeaturePickerAction.loftSurface),
-    FeatureEntrySpec('Ruled Surface', 'assets/icons/feature/feature_ruled_surface.svg', FeaturePickerAction.ruledSurface),
-    FeatureEntrySpec('Knit Surfaces', 'assets/icons/feature/feature_knit.svg', FeaturePickerAction.knitSurface),
-    FeatureEntrySpec('Offset Surface', 'assets/icons/feature/feature_offset_surface.svg', FeaturePickerAction.offsetSurface),
-    FeatureEntrySpec('Fill Surface', 'assets/icons/feature/feature_surface.svg', FeaturePickerAction.fillSurface),
-    FeatureEntrySpec('Thicken', 'assets/icons/feature/feature_thicken.svg', FeaturePickerAction.thicken),
-    FeatureEntrySpec('Solid from Surfaces', 'assets/icons/feature/feature_solid_from_surfaces.svg', FeaturePickerAction.solidFromSurfaces),
+    FeatureEntrySpec('Extrude Surface', 'assets/icons/feature/feature_surface.svg', FeaturePickerAction.surface, also: 'sheet extruded'),
+    FeatureEntrySpec('Planar Surface', 'assets/icons/feature/feature_planar_surface.svg', FeaturePickerAction.planarSurface, also: 'flat patch'),
+    FeatureEntrySpec('Revolve Surface', 'assets/icons/feature/feature_revolve.svg', FeaturePickerAction.revolveSurface, also: 'revolved'),
+    FeatureEntrySpec('Swept Surface', 'assets/icons/feature/feature_sweep.svg', FeaturePickerAction.sweptSurface, also: 'sweep'),
+    FeatureEntrySpec('Loft Surface', 'assets/icons/feature/feature_loft.svg', FeaturePickerAction.loftSurface, also: 'lofted blend boundary'),
+    FeatureEntrySpec('Ruled Surface', 'assets/icons/feature/feature_ruled_surface.svg', FeaturePickerAction.ruledSurface, also: 'draft tangent flange'),
+    FeatureEntrySpec('Knit Surfaces', 'assets/icons/feature/feature_knit.svg', FeaturePickerAction.knitSurface, also: 'sew stitch join'),
+    FeatureEntrySpec('Offset Surface', 'assets/icons/feature/feature_offset_surface.svg', FeaturePickerAction.offsetSurface, also: 'copy parallel'),
+    FeatureEntrySpec('Fill Surface', 'assets/icons/feature/feature_surface.svg', FeaturePickerAction.fillSurface, also: 'filled patch cap boundary'),
+    FeatureEntrySpec('Thicken', 'assets/icons/feature/feature_thicken.svg', FeaturePickerAction.thicken, also: 'thickness solid'),
+    FeatureEntrySpec('Solid from Surfaces', 'assets/icons/feature/feature_solid_from_surfaces.svg', FeaturePickerAction.solidFromSurfaces, also: 'stitch enclose fill'),
   ]),
 ];
+
+/// Those of [kFeatureGroups] that [typed] finds, by their names and by what other programs call them.
+List<FeatureEntrySpec> featuresFound(String typed, bool Function(String feature) offered) => findIn(
+      typed,
+      kFeatureGroups.expand((group) => group.entriesOn(offered)),
+      label: (entry) => entry.label,
+      also: (entry) => [entry.also],
+    );
 
 /// The features on the desktop ribbon's Features tab, in the groups and the order of [kFeatureGroups]; the rest are under "All features".
 const Set<FeaturePickerAction> kRibbonFeatures = {

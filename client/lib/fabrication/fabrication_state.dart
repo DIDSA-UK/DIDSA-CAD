@@ -4,7 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-import '../api/document_api_client.dart' show MaterialAssignmentDto, PathRefDto, SubShapeRefDto;
+import '../api/document_api_client.dart' show MaterialAssignmentDto, MeshDto, PathRefDto, SubShapeRefDto;
 
 /// Whether two decoded JSON values say the same.
 bool sameJson(Object? a, Object? b) {
@@ -188,6 +188,60 @@ class FrameSource extends _Json {
   FrameSource withExcept(List<String> except) => FrameSource({...json, 'except': except});
 }
 
+/// What is chosen for one member. What is not chosen is as if it were not there.
+class MemberChoice extends _Json {
+  const MemberChoice(super.json);
+
+  /// The [FrameSection.key]; null for that of its source.
+  String? get section => json['section'] as String?;
+
+  /// In degrees, counterclockwise as seen from the end the line runs to.
+  double get turn => _number(json['turn']);
+  bool get mirror => json['mirror'] as bool? ?? false;
+
+  /// Where the line runs in the section: 1 to 9 as on a phone's keys, `centroid` or `origin`.
+  Object get anchor => json['anchor'] ?? 5;
+
+  /// From there, in mm along the section's own axes.
+  vm.Vector2 get shift => switch (json['shift']) {
+        [final num x, final num y] => vm.Vector2(x.toDouble(), y.toDouble()),
+        _ => vm.Vector2.zero(),
+      };
+
+  MemberChoice withSection(String? key) => MemberChoice({...json, 'section': key});
+
+  /// Kept from 0 up to 360.
+  MemberChoice withTurn(double degrees) => MemberChoice({...json, 'turn': degrees % 360});
+  MemberChoice withMirror(bool on) => MemberChoice({...json, 'mirror': on});
+  MemberChoice withPlace(Object anchor, [vm.Vector2? shift]) => MemberChoice({
+        ...json,
+        'anchor': anchor,
+        'shift': [shift?.x ?? 0.0, shift?.y ?? 0.0],
+      });
+}
+
+double _number(Object? v) => (v as num?)?.toDouble() ?? 0;
+
+/// `<member>` of `<member>:a`, `<member>:b` or `<member>:on`.
+String memberOfEnd(String end) => end.substring(0, end.lastIndexOf(':'));
+
+bool _sameEnds(Iterable<String> a, Iterable<String> b) => setEquals(a.toSet(), b.toSet());
+
+/// What is chosen for the ends of members that meet.
+class JointChoice extends _Json {
+  const JointChoice(super.json);
+
+  /// [radius] of a bend: null is that of the sketch. [gap]: null is the frame's.
+  factory JointChoice.of({required List<String> ends, required String kind, List<String>? order, double? radius, double? gap}) =>
+      JointChoice({'ends': ends, 'kind': kind, 'order': order, 'radius': radius, 'gap': gap});
+
+  List<String> get ends => [for (final e in json['ends'] as List) e as String];
+  String get kind => json['kind'] as String;
+  List<String>? get order => (json['order'] as List?)?.cast<String>();
+  double? get radius => (json['radius'] as num?)?.toDouble();
+  double? get gap => (json['gap'] as num?)?.toDouble();
+}
+
 /// A sketch, for taking all its lines.
 typedef FrameSketch = ({String featureId, String? sketchId});
 
@@ -200,12 +254,18 @@ class FabricationState extends _Json {
   List<FrameSection> get sections => [for (final s in (json['sections'] as List?) ?? const []) FrameSection(s as Map<String, dynamic>)];
   List<FrameSource> get sources => [for (final s in (json['sources'] as List?) ?? const []) FrameSource(s as Map<String, dynamic>)];
   Map<String, dynamic> get members => (json['members'] as Map<String, dynamic>?) ?? const {};
+  List<JointChoice> get joints => [for (final j in (json['joints'] as List?) ?? const []) JointChoice(j as Map<String, dynamic>)];
+
+  /// Left open at every joint that has none of its own, in mm.
+  double get gap => _number(json['gap']);
   bool get isEmpty => ((json['sources'] as List?) ?? const []).isEmpty;
 
   FrameSection? sectionByKey(String key) => sections.where((s) => s.key == key).firstOrNull;
 
-  FabricationState _with({List<FrameSection>? sections, List<FrameSource>? sources, Map<String, dynamic>? members}) => FabricationState({
+  FabricationState _with({List<FrameSection>? sections, List<FrameSource>? sources, Map<String, dynamic>? members, List<JointChoice>? joints}) =>
+      FabricationState({
         ...json,
+        if (joints != null) 'joints': [for (final j in joints) j.json],
         if (sections != null) 'sections': [for (final s in sections) s.json],
         if (sources != null) 'sources': [for (final s in sources) s.json],
         if (members != null) 'members': members,
@@ -320,6 +380,55 @@ class FabricationState extends _Json {
     ]);
   }
 
+  MemberChoice choiceOf(String member) => MemberChoice((members[member] as Map<String, dynamic>?) ?? const {});
+
+  /// With [change] made to what is chosen for each of [ids].
+  FabricationState withMembers(Iterable<String> ids, MemberChoice Function(String member, MemberChoice was) change) =>
+      _with(members: {...members, for (final id in ids) id: change(id, choiceOf(id)).json})._tidied();
+
+  /// Makes each of [choices]' members of that section. [sourceOf]: the source of a member, whose own section needs no choice.
+  FabricationState withMemberSections(Map<String, SectionChoice> choices, String? Function(String member) sourceOf) {
+    var next = this;
+    final keys = <String, String>{};
+    for (final e in choices.entries) {
+      final (withIt, key) = next.withSection(e.value);
+      next = withIt;
+      keys[e.key] = key;
+    }
+    final own = {for (final s in next.sources) s.id: s.section};
+    return next.withMembers(keys.keys, (id, was) => was.withSection(own[sourceOf(id)] == keys[id] ? null : keys[id]));
+  }
+
+  FabricationState withGap(double mm) => FabricationState({...json, 'gap': mm});
+
+  /// The choice that is in force where [ends] meet: the server's rule (`layout.choice_for`).
+  JointChoice? choiceFor(Iterable<String> ends) {
+    final here = ends.toSet();
+    JointChoice? best;
+    var most = 1, share = 0.0;
+    for (final choice in joints) {
+      final own = choice.ends, there = own.where(here.contains).length;
+      if (there > most || there == most && there >= 2 && there / own.length > share) (best, most, share) = (choice, there, there / own.length);
+    }
+    return best;
+  }
+
+  /// With [choice], in the place of those that name none but its ends.
+  FabricationState withJoint(JointChoice choice) {
+    final ends = choice.ends.toSet();
+    return _with(joints: [
+      for (final j in joints)
+        if (!ends.containsAll(j.ends)) j,
+      choice,
+    ]);
+  }
+
+  /// Without the choices that count where [ends] meet: that corner is made the usual way.
+  FabricationState withoutJoint(Iterable<String> ends) {
+    final here = ends.toSet();
+    return _with(joints: [for (final j in joints) if (j.ends.where(here.contains).length < 2) j]);
+  }
+
   /// This with what was changed from [before] to [after], but nothing of the sources [not].
   FabricationState withChanges(FabricationState before, FabricationState after, {Set<String> not = const {}}) {
     final had = {for (final s in before.sources) s.id: s};
@@ -341,6 +450,32 @@ class FabricationState extends _Json {
       }
       next = withIt._with(sources: all);
     }
+    for (final id in {...before.members.keys, ...after.members.keys}) {
+      final was = before.choiceOf(id), now = after.choiceOf(id);
+      if (was == now) continue;
+      if (!after.members.containsKey(id)) {
+        next = next._with(members: {...next.members}..remove(id));
+        continue;
+      }
+      // Only what was changed: the server may have filled in the rest.
+      var changed = {...next.choiceOf(id).json, for (final e in now.json.entries) if (!sameJson(e.value, was.json[e.key])) e.key: e.value};
+      if (now.section != was.section) {
+        final section = after.sectionByKey(now.section ?? '');
+        final (withIt, key) = section == null ? (next, null) : next.withSection(section.choice);
+        next = withIt;
+        changed = {...changed, 'section': key};
+      }
+      next = next._with(members: {...next.members, id: changed});
+    }
+    if (!sameJson(before.json['joints'], after.json['joints'])) {
+      final had = before.joints, has = after.joints;
+      final gone = [for (final j in had) if (!has.any((other) => _sameEnds(other.ends, j.ends))) j];
+      next = next._with(joints: [for (final j in next.joints) if (!gone.any((other) => _sameEnds(other.ends, j.ends))) j]);
+      for (final j in has) {
+        if (!had.contains(j)) next = next.withJoint(j);
+      }
+    }
+    if (after.gap != before.gap) next = next.withGap(after.gap);
     return next._tidied();
   }
 
@@ -389,17 +524,56 @@ class FrameMember extends _Json {
   /// The members its lines would be one by one: more than [id] for a bent piece.
   List<String> get lineIds => [for (final id in (json['line_ids'] as List?) ?? [id]) id as String];
   String get section => json['section'] as String;
-  double get lengthMm => (json['length_mm'] as num?)?.toDouble() ?? 0;
+  double get lengthMm => _number(json['length_mm']);
 
   /// Null when neither the member, its section nor the part has a material.
   double? get massKg => (json['mass_kg'] as num?)?.toDouble();
   vm.Vector3 get start => _point(json['start']);
   vm.Vector3 get end => _point(json['end']);
 
-  static vm.Vector3 _point(Object? v) {
-    final [x, y, z] = [for (final n in v as List) (n as num).toDouble()];
-    return vm.Vector3(x, y, z);
-  }
+}
+
+vm.Vector3 _point(Object? v) {
+  final [x, y, z] = [for (final n in v as List) (n as num).toDouble()];
+  return vm.Vector3(x, y, z);
+}
+
+/// Where ends of members meet, as the server made it.
+class FrameJoint extends _Json {
+  const FrameJoint(super.json);
+
+  List<String> get ends => [for (final e in json['ends'] as List) e as String];
+  vm.Vector3 get at => _point(json['at']);
+  String get kind => json['kind'] as String;
+  List<String>? get order => (json['order'] as List?)?.cast<String>();
+  double? get radius => (json['radius'] as num?)?.toDouble();
+  double get gap => _number(json['gap']);
+
+  /// By the user, rather than the usual way.
+  bool get chosen => json['chosen'] as bool? ?? false;
+
+  /// The members that meet here, each once.
+  List<String> get memberIds => {for (final e in ends) memberOfEnd(e)}.toList();
+}
+
+/// One way to make a corner, with the pieces there as they would be.
+class JointOption extends _Json {
+  JointOption(super.json);
+
+  /// Those a choice for it names; none when that is how it is made without a choice.
+  List<String> get ends => [for (final e in (json['ends'] as List?) ?? const []) e as String];
+  String get kind => json['kind'] as String;
+  List<String>? get order => (json['order'] as List?)?.cast<String>();
+  double? get radius => (json['radius'] as num?)?.toDouble();
+
+  /// This is how the corner is made now.
+  bool get inForce => json['chosen'] as bool? ?? false;
+  List<FabricationWarning> get warnings =>
+      [for (final w in (json['warnings'] as List?) ?? const []) FabricationWarning(w as Map<String, dynamic>)];
+  late final List<({String memberId, MeshDto mesh})> bodies = [
+    for (final b in (json['bodies'] as List?) ?? const [])
+      (memberId: (b as Map)['member_id'] as String, mesh: MeshDto.fromJson(b['mesh'] as Map<String, dynamic>)),
+  ];
 }
 
 /// What the server remarks about a fabrication it did build.
@@ -409,6 +583,7 @@ class FabricationWarning extends _Json {
   String get code => json['code'] as String? ?? '';
   String get message => json['message'] as String? ?? code;
   List<String> get memberIds => [for (final id in (json['member_ids'] as List?) ?? const []) id as String];
+  List<String> get ends => [for (final e in (json['ends'] as List?) ?? const []) e as String];
 }
 
 /// What the server answers to every call about a fabrication, and what a part's list of features has for one.
@@ -421,6 +596,7 @@ class FabricationAnswer extends _Json {
   /// Some member stands as the server chose, which is not stored: the state is to be sent back once.
   bool get unsavedUp => json['unsaved_up'] as bool? ?? false;
   List<FrameMember> get members => [for (final m in (json['members'] as List?) ?? const []) FrameMember(m as Map<String, dynamic>)];
+  List<FrameJoint> get joints => [for (final j in (json['joints'] as List?) ?? const []) FrameJoint(j as Map<String, dynamic>)];
   List<FabricationWarning> get warnings =>
       [for (final w in (json['warnings'] as List?) ?? const []) FabricationWarning(w as Map<String, dynamic>)];
 

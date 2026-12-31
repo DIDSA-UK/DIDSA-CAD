@@ -104,10 +104,15 @@ import 'create_plane_panel.dart';
 import 'curve_panel.dart';
 import '../api/fabrication_api.dart';
 import '../api/sketch_3d_api.dart';
+import '../fabrication/cut_list_panel.dart';
 import '../fabrication/fabrication_panel.dart';
 import '../fabrication/fabrication_state.dart';
 import '../fabrication/fabrication_tool.dart';
+import '../fabrication/frame_card.dart' show FrameCardKeys;
 import '../fabrication/frame_lines.dart';
+import '../fabrication/joint_card.dart';
+import '../fabrication/joint_words.dart' show FrameLayout;
+import '../fabrication/member_card.dart';
 import '../fabrication/section_preferences.dart';
 import '../fabrication/section_sheet.dart';
 import '../sketch3d/part_shapes.dart' show PartPlane;
@@ -215,7 +220,8 @@ import 'tree_multi_select_controller.dart';
 import 'sweep_panel.dart';
 import 'svg_icon.dart';
 import 'scene_preferences.dart';
-import 'view_cube.dart' show showViewCube;
+import 'view_cube.dart' show ViewCubeBasis, showViewCube;
+import 'viewport_dots.dart';
 import 'viewport_context_menus.dart';
 import 'view_appearance_override.dart';
 import 'view_preferences.dart';
@@ -3222,7 +3228,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _chamferActive ||
       _revolveActive ||
       _wrap.active ||
-      _fabrication.active ||
+      _fabricationOpen ||
       _sweepActive ||
       _loftActive ||
       _planarSurfaceActive ||
@@ -3270,7 +3276,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           !_filletActive &&
           !_chamferActive &&
           !_revolveActive &&
-          !_fabrication.active &&
+          !_fabricationOpen &&
           !_sweepActive &&
           !_loftActive &&
           !_planarSurfaceActive &&
@@ -3317,7 +3323,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       !_chamferActive &&
       !_revolveActive &&
       !_wrap.active &&
-      !_fabrication.active &&
+      !_fabricationOpen &&
       !_sweepActive &&
       !_loftActive &&
       !_planarSurfaceActive &&
@@ -3463,7 +3469,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _chamferActive ||
       _revolveActive ||
       _wrap.active ||
-      _fabrication.active ||
+      _fabricationOpen ||
       _sweepActive ||
       _loftActive ||
       _planarSurfaceActive ||
@@ -3678,6 +3684,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     if (_fabrication.active) {
       _onFabricationTap(entity);
+      return;
+    }
+    if (_cutListAlone) {
+      if (entity.occurrenceId.isEmpty) _cutList.chooseBody(entity.bodyId);
       return;
     }
     if (_tryHandleSketch3DTap(entity)) return;
@@ -4301,7 +4311,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _onBoxSelect(List<SelectionEntityRef> entities, {bool crossing = false, bool additive = false}) {
     if (_sending case final sending?) return sending.boxed(entities, _focusStack?.currentOccurrencePath ?? const []);
     if (_extrudePick != null) return; // One face or one direction, by a tap.
-    if (_fabrication.active) return _onFabricationBox(entities);
+    if (_fabrication.active) return _onFabricationBox(entities, additive: additive);
+    if (_cutListAlone) return;
     entities = [for (final e in entities) if (!_isOf3DSketch(e)) e];
     if (_wrap.active) {
       // Wrap takes one face: a box round several picks none of them.
@@ -4397,7 +4408,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     if (_extrudePick != null) return; // Body picking is paused, the picks made so far with it.
-    if (_fabrication.active) return; // What is lit are the members.
+    if (_fabricationOpen) {
+      // What is lit are the members. An empty click closes the card about some of them, and lets go of the lit row.
+      if (_cutList.isOpen) {
+        _cutList.choose(null);
+      } else {
+        _fabrication.setFocus(null);
+      }
+      return;
+    }
     _gathering = const {};
     setState(() {
       // Pattern/Mirror scoping Phase 2: unlike every other flow here,
@@ -12632,6 +12651,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _sketch3DApi = (widget.sketch3DApiFactory?.call() ?? Sketch3DApi())..insertBeforeProvider = _insertBeforeFor;
     _fabricationApi = (widget.fabricationApiFactory?.call() ?? FabricationApi())..insertBeforeProvider = _insertBeforeFor;
     _fabrication.addListener(_onFabricationChanged);
+    _cutList.addListener(_lightFabrication);
     unawaited(_takeRecentFeatures(RecentFeatures.load()));
     _storageService = widget.storageService ?? createStorageService();
     _assemblyDocumentClient = widget.assemblyDocumentClient ??
@@ -14407,7 +14427,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (editDone != null && !editDone.isCompleted) editDone.complete(false);
     _api.insertBeforeProvider = null;
     _sketch3DApi.close();
+    _cutList.dispose();
     _fabrication.dispose();
+    _viewBasis.dispose();
     _fabricationApi.close();
     _viewportHoverThrottle.dispose();
     _treeHover.dispose();
@@ -17000,6 +17022,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       measureDisabledReason: toolOpen ? 'Close the open tool first' : 'Pick a face, edge or vertex',
       canAppearance: !toolOpen && (kind == SelectionEntityKind.face || kind == SelectionEntityKind.body),
       bodyHidden: feature == null ? null : _isBodyHidden(entity.bodyId),
+      isMember: feature != null && _fabricationMemberOf(entity.bodyId) != null,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -17029,6 +17052,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         );
       case GeometryMenuAction.toggleBodyVisibility:
         if (feature != null) await _toggleBodyVisibility(entity.bodyId);
+      case GeometryMenuAction.changeMember:
+        await _changeFabricationMember(entity.bodyId);
       case GeometryMenuAction.assignMaterial:
         await _assignMaterialToBody(entity.bodyId);
     }
@@ -19022,6 +19047,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       (_sweepActive || _sweepSketchPickerActive, 'Sweep'),
       (_wrap.active || _wrap.pickingSketch, 'Wrap'),
       (_fabrication.active, 'Fabrication'),
+      (_cutListAlone, 'Cut list'),
       (_loftActive || _loftSketchPickerActive, 'Loft'),
       (_revolveSurfaceActive || _revolveSurfaceSketchPickerActive, 'Revolve Surface'),
       (_sweptSurfaceActive || _sweptSurfaceSketchPickerActive, 'Swept Surface'),
@@ -20509,6 +20535,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final action = await showBodyContextMenu(
       context,
       isHidden: _isBodyHidden(bodyId),
+      isMember: _fabricationMemberOf(bodyId) != null,
       at: at,
     );
     if (!mounted || action == null) return;
@@ -20516,6 +20543,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     switch (action) {
       case BodyContextMenuAction.toggleVisibility:
         await _toggleBodyVisibility(bodyId);
+      case BodyContextMenuAction.changeMember:
+        await _changeFabricationMember(bodyId);
       case BodyContextMenuAction.assignMaterial:
         await _assignMaterialToBody(bodyId);
     }
@@ -20597,6 +20626,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     switch (action) {
       case BodyContextMenuAction.toggleVisibility:
         await _toggleFeatureVisibility(feature);
+      case BodyContextMenuAction.changeMember:
+        break; // A surface is no member.
       case BodyContextMenuAction.assignMaterial:
         await _assignMaterialToBody(surfaceId);
     }
@@ -22609,13 +22640,28 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   late final FabricationTool _fabrication = FabricationTool(
     api: _fabricationApi,
     onMade: (id) => _rollbackExcludedFeatureIds.add(id), // Its set is another one for each part.
-    onTaken: _refreshFabricationMembers,
+    onTaken: () async {
+      if (_cutList.isOpen) unawaited(_cutList.refresh());
+      await _refreshFabricationMembers();
+    },
     findMade: (partId, sourceIds) async => [
       for (final f in await _api.listFeatures(partId))
         if (f.fabrication case final frame? when frame.state.sources.any((s) => sourceIds.contains(s.id))) frame,
     ].firstOrNull,
     delete: _deleteFabrication,
   );
+
+  late final CutListModel _cutList = CutListModel(() => _fabricationApi);
+
+  /// The cut list is open by itself, rather than as a page of the Fabrication panel.
+  bool get _cutListAlone => _cutList.isOpen && !_fabrication.active;
+  bool get _fabricationOpen => _fabrication.active || _cutList.isOpen;
+
+  /// What the arrow keys do while a card about a joint or a member is open.
+  final FrameCardKeys _frameCardKeys = FrameCardKeys();
+
+  /// Where the view is looked at from, for the pictures of a corner.
+  final ValueNotifier<ViewCubeBasis?> _viewBasis = ValueNotifier(null);
 
   /// The members as the server built them last.
   List<BodyMeshDto> _fabricationBodies = const [];
@@ -22642,6 +22688,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       },
       count2: _sketchPatternCount2,
     );
+  }
+
+  (FabricationAnswer, FrameLines, FrameLayout)? _frameLayoutHeld;
+
+  /// Which way the members lie and how they meet; null before the server has built any.
+  FrameLayout? get _frameLayout {
+    final answer = _fabrication.answer;
+    if (answer == null) return null;
+    final held = _frameLayoutHeld, lines = _frameLines;
+    if (held != null && identical(held.$1, answer) && identical(held.$2, lines)) return held.$3;
+    final layout = FrameLayout(answer, lineOf: lines.segmentOfMember);
+    _frameLayoutHeld = (answer, lines, layout);
+    return layout;
   }
 
   /// Edges, and every kind of sketch line, also those that cannot be a member: a tap on one says why.
@@ -22740,16 +22799,170 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   void _onFabricationChanged() {
     if (!mounted || !_fabrication.active) return;
-    setState(() => _selectedEntities = _frameLines.entitiesOf(_fabrication.state));
+    if (_fabrication.focus is CutListFocus) {
+      if (!_cutList.isOpen) _cutList.open(_fabrication.partId!);
+    } else if (_cutList.isOpen) {
+      _cutList.close();
+    }
+    _lightFabrication();
   }
 
-  bool _changeFabrication(FabricationState next) {
-    if (!_fabrication.change(next)) return false;
-    _markPartDirty();
-    return true;
+  /// What the open card or the chosen row of the cut list is about shows as selected; otherwise the whole frame.
+  void _lightFabrication() {
+    if (!mounted || !_fabricationOpen) return;
+    final item = _cutList.chosenItem;
+    final Set<SelectionEntityRef> lit;
+    if (_fabrication.active) {
+      final layout = _frameLayout;
+      final only = switch (_fabrication.focus) {
+        MemberFocus(:final ids) => ids,
+        JointFocus() => {
+            for (final id in _fabrication.focusedJoint?.memberIds ?? const <String>[]) ...?layout?.lineIdsOf(id),
+          },
+        CutListFocus() when item != null => {
+            for (final m in _fabrication.answer?.members ?? const <FrameMember>[])
+              if (identical(_cutList.list?.itemOf(m.bodyId), item)) ...m.lineIds,
+          },
+        _ => null,
+      };
+      lit = {
+        ..._frameLines.entitiesOf(_fabrication.state, only: only),
+        // Pieces of other features, which are drawn as they are.
+        for (final id in item?.bodyIds ?? const <String>[])
+          if (_bodies.any((b) => b.bodyId == id)) SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: id),
+      };
+    } else {
+      lit = {for (final id in item?.bodyIds ?? const <String>[]) SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: id)};
+    }
+    setState(() => _selectedEntities = lit);
   }
+
+  /// Where members meet, to be tapped. One with a warning has its own shape.
+  List<ViewportDot> get _fabricationDots {
+    final focus = _fabrication.focus;
+    final answer = _fabrication.answer;
+    if (!_fabrication.active || _fabrication.closing || answer == null || focus is CutListFocus) return const [];
+    final warned = {for (final w in answer.warnings) ...w.ends};
+    final open = _fabrication.focusedJoint;
+    return [
+      for (final j in answer.joints)
+        ViewportDot(id: j.ends.join('\n'), at: j.at, warning: j.ends.any(warned.contains), chosen: identical(j, open)),
+    ];
+  }
+
+  void _onFabricationDot(String id) {
+    if (_fabrication.closing) return;
+    _fabrication.setFocus(JointFocus(id.split('\n')));
+  }
+
+  /// The card of what [focus] is on: null while the server has not built it.
+  Widget? _fabricationCard(FrameFocus focus) {
+    final layout = _frameLayout;
+    if (layout == null) return null;
+    switch (focus) {
+      case JointFocus():
+        final joint = _fabrication.focusedJoint;
+        if (joint == null) return null;
+        return JointCard(
+          key: ValueKey('joint ${joint.ends.join(' ')}'),
+          tool: _fabrication,
+          joint: joint,
+          layout: layout,
+          keys: _frameCardKeys,
+          view: _viewBasis,
+        );
+      case MemberFocus(:final ids):
+        return MemberCard(
+          tool: _fabrication,
+          ids: ids,
+          layout: layout,
+          keys: _frameCardKeys,
+          onSection: (current) => showSectionSheet(context, api: _fabricationApi, current: current),
+          onTakeOut: _takeOutMembers,
+        );
+      case CutListFocus():
+        return _cutListPanel(() => _fabrication.setFocus(null));
+    }
+  }
+
+  void _takeOutMembers(Set<String> ids) {
+    var next = _fabrication.state;
+    for (final id in ids) {
+      if (_frameLines.lineOfMember(id) case final line?) {
+        next = next.withoutLine(line);
+      } else if (next.sources.where((s) => s.line != null && memberIdOf(s.id) == id).firstOrNull case final edge?) {
+        next = next.withoutSource(edge.id); // On an edge, or of a sketch that is not in view.
+      }
+    }
+    _fabrication.setFocus(null);
+    if (!_changeFabrication(next)) _fabrication.say('Its sketch is hidden: show it to take the member out');
+  }
+
+  Widget _cutListPanel(VoidCallback onClose) => CutListPanel(
+        model: _cutList,
+        fileName: '${_treeDocumentName ?? _part?.name ?? 'Part'} cut list.csv',
+        featureName: (id) {
+          final i = _features.indexWhere((f) => f.id == id);
+          return i < 0 ? 'another feature' : featureDisplayName(_features, i);
+        },
+        onClose: onClose,
+      );
+
+  /// The cut list of the part, from the ribbon and the Start menu. While it is open a tap on a member lights up its row.
+  void _openCutList() {
+    if (_part == null || _busy || _anyToolOpen) return;
+    _exitAllPickerAndSelectModes();
+    setState(() {
+      _selectionMode = true;
+      _toolbarOpen = false;
+      _featureTreeVisible = false;
+      _selectedEntities = const {};
+      _selectionFilterOverrides.push(_cutListSelectionFilter);
+      _cutList.open(_focusPartId);
+    });
+  }
+
+  void _closeCutList() {
+    setState(() {
+      _cutList.close();
+      _selectionFilterOverrides.pop();
+      _selectedEntities = {};
+    });
+  }
+
+  static const _cutListSelectionFilter = SelectionFilterState(
+    vertex: false,
+    edge: true,
+    face: true,
+    body: false,
+    sketchPoint: false,
+    sketchLine: false,
+    sketchCircle: false,
+    sketchText: false,
+    plane: false,
+    component: false,
+  );
+
+  bool get _hasFabrication => _features.any((f) => f.fabrication != null);
+
+  /// The lines of the member that [bodyId] is, when it is one of a frame that can be edited.
+  Set<String>? _fabricationMemberOf(String bodyId) => _fabricationOpen || _anyToolOpen
+      ? null
+      : _featureById(baseFeatureId(bodyId))?.fabrication?.members.where((m) => m.bodyId == bodyId).firstOrNull?.lineIds.toSet();
+
+  /// From the menu of a member in the tree or in the view: its frame opens with the member's card.
+  Future<void> _changeFabricationMember(String bodyId) async {
+    final feature = _featureById(baseFeatureId(bodyId));
+    final lines = _fabricationMemberOf(bodyId);
+    if (feature == null || lines == null) return;
+    await _onFeatureTap(feature);
+    if (mounted && _fabrication.active && _fabrication.featureId == feature.id) _fabrication.setFocus(MemberFocus(lines));
+  }
+
+  bool _changeFabrication(FabricationState next) => _fabrication.change(next);
 
   Future<void> _refreshFabricationMembers() async {
+    _markPartDirty(); // Only what the server took changes the part.
     final featureId = _fabrication.featureId;
     final partId = _fabrication.partId;
     if (featureId == null || partId == null || !mounted) return;
@@ -22803,18 +23016,46 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       }
       return;
     }
-    _changeFabrication(LinesTaken(state.sources).takes(line)
-        ? state.withoutLine(line)
-        : state.withLines([line], _fabrication.section!, _fabrication.newId));
+    final taken = LinesTaken(state.sources).takes(line);
+    final focus = _fabrication.focus;
+    if (focus is CutListFocus) {
+      final body = taken ? _frameLayout?.piecesOf(line.memberId).firstOrNull?.bodyId : null;
+      if (body != null) _cutList.chooseBody(body);
+      return;
+    }
+    if (!taken) {
+      _fabrication.setFocus(null);
+      _changeFabrication(state.withLines([line], _fabrication.section!, _fabrication.newId));
+      return;
+    }
+    // A bent piece is one, however many lines it follows.
+    final ids = (_frameLayout?.lineIdsOf(line.memberId) ?? [line.memberId]).toSet();
+    final now = focus is MemberFocus ? focus.ids : const <String>{};
+    if (_ctrlClick) {
+      _fabrication.setFocus(MemberFocus(now.containsAll(ids) ? now.difference(ids) : {...now, ...ids}));
+    } else {
+      _fabrication.setFocus(MemberFocus(ids));
+    }
   }
 
-  /// A box adds the sketch lines in it. The edges only when there is no such line: round a sketch on a body it would take both.
-  void _onFabricationBox(List<SelectionEntityRef> entities) {
-    if (_fabrication.closing) return;
-    final lines = [for (final e in entities) if (_frameLineOf(e) case final line?) line];
-    final ofSketches = [for (final line in lines) if (line.sketchFeatureId != null) line];
-    _changeFabrication(
-        _fabrication.state.withLines(ofSketches.isEmpty ? lines : ofSketches, _fabrication.section!, _fabrication.newId));
+  /// A box adds the sketch lines in it. The edges only when there is no such line: round a sketch on a body it would take both. A box with
+  /// nothing but members in it is about those.
+  void _onFabricationBox(List<SelectionEntityRef> entities, {bool additive = false}) {
+    final focus = _fabrication.focus;
+    if (_fabrication.closing || focus is CutListFocus) return;
+    final all = [for (final e in entities) if (_frameLineOf(e) case final line?) line];
+    final ofSketches = [for (final line in all) if (line.sketchFeatureId != null) line];
+    final lines = ofSketches.isEmpty ? all : ofSketches;
+    if (lines.isEmpty) return;
+    if (lines.every(LinesTaken(_fabrication.state.sources).takes)) {
+      _fabrication.setFocus(MemberFocus({
+        if (additive && focus is MemberFocus) ...focus.ids,
+        for (final line in lines) ...?_frameLayout?.lineIdsOf(line.memberId),
+      }));
+      return;
+    }
+    _fabrication.setFocus(null);
+    _changeFabrication(_fabrication.state.withLines(lines, _fabrication.section!, _fabrication.newId));
   }
 
   bool _sketchTakenWhole(String sketchFeatureId) {
@@ -22866,6 +23107,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     await _runGuarded(_refreshFeatures, marksDirty: false);
     if (!mounted) return;
     setState(() {
+      _cutList.close();
       _fabrication.close();
       _fabricationSketches = const {};
       _selectedEntities = _entitiesBeforeFabrication ?? {};
@@ -33009,6 +33251,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _errorMessage = e.message;
     } finally {
       _busyOverlayTimer?.cancel();
+      if (mounted && marksDirty && _cutList.isOpen) unawaited(_cutList.refresh());
       if (mounted) {
         setState(() {
           _busy = false;
@@ -33141,6 +33384,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _setExtrudePick(null);
     } else if (_extrudeActive) {
       unawaited(_cancelExtrude());
+    } else if (_fabrication.active && _fabrication.focus != null) {
+      _fabrication.setFocus(null);
+    } else if (_cutListAlone) {
+      _closeCutList();
     } else if (_editAlone != null) {
       // Last: Back first closes the menu, picker or tool, then leaves Edit Alone (an open tool panel asks to be closed).
       unawaited(_exitEditAlone());
@@ -33161,6 +33408,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     VoidCallback? view(StandardView standardView) =>
         viewport == null ? null : () => unawaited(viewport.animateToStandardView(standardView));
     VoidCallback? idle(VoidCallback action) => _busy ? null : action;
+    // The arrows go through what an open card about a joint or a member offers.
+    final frameCardOpen = _fabrication.active && (_fabrication.focus is JointFocus || _fabrication.focus is MemberFocus);
     return {
       CadShortcut.cancel: _onEscapeKey,
       CadShortcut.confirm: _toolPanelKeys.confirm,
@@ -33196,10 +33445,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       CadShortcut.viewCube: viewport == null ? null : () => unawaited(_showViewCube()),
       CadShortcut.zoomIn: viewport == null ? null : () => viewport.zoomByStep(1 / kKeyboardZoomStep),
       CadShortcut.zoomOut: viewport == null ? null : () => viewport.zoomByStep(kKeyboardZoomStep),
-      CadShortcut.rotateLeft: viewport == null ? null : () => viewport.orbitByDegrees(-kKeyboardOrbitDegrees, 0),
-      CadShortcut.rotateRight: viewport == null ? null : () => viewport.orbitByDegrees(kKeyboardOrbitDegrees, 0),
-      CadShortcut.rotateUp: viewport == null ? null : () => viewport.orbitByDegrees(0, -kKeyboardOrbitDegrees),
-      CadShortcut.rotateDown: viewport == null ? null : () => viewport.orbitByDegrees(0, kKeyboardOrbitDegrees),
+      CadShortcut.rotateLeft: frameCardOpen ? _frameCardKeys.previous : viewport == null ? null : () => viewport.orbitByDegrees(-kKeyboardOrbitDegrees, 0),
+      CadShortcut.rotateRight: frameCardOpen ? _frameCardKeys.next : viewport == null ? null : () => viewport.orbitByDegrees(kKeyboardOrbitDegrees, 0),
+      CadShortcut.rotateUp: frameCardOpen ? _frameCardKeys.previous : viewport == null ? null : () => viewport.orbitByDegrees(0, -kKeyboardOrbitDegrees),
+      CadShortcut.rotateDown: frameCardOpen ? _frameCardKeys.next : viewport == null ? null : () => viewport.orbitByDegrees(0, kKeyboardOrbitDegrees),
       CadShortcut.rotate90Left: viewport == null ? null : () => viewport.orbitByDegrees(-90, 0),
       CadShortcut.rotate90Right: viewport == null ? null : () => viewport.orbitByDegrees(90, 0),
       CadShortcut.rotate90Up: viewport == null ? null : () => viewport.orbitByDegrees(0, -90),
@@ -33332,7 +33581,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         _chamferActive ||
                         _revolveActive ||
                         _wrap.active ||
-                        _fabrication.active ||
+                        _fabricationOpen ||
                         _sweepActive ||
                         _loftActive ||
                         _planarSurfaceActive ||
@@ -33658,6 +33907,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     RibbonCommand featureAt(FeatureEntrySpec entry) => RibbonCommand(
           label: entry.label,
           svg: entry.icon,
+          also: entry.also,
           onPressed: when(part, () => unawaited(_runFeatureAction(entry.action))),
         );
     RibbonGroup groupOf(FeatureGroupSpec group, [bool Function(FeaturePickerAction)? only]) => RibbonGroup(
@@ -33688,6 +33938,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       RibbonTabData(
         id: 'features',
         label: 'Features',
+        search: touch ? 'Search features' : null,
         groups: touch
             ? [
                 ...exitEditAloneGroup,
@@ -33792,6 +34043,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
               tooltip: 'Part properties',
               onPressed: busy ? null : () => unawaited(_openPartProperties()),
             ),
+            if (_serverLists('cut_list'))
+              RibbonCommand(
+                label: 'Cut list',
+                icon: Icons.receipt_long_outlined,
+                tooltip: 'Pieces to cut and bars to buy',
+                selected: _cutListAlone,
+                onPressed: _cutListAlone ? _closeCutList : when(_hasFabrication && !_anyToolOpen, _openCutList),
+              ),
           ]),
         ],
       ),
@@ -33981,7 +34240,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                     !_chamferActive &&
                     !_revolveActive &&
                     !_wrap.active &&
-                    !_fabrication.active &&
+                    !_fabricationOpen &&
                     !_sweepActive &&
                     !_loftActive &&
                     !_mirrorActive &&
@@ -36078,6 +36337,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   previewExtraBodies: _fabricationBodies.isNotEmpty ? _fabricationBodies : _wrap.extraBodies,
                   previewExtraEdges: _fabricationBodies.isNotEmpty,
                   hoverTakes: _fabrication.active ? _fabricationTakes : null,
+                  dots: _fabricationDots,
+                  onDotTap: _fabrication.active ? _onFabricationDot : null,
+                  onTurned: _fabrication.active ? (basis) => _viewBasis.value = basis : null,
                   previewOverlayBodyId: _wrap.active
                       ? _wrap.overlayBodyId
                       : _filletActive
@@ -37169,8 +37431,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       wholeSketchTaken: _oneSketchTaken,
                       onDone: () => unawaited(_confirmFabrication()),
                       onCancel: () => unawaited(_cancelFabrication()),
+                      card: _fabricationCard,
+                      onCutList: _serverLists('cut_list') ? () => _fabrication.setFocus(const CutListFocus()) : null,
                     ),
                   ),
+                if (_cutListAlone)
+                  Positioned.fill(key: const ValueKey('cut-list-slot'), child: _cutListPanel(_closeCutList)),
                 if (_sweepActive)
                   Positioned.fill(
                     // Bug fix: mirrors the Extrude panel slot's own stable-

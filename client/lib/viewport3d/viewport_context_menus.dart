@@ -16,6 +16,7 @@ enum GeometryMenuAction {
   measure,
   appearance,
   toggleBodyVisibility,
+  changeMember,
   assignMaterial,
 }
 
@@ -31,6 +32,7 @@ Future<GeometryMenuAction?> showGeometryContextMenu(
   required bool canAppearance,
   String? measureDisabledReason,
   bool? bodyHidden,
+  bool isMember = false,
 }) {
   return showContextMenu<GeometryMenuAction>(context, at: at, [
     ActionSheetEntry(
@@ -78,6 +80,8 @@ Future<GeometryMenuAction?> showGeometryContextMenu(
         icon: bodyHidden ? Icons.visibility : Icons.visibility_off,
         dividerBefore: true,
       ),
+      if (isMember)
+        const ActionSheetEntry(action: GeometryMenuAction.changeMember, label: 'Change Member', icon: Icons.tune),
       const ActionSheetEntry(
         action: GeometryMenuAction.assignMaterial,
         label: 'Assign Material',

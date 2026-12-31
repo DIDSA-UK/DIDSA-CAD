@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../assembly/assembly_lens.dart';
 import '../assembly/assembly_lens_theme.dart';
 import 'desktop_chrome.dart';
+import 'find_field.dart';
+import 'find_words.dart';
 import 'svg_icon.dart';
 
 /// Shows the phone layout's Start menu (`docs/touch-viewport-ux-plan.md` section 4): a Part / Assembly switch, a tab strip
@@ -68,6 +70,16 @@ class _StartMenuSheetState extends State<StartMenuSheet> {
   /// The tab chosen in this sitting for the lens it was chosen in; falls back to the remembered one, then the first tab.
   final Map<AssemblyLens, String> _chosen = {};
 
+  String _typed = '';
+
+  /// The commands of [tab] that the search field finds, each once.
+  List<RibbonCommand> _found(RibbonTabData tab) => findIn(
+        _typed,
+        [for (final group in tab.groups) if (!group.repeats) ...group.commands],
+        label: (command) => command.label,
+        also: (command) => [command.also],
+      );
+
   RibbonTabData _selected(List<RibbonTabData> tabs, AssemblyLens lens) {
     final id = _chosen[lens] ?? widget.initialTabId(lens);
     return tabs.firstWhere((t) => t.id == id, orElse: () => tabs.first);
@@ -80,8 +92,13 @@ class _StartMenuSheetState extends State<StartMenuSheet> {
     final tabs = widget.tabs();
     final selected = _selected(tabs, lens);
     final tint = lens == AssemblyLens.assembly ? assemblyLensButtonColors(theme.colorScheme) : null;
-    final height = MediaQuery.sizeOf(context).height;
-    return Material(
+    // Above the keyboard while something is searched for.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final height = MediaQuery.sizeOf(context).height - keyboard;
+    final found = selected.search != null && _typed.trim().isNotEmpty ? _found(selected) : null;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: Material(
       key: const ValueKey('start-menu'),
       color: tint?.$1.withValues(alpha: 0.35) ?? Colors.transparent,
       child: ConstrainedBox(
@@ -109,7 +126,7 @@ class _StartMenuSheetState extends State<StartMenuSheet> {
                     onSelectionChanged: (selection) {
                       if (selection.single == lens) return;
                       widget.onLensSwitch();
-                      setState(() {});
+                      setState(() => _typed = '');
                     },
                   ),
                   const Spacer(),
@@ -127,23 +144,47 @@ class _StartMenuSheetState extends State<StartMenuSheet> {
               selectedId: selected.id,
               onSelect: (id) {
                 widget.onTabChanged(lens, id);
-                setState(() => _chosen[lens] = id);
+                setState(() {
+                  _chosen[lens] = id;
+                  _typed = '';
+                });
               },
             ),
             const Divider(height: 1),
+            if (selected.search case final hint?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: FindField(
+                  key: ValueKey('start-find-${lens.name}-${selected.id}'),
+                  hint: hint,
+                  onChanged: (typed) => setState(() => _typed = typed),
+                  onSubmitted: () {
+                    if (found?.where((command) => command.onPressed != null).firstOrNull case final first?) Navigator.of(context).pop(first);
+                  },
+                ),
+              ),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final group in selected.groups) _StartGroup(group: group),
+                    if (found == null)
+                      for (final group in selected.groups) _StartGroup(group: group)
+                    else if (found.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text('Nothing found for “${_typed.trim()}”', key: const ValueKey('start-found-none')),
+                      )
+                    else
+                      _StartGroup(group: RibbonGroup(found)),
                   ],
                 ),
               ),
             ),
           ],
         ),
+      ),
       ),
     );
   }
