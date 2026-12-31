@@ -20,6 +20,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | Merged 31 Dec, #620 |
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Merged 31 Dec, #622 |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
+| **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | Now | |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D | |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
 | **H** | VR | Strongest, high | | DIDSA-VR | E merged | Check the brief against E |
@@ -424,6 +425,36 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 **Say what you could not verify:** above all how well a model writes these steps, unless a key was at hand (`tools/ai_eval`).
 
+## Brief D2. The menu's groups, and tapping a 3D sketch
+
+**Goal.** Two things the owner asked for after trying D (Hand-over, comments 1 and 2). **Not yours:** anything about sections or joints (E), and a search box (E).
+
+**Read:** nothing else.
+
+**Where** (`client/lib/viewport3d/`): `feature_picker_sheet.dart` (whole, 3k tokens): `kFeatureGroups`, `kFeaturePickerLeftColumnGroups`. `part_screen.dart`: `_ribbonTabs`, `_tryHandleSketch3DTap`, `_selects3D`, `_openFeatureForEdit`, the call of `showFeatureContextMenu`. `feature_context_menu.dart`. `client/test/start_menu_test.dart`.
+
+**Build**
+1. **Groups**, in this order, the same in the phone's Start menu and the picker sheet. The owner approved them, 31 Dec 2026:
+
+| Group | Entries |
+|---|---|
+| Start | New Sketch, 3D Sketch, Plane |
+| Create | Extrude, Revolve, Sweep, Loft, Wrap, Fabrication, Spring |
+| Modify | Fillet, Chamfer, Shell, Scale Body, Move Face, Delete Face |
+| Copy and combine | Mirror, Pattern, Move/Copy Body, Merge, Subtract, Common, Split, Delete Body |
+| Curves | Helix, Intersection Curve |
+| Surfaces | all of today's "Surfacing", Thicken, Solid from Surfaces |
+
+The desktop ribbon's Features tab keeps its short list, grouped and ordered the same way. New Sketch must be reachable from the picker sheet as it now is, or be added to it.
+2. **Recently used:** the last four features chosen, in a row above the groups in both places, kept in the app's preferences; none shown before the first.
+3. **A tap on a line or point of a 3D sketch**, with no tool open, no longer edits it. It selects the sketch (lit in the view and the tree) and offers its actions, as a tree row's menu does: Edit, Hide/Show, Delete, Fabrication (when the server lists it), Plane square to the line (where offered today), and the rest of that menu. Where a tool is open or the taps gather entities (`_gathering`), nothing changes. Editing is from those actions, the tree, or a double tap.
+
+**Tests:** `start_menu_test.dart`; the picker sheet's; in `part_screen` tests of 3D sketches, the new tap. Run the app's whole suite once at the end.
+
+**Done when:** tests and CI pass, and the PR has pictures of the menu at 390 x 844 and on a desktop window.
+
+**Say what you could not verify.**
+
 ## Brief E. Flutter: joints, members, lists
 
 **Goal.** Every joint and every member can be changed by tapping it; the cut list and the bars to buy. **Not yours:** own sections (F).
@@ -499,18 +530,18 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 ## Hand-over
 
-**31 Dec 2026, third manager.** P, A, B, M, C (#616), L (#618), G (#620), D (#619) and the stage review's fixes (#622) are merged. **Nothing is in flight.** The owner also said: "You are authorised to merge PRs related to the fabrications plan", then "Carry on. I'll check in in the morning."
+**31 Dec 2026, third manager to fourth.** P, A, B, M, C (#616), L (#618), G (#620), D (#619) and the stage review's fixes (#622) are merged. The owner has tried D. **Nothing is in flight.**
 
-**Next:** the owner has been asked to try D (list below). **E does not start until they answer.** Put what they say under "For the owner to try", start a fresh manager if this one has not, then E.
+**Next:** start D2 (below), merge it when CI and both reviews pass. Then E, with the owner's comment 3 added. Then F and H after checking their briefs against E, the whole-plan review and the list of device checks. Not session I.
 
-**Also for the owner to decide, not blocking:** whether the AI's Fabrications group should be off by default (about 10,000 characters in every conversation). Outside this plan: the bevel pair cancel test failed in 6 CI runs, 29 to 31 Dec, and needs its own fix.
+**Also open, not blocking:** the owner was asked whether the AI's Fabrications group should be off by default, and has not answered. 13 stainless tubes drawn sharp (needs their PDFs). The bevel pair cancel test fails now and then (not this plan's).
 
 **The owner tried D, 31 Dec 2026,** in their words:
 1. "Reorganise features in the part lens start menu. 3d sketch should go with normal sketch. Fabrications seems badly located. Rethink the whole set of features and offer ideas." (Groups: `kFeatureGroups`, `feature_picker_sheet.dart`; the desktop ribbon: `_ribbonTabs`, `part_screen.dart`. A layout has been proposed to them; waiting for their choice.)
 2. "Selecting a 3d sketch line immediately starts edit. It should select feature and offer contextual options (delete, edit, hide/show, others etc.)" (`_tryHandleSketch3DTap`, `part_screen.dart`, calls `_onFeatureTap` when no tool is open. The row menu to reuse: `showFeatureContextMenu`.)
 3. "I can't see a method of rotating a section profile or changing the point at which it intersects the section sketch (SOLIDWORKS \"locate profile\" I think)" Turning and the nine points are E's step 4. **Add to E:** tap any corner of the section's drawing to put the line there; the state's `shift` with `anchor` 5 can say it, with no new field.
 
-1 and 2 go in one small worker before E (they share `part_screen.dart`).
+1 and 2 are brief D2, before E (they share `part_screen.dart`). The owner to the proposed layout: "Put structures and springs in create. Rename sketches group to Start. Otherwise, good ahead". Two ideas were in the same message: a recently used row (in D2) and a search (already E's step 9).
 
 **The owner said,** in order: on 30 Dec, to the planner's question under "What the manager may do", "Yes, start the manager session"; when auto mode blocked the first merge, "You are authorised to merge PRs from the fabrications plan"; on 31 Dec, "I'm happy with this. Continue. The last manager started you because of bloat. If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." **So the owner gives a new manager the leave to merge in its own session.** If a merge is blocked, say so and ask; do not go round it.
 
