@@ -5124,3 +5124,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Every body in a mesh answer has a `name` (the section's, or null), and the STEP export uses it. A body's material is its own, then its section's, then the part's.
 - What differs from the plan: `docs/fabrications-scope.md`, section 4, "As built (C)". One joint of 200 members changed: 0.1 to 0.2 s with its meshes.
 - Tests: `test_fabrication_feature.py`. Open: no app has it yet (session D); the Pi.
+
+## 2026-12-31 — Fabrications in the app (`docs/fabrications-worker-briefs.md`, session D)
+
+- Add, Features, Fabrication (also in a sketch's menu): pick a section, tap lines and edges or take a whole sketch, see the members with their joints; open it again from the tree. Code: `client/lib/fabrication/`, `client/lib/api/fabrication_api.dart`; only when the server lists `fabrications`.
+- A frame's bodies are one group in the tree, by their section's name. The question before a delete says when a frame that stays loses members.
+- What differs from the brief, and times for 200 members: `docs/fabrications-scope.md`, section 4, "As built (D)". Pictures: `docs/fabrications-screenshots/`.
+- Tests: `client/test/fabrication/`, `test/live/fabrication_live_test.dart` (against a real server, not in CI). Open: joints, member changes and lists (E); a phone, a real graphics card, the Pi.

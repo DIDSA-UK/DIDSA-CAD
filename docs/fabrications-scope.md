@@ -85,6 +85,23 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - `mass_kg` is exact to a millionth; Part Properties measures by itself and is out by up to 0.04% where round tube is coped onto round tube.
 - 200 members, one joint changed: 0.1 to 0.2 s for the answer and the changed meshes together, in a cloud session (the aim was 1 s); made and first shown, 1.2 s.
 
+**As built (D),** the app (`client/lib/fabrication/`, `client/lib/api/fabrication_api.dart`, "Fabrication" in `part_screen.dart`). Pictures: `docs/fabrications-screenshots/`. What the brief left open, or is not as in it:
+
+- **State outside `part_screen.dart`:** `fabrication_tool.dart` holds the frame as the user wants it, its Undo, and the one call that is on its way. What is tapped meanwhile goes in the next call. A line the server refuses goes out again with the reason, and out of Undo; without an answer the taps stay and the panel has "Try again". A frame whose making was never answered is looked for by its source ids, so it is not made twice or left behind.
+- **`fabrication_state.dart` keeps the JSON it read,** so fields it does not know go back as they came. Section `s1`, `s2`... are reused when equal and dropped when no line has them.
+- **While the tool is open the part's mesh leaves the frame out** and its members are drawn over it, as Wrap does; so a tap goes through a member to its line, and edges of the frame itself cannot be lines of it.
+- **Whole sketch** takes the only sketch in view at once, and is then "Take sketch out". With several, the next line tapped says which. A line taken out of a whole sketch goes in `except`; lines of it that already have another section keep it.
+- **A box takes the sketch lines in it,** and edges only when there is no such line: round a sketch on a body it would take both.
+- **Why a tap did nothing is said in the panel,** not in a bar at the bottom: that covered Done.
+- **The panel counts what the server built** (members and kg). Its other remarks (a loose end, a sharp corner) are "2 notes", to open.
+- **A typed square or rectangular tube** gets the corner of EN 10219-2 (2, 2.5 or 3 times the wall) until a radius is typed.
+- **Names:** "SHS 50x50x3 (2)" when several bodies have one name. Named bodies are not counted, so "Body 2" stays the second other body. Part Properties lists no bodies, so there was nothing to name there.
+- **Before a delete:** "Fabrication 1 stays, but loses 2 of its 3 members", for a sketch or body that is deleted by itself or with others.
+- **D5, a search for "weldment", waits for E:** Add has no search yet.
+- **A ribbon button of one long word** is made a little smaller: "Fabrication" broke in the middle.
+- **200 members** (cloud session, no graphics card, so drawing is slow with or without them): a frame of the view takes 0.10 s with the lines alone, 0.12 s with the members shown while picking, 0.10 s after Done; the app's own share is about 20 ms in all three. A tap: 0.1 s for the answer, 0.2 s for the changed meshes. All 200 for the first time: 0.2 and 0.9 s.
+- **The app has no dark theme.** The dark pictures are of the same screens in a dark Material theme.
+
 ## 5. What could go wrong
 
 | Risk | Answer |
