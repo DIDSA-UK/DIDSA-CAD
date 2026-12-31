@@ -473,6 +473,31 @@ void main() {
       expect(b.server.calls, ['create 1', 'state 2']);
     });
 
+    test('undone after a call without an answer: unsaved until the server has it right', () async {
+      b.tool.open('p', _tube);
+      b.server.after = (_) async => throw http.ClientException('gone');
+      b.tap('a');
+      await b.tool.settled();
+      b.tool.undo();
+      await b.tool.settled();
+      expect(b.server.frames, hasLength(1));
+      expect(b.tool.unsent, isTrue);
+      b.server.after = null;
+      b.tool.redo();
+      await b.tool.settled();
+      expect(b.tool.unsent, isFalse);
+
+      b.server.after = (_) async => throw http.ClientException('gone');
+      b.tap('b');
+      await b.tool.settled();
+      expect(b.stored, ['a', 'b']);
+      b.server.after = null;
+      b.tool.undo();
+      await b.tool.settled();
+      expect(b.stored, ['a']);
+      expect(b.tool.unsent, isFalse);
+    });
+
     test('nor left behind by Cancel', () async {
       b.tool.open('p', _tube);
       b.server.after = (_) async => throw http.ClientException('gone');

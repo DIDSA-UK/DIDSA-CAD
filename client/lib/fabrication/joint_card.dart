@@ -299,7 +299,9 @@ class _JointCardState extends State<JointCard> {
           onReorderItem: (from, to) {
             final next = [...order];
             next.insert(to, next.removeAt(from));
-            _apply(_with('order', next));
+            // An end that came after the choice is to count in it, too.
+            final ends = {..._asChoice.ends, for (final e in joint.ends) if (next.contains(memberOfEnd(e))) e};
+            _apply(JointChoice({..._asChoice.json, 'ends': [...ends], 'order': next}));
           },
           children: [
             for (final (i, id) in order.indexed)

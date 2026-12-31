@@ -174,21 +174,29 @@ class FabricationTool extends ChangeNotifier {
     if (!active || closing || next == _state) return false;
     if (step == null || step != _step || _undo.isEmpty) _undo.add(_state);
     _step = step;
+    _steps++;
     _redo.clear();
     _set(next);
     return true;
   }
 
-  void undo() {
+  /// Goes up with every step made, undone, redone or refused.
+  int get steps => _steps;
+  int _steps = 0;
+
+  /// [forget]: as if the step had never been made, so there is no Redo of it.
+  void undo({bool forget = false}) {
     if (!canUndo) return;
     _step = null;
-    _redo.add(_state);
+    _steps++;
+    if (!forget) _redo.add(_state);
     _set(_undo.removeLast());
   }
 
   void redo() {
     if (!canRedo) return;
     _step = null;
+    _steps++;
     _undo.add(_state);
     _set(_redo.removeLast());
   }
@@ -220,9 +228,10 @@ class FabricationTool extends ChangeNotifier {
   }
 
   /// The server does not have, or may not have, all that was asked for.
-  bool get unsent => active && (_run != null || canRetry || _behind);
+  bool get unsent => active && (_run != null || canRetry || _unsure || _behind);
 
-  bool get _behind => featureId == null ? !_state.isEmpty : _state != _accepted;
+  // Unsure whether the last call was done: the frame is sent again even when it is back to what was taken before.
+  bool get _behind => featureId == null ? !_state.isEmpty : _unsure || _state != _accepted;
 
   void _start() {
     if (_run != null || !_behind) return;
@@ -323,6 +332,7 @@ class FabricationTool extends ChangeNotifier {
   void _takeRefusal(FabricationRefused refused, FabricationState sent) {
     error = refused.message;
     _step = null; // Its step goes: what is typed next is one of its own.
+    _steps++;
     final taken = {for (final s in _accepted.sources) s.id};
     final named = sent.sources.where((s) => s.id == refused.sourceId).toList();
     final bad = named.isNotEmpty ? named : [for (final s in sent.sources) if (!taken.contains(s.id)) s];

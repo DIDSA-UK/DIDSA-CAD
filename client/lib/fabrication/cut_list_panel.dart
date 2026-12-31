@@ -218,7 +218,9 @@ class _CutListPanelState extends State<CutListPanel> {
             Expanded(child: Text(model.error!, key: const ValueKey('cut-list-error'), style: small?.copyWith(color: theme.colorScheme.error))),
             TextButton(key: const ValueKey('cut-list-retry'), onPressed: () => unawaited(model.refresh()), child: const Text('Try again')),
           ]),
-        if (_bars && (list != null || model.error != null)) ..._settings(),
+        if (_bars && (list != null || model.error != null)) 
+          // One and the same when the error above it goes: someone is typing in it.
+          Column(key: const ValueKey('bars-settings'), crossAxisAlignment: CrossAxisAlignment.stretch, children: _settings()),
         if (list != null) ...[
           if (list.items.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('No members yet', textAlign: TextAlign.center)),
           if (!_bars) ..._pieces(list) else ..._buying(list),

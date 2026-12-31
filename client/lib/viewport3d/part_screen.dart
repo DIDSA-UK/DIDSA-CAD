@@ -23025,15 +23025,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _onFabricationTap(SelectionEntityRef entity) {
     _beforeFabricationTap = null;
     if (_fabrication.closing) return;
-    final state = _fabrication.state, focus = _fabrication.focus, picking = _fabrication.pickingSketch, row = _cutList.chosen;
+    final steps = _fabrication.steps, focus = _fabrication.focus, picking = _fabrication.pickingSketch, row = _cutList.chosen;
     _takeFabricationTap(entity);
-    final after = _fabrication.state;
+    final after = _fabrication.steps;
     _beforeFabricationTap = (
       tapped: entity,
       putBack: () {
         if (!_fabrication.active || _fabrication.closing) return;
-        // The server may have filled in how a new member stands: only what the tap changed goes back.
-        if (after != state) _changeFabrication(_fabrication.state.withChanges(after, state));
+        if (after != steps && _fabrication.steps == after) _fabrication.undo(forget: true);
         _fabrication
           ..setPickingSketch(picking)
           ..setFocus(focus);

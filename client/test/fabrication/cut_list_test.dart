@@ -207,11 +207,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(_key('cut-list-error'), findsOneWidget);
       server = (_) async => json(realFrames['cut_list']);
+      await tester.tap(field('bars-kerf'));
       await tester.enterText(field('bars-kerf'), '2');
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
       expect(_key('cut-list-error'), findsNothing);
       expect(_key('bars-count'), findsOneWidget);
+      expect(tester.widget<TextField>(field('bars-kerf')).focusNode!.hasFocus, isTrue);
     });
 
     test('settings out of range, as an earlier version could keep them, are the usual ones', () async {

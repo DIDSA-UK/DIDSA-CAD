@@ -209,6 +209,9 @@ void main() {
         {'ends': [for (final l in ['a', 'b', 'c']) '${_id(l)}:a'], 'at': [0, 0, 0], 'kind': 'through', 'order': [_id('a'), _id('b'), _id('c')]},
       ];
     await show(tester);
+    // Chosen before c came to the corner.
+    tool.change(tool.state.withJoint(JointChoice.of(ends: ['${_id('a')}:a', '${_id('b')}:a'], kind: 'through', order: [_id('a'), _id('b')])));
+    await tester.pumpAndSettle();
     await focus(tester, corner(0));
     final last = _key('joint-order-${_id('c')}');
     await tester.ensureVisible(last);
@@ -222,6 +225,7 @@ void main() {
     await drag.up();
     await tester.pumpAndSettle();
     expect(stored().joints.single.order, [_id('c'), _id('a'), _id('b')]);
+    expect(stored().joints.single.ends, unorderedEquals(server.corners.single['ends'] as List));
   });
 
   testWidgets('the arrow keys go through the ways, and through the sizes', (tester) async {

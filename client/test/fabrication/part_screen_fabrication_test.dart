@@ -608,6 +608,7 @@ void main() {
     h.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: line('a'));
     await h.settle();
     expect(lit(h), isEmpty);
+    expect(tester.widget<IconButton>(_key('fabrication-undo')).onPressed, isNull);
     await h.tapInView('s1', 'b'); // Only closes the list of others.
     await h.tapInView('s1', 'b');
     await h.tapInView('s1', 'c');
@@ -618,6 +619,14 @@ void main() {
     expect(lit(h), {'b'});
     expect(stored(), ['b', 'c']);
     await press(h, 'frame-card-close');
+    await h.tapInView('s1', 'c'); // Closes the list of others.
+    await press(h, 'fabrication-undo');
+    expect(stored(), ['b']);
+    await h.tapInView('s1', 'c');
+    h.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: line('c'));
+    await h.settle();
+    expect(stored(), ['b']);
+    expect(server.frames.frames.values.single['members'], isNot(contains(memberIdOf('s1/c'))));
     await press(h, 'fabrication-done');
   });
 
