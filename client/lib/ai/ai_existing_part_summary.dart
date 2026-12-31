@@ -57,6 +57,8 @@ Future<String> summarizeExistingPartForPrompt(SketchApiClient sketchApi, List<Fe
 String _referenceability(FeatureDto f) {
   // It "produces" a sketch, but no 2D one: nothing in a plan can be anchored to it, and a path can only name the plan's own.
   if (f.type == 'sketch_3d') return 'not directly referenceable';
+  // Many bodies, which a plan can only name for a fabrication of its own.
+  if (f.type == 'fabrication') return 'not directly referenceable';
   switch (f.produces) {
     case 'body':
       return 'Body - usable as target_body_ids / source_body_ids / tool_feature_id / a fillet-chamfer edges "of" / '
@@ -147,6 +149,8 @@ String _describe(FeatureDto f, Map<String, String> sketchGeometry) {
           '$geometry';
     case 'sketch_3d':
       return '3D sketch (straight lines in space, for a frame or a path)';
+    case 'fabrication':
+      return 'fabrication (a frame of stock sections) - ${f.fabricationSummary ?? 'no members'}';
     case 'extrude':
       return 'extrude ${_extent(f)}${_wall(f)}${_shape(f)} (${f.extrudeType ?? '?'})${_fromSketch(f)}';
     case 'revolve':

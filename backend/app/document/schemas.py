@@ -1687,6 +1687,13 @@ class FabricationFeatureResponse(FeatureResponseBase):
     produces: Produces
 
 
+class FabricationFromPlanResponse(FabricationFeatureResponse):
+    """`POST ai-fabrication-features`: the body ids of each line's member, by the line's id in the 3D sketch ("a-b" with the two point
+    names in order), the piece from the line's start first."""
+
+    member_bodies: dict[str, list[str]]
+
+
 class FabricationJointOptionsRequest(BaseModel):
     ends: list[str]
 

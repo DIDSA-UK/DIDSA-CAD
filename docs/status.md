@@ -5131,3 +5131,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Copies made by Mirror, Pattern and Move Body are counted and have their member's material: `PartBodies` keeps what each copy was made from, and what was merged into a body.
 - 316L / 1.4404 is 8.0 g/cm3 (was 7.96); an installed app keeps the old figure.
 - What goes beyond the plan: `docs/fabrications-scope.md`, section 4, "As built (L)". Tests: `test_fabrication_cut_list.py`. Open: no app has it (session E); a spreadsheet has not opened the file; the Pi.
+
+## 2026-12-31 — Fabrications: the assistant plans a frame (`docs/fabrications-worker-briefs.md`, brief G)
+
+- A plan's `fabrication` step (`api_features` `ai_plan.fabrication`): sections, materials and joints by point name; an unknown size or material fails with the nearest real names; the dry run reports mass, cut list and loose ends.
+- App: the step is read, shown and built; the prompt has it with the common sizes; the Weldments context is Fabrications. An older backend keeps the old text.
+- What goes beyond the brief: `docs/fabrications-scope.md`, section 4, "As built (G)". Tests: `test_ai_plan_fabrication.py`, `ai_plan_fabrication_test.dart`.
+- Not verified: how well a model writes these steps (no key); a phone.

@@ -136,6 +136,11 @@ String _summarizeStep(AiGenerationPlan plan, AiPlanStep step) {
       ];
       return '3D sketch: ${parts.join(', ')}';
 
+    case AiFabricationStep():
+      final sections = {for (final m in step.members) m.material == null ? m.section : '${m.section} (${m.material})'};
+      final joints = step.joints.isEmpty ? '' : ', ${step.joints.length} joint(s) chosen';
+      return 'Fabrication along ${step.sketch}: ${sections.join(', ')}$joints';
+
     case AiSweepStep():
       final cutSuffix = step.mode == AiSweepMode.cut ? _cutTargetSuffix(step.targetBodyIds) : '';
       final wall = step.thickness == null ? '' : ', ${_wallLabel(plan, step.sketchFeatureId, step.thickness!, step.thicknessDirection)}';

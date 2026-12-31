@@ -3,8 +3,9 @@
 /// conversation's system prompt (`ai_scoping_prompt.dart`) when enabled.
 ///
 /// These are prompt-guidance text only - none of them invoke a Feature type
-/// this tool doesn't have (no Sheet Metal/Weldment/Casting Feature exists in
-/// `backend/app/document`). Each one steers the AI's design choices and
+/// this tool doesn't have (no Sheet Metal/Casting Feature exists in
+/// `backend/app/document`; a backend with the `fabrication` step is told of it
+/// by the Fabrications one, `weldments`). Each one steers the AI's design choices and
 /// clarifying questions within the existing plan schema, the same way a
 /// human engineer would apply manufacturing-process judgement on top of an
 /// otherwise ordinary block/revolve/sweep model.
@@ -14,8 +15,24 @@ class AiPromptAddOn {
   final String label;
   final String text;
 
-  const AiPromptAddOn({required this.label, required this.text});
+  /// For a backend with the `fabrication` step, in place of [text]: when the step can be used, and when it is turned off.
+  final String? fabricationText;
+  final String? fabricationOffText;
+
+  const AiPromptAddOn({required this.label, required this.text, this.fabricationText, this.fabricationOffText});
+
+  String textFor({required bool fabrications, required bool offered}) =>
+      (!fabrications ? null : offered ? fabricationText : fabricationOffText) ?? text;
 }
+
+const String _fabricationContext = '''
+## Manufacturing/design context: Fabrications
+
+This part is a welded or bolted fabrication of stock: tube, angle, channel,
+beam, bar and plate. Prefer standard sizes, one section for as much as will
+do, and square cuts and mitres a saw can make. Ask about the section's size
+and wall thickness if it is implied but not stated, and about loads when they
+matter: nothing here checks strength.''';
 
 /// Keyed by a stable id (persisted in `AiSystemPromptPreferences`) - never
 /// rename a key once shipped, since a user's enabled set is stored as these
@@ -59,7 +76,15 @@ transitions - taper between different wall thicknesses gradually. Prefer
 rounded, organic transitions over sharp machined-looking features.''',
   ),
   'weldments': AiPromptAddOn(
-    label: 'Weldments',
+    label: 'Fabrications',
+    fabricationText: '$_fabricationContext\n\n'
+        'Build its frame as a "sketch_3d" step of centre lines and a "fabrication"\n'
+        'step of real sections along them; plates, brackets and the like are\n'
+        'ordinary steps, which can cut a member named "<local_id>/<name>-<name>".',
+    fabricationOffText: '$_fabricationContext\n\n'
+        'The "fabrication" step is turned off in AI Settings -> Tools (it needs both\n'
+        'Fabrications and 3D Sketch on): say that it would give real sections and a\n'
+        'cut list, and model the stock as extruded or swept cross-sections meanwhile.',
     text: '''
 ## Manufacturing/design context: Weldments
 

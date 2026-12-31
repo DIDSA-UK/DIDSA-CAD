@@ -75,6 +75,7 @@ from app.document.ai_plan_schemas import (
     EdgeSelector,
     EdgeSelectorKind,
     ExtrudeStep,
+    FabricationStep,
     FilletStep,
     GearRequestStep,
     HideComponentStep,
@@ -114,6 +115,7 @@ from app.document.schemas import SubShapeRefSchema
 from app.document.chamfer import resolve_chamfer
 from app.document.create_plane import resolve_create_plane
 from app.document.extrude import EXTRUDABLE_STATUSES, compute_part_bodies, resolve_feature_tool_shape, select_profiles
+from app.document.fabrication import body_id_of
 from app.document.fillet import resolve_fillet
 from app.document.loft import resolve_loft
 from app.document.mirror import resolve_mirror
@@ -129,6 +131,7 @@ from app.document.models import (
     Document,
     ExtrudeEnd,
     ExtrudeFeature,
+    FabricationFeature,
     ExtrudeType,
     Feature,
     FilletFeature,
@@ -207,6 +210,8 @@ _BODY_PRODUCING_KINDS = frozenset(
         "boolean",
         "scale_body",
         "move_body",
+        # Many bodies, and none under its own id: a step names one as `<local_id>/<point>-<point>` (`_member_body`).
+        "fabrication",
     }
 )
 
@@ -291,9 +296,12 @@ class _Resolved:
     resolved_mate_references: list[SubShapeRefSchema | None] | None = None
     # shell steps only - see `StepResult.resolved_faces`'s own doc comment.
     resolved_faces: list[SubShapeRefSchema] | None = None
-    # sketch_3d steps only: the ids of its lines, and what the dry run has to say about it (loose ends, points a size moved).
+    # sketch_3d steps only: the ids of its lines. With `warnings`, what the dry run has to say (loose ends, points a size moved).
     line_ids: frozenset[str] = frozenset()
     warnings: list[str] | None = None
+    # fabrication steps only: the body ids of each line's member by line id, the piece from the line's start first; and the report.
+    member_bodies: dict[str, list[str]] | None = None
+    report: list[str] | None = None
 
 
 class _PlanValidator:
@@ -332,6 +340,8 @@ class _PlanValidator:
         # corrupt the real, live Part during a *dry-run* validate call.
         # `dataclasses.replace` gives each one a genuinely independent copy -
         # cheap, since `RigidTransform` itself is frozen/immutable.
+        # Not on the scratch Part below: only what a member without a material is counted as, in a fabrication's report.
+        self.default_material = part.default_material
         self.part = Part(
             id=part.id,
             name=part.name,
@@ -432,6 +442,7 @@ class _PlanValidator:
             local_id=step.local_id,
             ok=True,
             warnings=(resolved.warnings or []) if resolved is not None else [],
+            report=(resolved.report or []) if resolved is not None else [],
             resolved_edges=resolved_edges,
             hole_count=hole_count,
             resolved_mate_references=resolved_mate_references,
@@ -488,6 +499,15 @@ class _PlanValidator:
             return _Resolved(kind="sketch", feature_id=feature.id, sketch_id=feature.sketch_id)
         if expected_kinds == frozenset({"create_plane"}) and feature.produces == Produces.PLANE:
             return _Resolved(kind="create_plane", feature_id=feature.id)
+        if isinstance(feature, FabricationFeature) and expected_kinds == _BODY_PRODUCING_KINDS:
+            raise _StepError(
+                {
+                    "type": "existing_id_not_allowed_here",
+                    "field": field,
+                    "local_id": local_id,
+                    "message": "that is a fabrication already in the Part, whose members a plan cannot name",
+                }
+            )
         if expected_kinds == _BODY_PRODUCING_KINDS and feature.produces == Produces.BODY:
             # Sentinel kind, not a claim this existing Feature is literally
             # an Extrude - only used so `_lookup_body`'s own `kind ==
@@ -521,8 +541,51 @@ class _PlanValidator:
             }
         )
 
+    def _member_body(self, local_id: str, field: str) -> _Resolved | None:
+        """`<local_id>/<point>-<point>` of a fabrication step, `/2` for the second piece of a line that is cut in two: that member's
+        body. None for anything else."""
+        if local_id in self.resolved or local_id in self.failed or "/" not in local_id:
+            return None
+        head, _, rest = local_id.partition("/")
+        if head in self.failed:
+            raise _StepError({"type": "depends_on_failed_step", "field": field, "local_id": head})
+        fabrication = self.resolved.get(head)
+        if fabrication is None or fabrication.kind != "fabrication":
+            return None
+        pair, _, piece = rest.partition("/")
+        names = pair.split("-")
+        bodies = fabrication.member_bodies.get(line_id(*names), []) if len(names) == 2 else []
+        number = int(piece) if piece.isdecimal() else 1 if not piece else 0
+        if not 1 <= number <= len(bodies):
+            raise _StepError(
+                {
+                    "type": "unknown_member",
+                    "field": field,
+                    "local_id": local_id,
+                    "message": f"\"{head}\" has no member \"{rest}\"; {self._member_names(head, fabrication)}",
+                }
+            )
+        return _Resolved(kind="extrude", feature_id=bodies[number - 1])  # a body like any other
+
+    @staticmethod
+    def _member_names(local_id: str, fabrication: _Resolved) -> str:
+        names = sorted(f"{local_id}/{ident}" for ident in fabrication.member_bodies)
+        more = ", ..." if len(names) > 12 else ""
+        return f"name one member's body as {', '.join(names[:12])}{more}"
+
     def _lookup_body(self, local_id: str, field: str) -> _Resolved:
+        if (member := self._member_body(local_id, field)) is not None:
+            return member
         resolved = self._lookup(local_id, _BODY_PRODUCING_KINDS, field)
+        if resolved.kind == "fabrication":
+            raise _StepError(
+                {
+                    "type": "wrong_kind_reference",
+                    "field": field,
+                    "local_id": local_id,
+                    "message": f"a fabrication is many bodies: {self._member_names(local_id, resolved)}",
+                }
+            )
         if resolved.kind == "gear_request":
             raise _StepError({"type": "gear_body_not_validatable", "field": field, "local_id": local_id})
         return resolved
@@ -1050,6 +1113,23 @@ def _handle_sketch_3d(v: _PlanValidator, step: Sketch3DStep) -> None:
         feature_id=feature.id,
         line_ids=frozenset(line.id for line in built.state.lines),
         warnings=built.warnings,
+    )
+
+
+def _handle_fabrication(v: _PlanValidator, step: FabricationStep) -> None:
+    from app.document.ai_plan_fabrication import build as build_fabrication
+
+    sketch = v._lookup(step.sketch, frozenset({"sketch_3d"}), "sketch")
+    bodies = compute_part_bodies(v.part, frozenset())
+    built = build_fabrication(v.part, step, v.part.get_feature(sketch.feature_id), bodies, v.default_material)
+    feature = FabricationFeature(id=str(uuid.uuid4()), state=built.read.with_ups(built.state))
+    v.part.add_feature(feature)
+    v.resolved[step.local_id] = _Resolved(
+        kind="fabrication",
+        feature_id=feature.id,
+        member_bodies={ident: [body_id_of(feature.id, piece) for piece in pieces] for ident, pieces in built.members.items()},
+        warnings=built.warnings,
+        report=built.report,
     )
 
 
@@ -1934,6 +2014,7 @@ _HANDLERS = {
     "sketch_slot": _handle_sketch_slot,
     "sketch_rectangle": _handle_sketch_rectangle,
     "sketch_3d": _handle_sketch_3d,
+    "fabrication": _handle_fabrication,
     "extrude": _handle_extrude,
     "revolve": _handle_revolve,
     "sweep": _handle_sweep,

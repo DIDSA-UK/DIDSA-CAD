@@ -98,6 +98,15 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **A part that cannot be built** has no cut list (422), and its members no `item`.
 - **In a `dry_run`** the numbers are worked out with the copies the part has now.
 
+**As built (G),** the AI plan's `fabrication` step (`backend/app/document/ai_plan_fabrication.py`). What was left open in the brief, or goes beyond it:
+
+- **A member may give a `family`** ("shs_hot"), where one size is sold hot and cold formed. Without it, the cold formed one is taken and the answer says so.
+- **One joint for each point;** a second is refused, as only one would be made.
+- **A joint's `order` with two or more lines** also narrows the joint to those lines, except for `through`.
+- **A member as a body** is `<local_id>/<a>-<b>`, the two names either way round, and `/2` for the second piece of a line that is cut, counted from the line's first point as the sketch has it. A fabrication already in the Part has no members a plan can name.
+- **The step's route** is `POST /parts/{id}/ai-fabrication-features`; its `sketch` is the real 3D sketch there, and the answer adds `member_bodies`.
+- **The prompt** has the step and the sizes for any backend with `ai_plan.fabrication`, unless the Fabrications or 3D Sketch tool group is off: tool groups are on by default.
+
 ## 5. What could go wrong
 
 | Risk | Answer |
