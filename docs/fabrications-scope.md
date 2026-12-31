@@ -118,6 +118,20 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **200 members** (cloud session, no graphics card, so drawing is slow with or without them): a frame of the view takes 0.10 s with the lines alone, 0.12 s with the members shown while picking, 0.10 s after Done; the app's own share is about 20 ms in all three. A tap: 0.1 s for the answer, 0.2 s for the changed meshes. All 200 for the first time: 0.2 and 0.9 s.
 - **The app has no dark theme.** The dark pictures are of the same screens in a dark Material theme.
 
+**As built (E),** joints, members, lists and the search (`joint_card.dart`, `member_card.dart`, `cut_list_panel.dart`, `corner_picture.dart` in `client/lib/fabrication/`; `viewport_dots.dart`, `find_field.dart` in `client/lib/viewport3d/`). Pictures: `docs/fabrications-screenshots/e-*.png`. What the brief left open, or is not as in it:
+
+- **A tap on a line that is a member opens its card.** With D it took the line out; that is "Take out" in the card now. Ctrl and click, or a box round members only, takes several. A box with any new line in it adds lines, as before.
+- **Turning and placing** (the owner could not find them): "Change Member" is the first thing offered for a member tapped in the part, also from its menu in the view and in the tree. It opens the frame with the member's card.
+- **The card's drawing is as seen from the end the line runs to.** Its points are the nine of the box, the centroid and the corners of the outline; the nine and the centroid are stored as `anchor`, a corner as `anchor` 5 with a `shift`.
+- **What a card or a row of the cut list is about is blue,** the rest of the frame stays gold.
+- **The pictures of a corner** have a colour for each member; the rows that are dragged for "who runs through first" show the same ones. They turn with the view, a moment after it rests.
+- **"Same for the others like this"** makes them as this one at once, and every later change in the open card too. A corner that is a mirror image counts as like it.
+- **Dots** keep 30 px apart; the open one and those with a warning stay longest. A warning's is a triangle.
+- **"The usual way"** takes the choice for a joint away again. The gap of the whole frame is in the fabrication's panel.
+- **The cut list of the part** is under Evaluate. A row there selects its bodies. The bars' settings are the app's, not the file's: another device has its own.
+- **While a card is open, numbers of the cut list are not asked for:** `PUT .../state` takes `"numbered": false`, and the answer has no `item`. They cost a build of all that comes later.
+- **The search** is in the Features tab of the phone's Start menu and in Add / "All features". Enter takes the first that can run. The words of other programs stand next to each entry in `kFeatureGroups` (`also`).
+
 **As built (D2),** the menus (`kFeatureGroups`): Start, Create, Modify, Copy and combine, Curves, Surfaces, with a "Recently used" row of four. A tap on a 3D sketch selects it and offers its actions; Edit, the tree or a double tap opens it. The owner asked in that session for the selection drawer's X to get a row of its own.
 
 **As built (G),** the AI plan's `fabrication` step (`backend/app/document/ai_plan_fabrication.py`). What was left open in the brief, or goes beyond it:

@@ -21,7 +21,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Merged 31 Dec, #622 |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
 | **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | | Merged 31 Dec, #626 |
-| **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | Now | |
+| **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | Now | In review |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
 | **H** | VR | Strongest, high | | DIDSA-VR | E merged | Check the brief against E |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |
@@ -133,7 +133,7 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 |---|---|
 | `POST fabrication-features {state}` | 201 and an answer. Takes `insert_before`, as others do |
 | `GET fabrication-features/{id}` | An answer. Changes nothing |
-| `PUT fabrication-features/{id}/state {state, dry_run: false}` | An answer. The whole state every time: that is also how Undo works |
+| `PUT fabrication-features/{id}/state {state, dry_run: false, numbered: true}` | An answer. The whole state every time: that is also how Undo works. `numbered: false` (E): no `item`, for a quick answer while members are changed |
 | `POST fabrication-features/{id}/joint-options {ends}` | `[{kind, order, radius, chosen, warnings, bodies: [{member_id, mesh}]}]`, that corner only |
 | `POST cut-list {stock_mm: 6000, by_section: {"<name>": [6100, 7500]}, kerf_mm: 3, trim_mm: 0}` | `{items, bars, totals: {mass_kg, length_mm, bars, least_bars}, not_counted}`, over every fabrication of the part |
 | `POST cut-list.csv` | The same, as a file |
