@@ -675,7 +675,7 @@ def _body_volumes_and_masses(
         volume = abs(props.Mass())
         volumes[body_id] = volume
 
-        material = part.resolve_material(body_id)
+        material = part.resolve_material(body_id, bodies)
         if material is not None:
             masses[body_id] = _mass_grams(volume, material.density_g_cm3)
     return volumes, masses

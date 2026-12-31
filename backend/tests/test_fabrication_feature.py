@@ -125,8 +125,18 @@ def sound(part_id: str, frame: dict) -> dict:
     for one in frame["members"]:
         assert one["body_id"] == f"{frame['id']}#{one['id']}"
         assert one["mass_kg"] == pytest.approx(exact_volume(made[one["body_id"]]) * 7.85e-6, rel=1e-5)
-        assert one["item"] is None
+        assert one["item"] >= 1
     return frame
+
+
+def plain(body: dict) -> str | None:
+    """The name of a Body without its number in the cut list, which `test_fabrication_cut_list` looks at."""
+    return None if body["name"] is None else re.sub(r"^\d+ ", "", body["name"])
+
+
+def unnumbered(members: list[dict]) -> list[dict]:
+    """Item numbers go over every fabrication of the Part, so another one may move them."""
+    return [{**one, "item": None} for one in members]
 
 
 # --- The frames
@@ -173,7 +183,7 @@ def test_a_frame_from_a_3d_sketch(name, used):
     assert set(frame["state"]["members"]) == set(members(frame)) and frame["unsaved_up"] is False
     assert (frame["type"], frame["locked"], frame["has_lost_reference"], frame["warnings"]) == ("fabrication", False, False, [])
     assert feature(part_id, frame["id"]) == got(part_id, frame) == frame
-    assert [(b["body_id"], b["name"]) for b in mesh(part_id)] == [(m["body_id"], used["name"]) for m in frame["members"]]
+    assert [(b["body_id"], plain(b)) for b in mesh(part_id)] == [(m["body_id"], used["name"]) for m in frame["members"]]
 
 
 @pytest.mark.parametrize("name", ["table", "portal"])
@@ -262,7 +272,7 @@ def test_a_line_on_the_mirror_line_is_one_member():
             now = ok(put(part_id, frame, {**frame["state"], "sources": sources}), 200)
             assert {i: m["section"] for i, m in members(now).items()} == {i: "s2" if i == the_post else "s1" for i in three}
             assert now["state"]["members"][the_post]["turn"] == 90
-            assert {b["name"] for b in mesh(part_id) if b["body_id"].endswith(the_post)} == {RHS["name"]}
+            assert {plain(b) for b in mesh(part_id) if b["body_id"].endswith(the_post)} == {RHS["name"]}
 
 
 def test_a_post_that_is_moved_onto_the_mirror_line_and_off_it():
@@ -287,7 +297,8 @@ def test_a_post_that_is_moved_onto_the_mirror_line_and_off_it():
     changed(part_id, frame, sources=[whole(sketch)])
     assert ok(put(part_id, frame, frame["state"]), 200) == again  # Undo: still the copy, not the line it lies on now
     move(-300)
-    assert got(part_id, frame)["members"] == frame["members"] and got(part_id, both) == both
+    assert unnumbered(got(part_id, frame)["members"]) == unnumbered(frame["members"])
+    assert unnumbered(got(part_id, both)["members"]) == unnumbered(both["members"])
 
 
 def test_a_pattern_copy_stays_itself_when_the_second_count_changes():
@@ -380,7 +391,7 @@ def test_a_line_taken_twice_is_one_member_of_the_later_source():
     # A member's own section goes before its source's.
     frame = changed(part_id, frame, members={mid(sketch, "ab"): {"section": "s2"}})
     assert members(frame)[mid(sketch, "ab")]["section"] == "s2"
-    names = {b["body_id"].partition("#")[2]: b["name"] for b in mesh(part_id)}
+    names = {b["body_id"].partition("#")[2]: plain(b) for b in mesh(part_id)}
     assert names == {mid(sketch, "ab"): RHS["name"], mid(sketch, "bc"): RHS["name"], mid(sketch, "cd"): SHS50["name"]}
 
 
@@ -829,11 +840,11 @@ def test_names_in_the_mesh_and_in_a_step_file():
     base = block(part_id)
     sketch, frame = portal(part_id, sections=(CHS48,))
     names = {b["body_id"]: b["name"] for b in mesh(part_id)}
-    assert names == {base["id"]: None} | {m["body_id"]: "CHS 48.3x3.2" for m in frame["members"]}
+    assert names == {base["id"]: None} | {m["body_id"]: f"{m['item']} CHS 48.3x3.2" for m in frame["members"]}
     by_key = ok(client.post(f"/document/parts/{part_id}/mesh", json={"known": [b["mesh_key"] for b in mesh(part_id)]}), 200)
     assert {b["body_id"]: b["name"] for b in by_key} == names and all(b["mesh"] is None for b in by_key)
     step = client.get(f"/document/parts/{part_id}/export/step")
-    assert step.status_code == 200 and step.text.count("PRODUCT('CHS 48.3x3.2'") >= 1
+    assert step.status_code == 200 and step.text.count("PRODUCT('1 CHS 48.3x3.2'") >= 1
 
 
 def test_equal_members_are_solids_of_their_own_in_a_step_file():
@@ -845,7 +856,7 @@ def test_equal_members_are_solids_of_their_own_in_a_step_file():
     ok(client.put(f"/document/parts/{part_id}/bodies/{quote(body_id, safe='')}/material", json={"material": ALUMINIUM}), 200)
     text = "".join(client.get(f"/document/parts/{part_id}/export/step").text.split())
     products = re.findall(r"PRODUCT\('([^']*)'", text)
-    assert products == ["SHS50x50x3"] * 2
+    assert sorted(products) == ["1SHS50x50x3", "2SHS50x50x3"]  # two items: they differ in material
     of_material = re.findall(r"PROPERTY_DEFINITION\('materialproperty','materialname',(#\d+)\)", text)
     assert len(of_material) == len(set(of_material)) == 2
     # And each is still in its place.
@@ -865,7 +876,7 @@ def test_a_bent_piece_and_a_member_cut_in_two():
     bent = next(m for m in frame["members"] if ab in m["line_ids"])
     assert sorted(bent["line_ids"]) == sorted([ab, bc]) and bent["length_mm"] == pytest.approx(1600 - 300 + 75 * math.pi)
     assert set(members(frame)) == {bent["id"], de, f"{de}_2"}
-    assert {b["name"] for b in mesh(part_id)} == {"CHS 48.3x3.2"}
+    assert {plain(b) for b in mesh(part_id)} == {"CHS 48.3x3.2"}
 
 
 def test_a_bent_piece_is_told_of_by_the_line_it_is_named_after():

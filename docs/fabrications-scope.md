@@ -85,6 +85,19 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - `mass_kg` is exact to a millionth; Part Properties measures by itself and is out by up to 0.04% where round tube is coped onto round tube.
 - 200 members, one joint changed: 0.1 to 0.2 s for the answer and the changed meshes together, in a cloud session (the aim was 1 s); made and first shown, 1.2 s.
 
+**As built (L),** the cut list (`backend/app/fabrication/cut_list.py`, `backend/app/document/cut_list.py`). What was left open in the briefs, or goes beyond "Agreed" there:
+
+- **The call:** `stock_mm` is 6000 if not sent; `by_section` goes by the section's name; `trim_mm` is cut off **each end** of a bar. A bar is bought at the shortest length that holds what is on it.
+- **The answer** has `too_long` besides `items`, `bars`, `totals` and `not_counted`: items that no bar can give. Items and bars have `standard`; `material` is its name; `totals.mass_kg` is null when a piece has no material. `not_counted` is `[{feature_id, count}]`, by the feature that made the copies.
+- **`handed`** is any piece whose mirror image is another piece, whether that other one is in the list or not.
+- **A copy of a member** has its name and material: its own if given one, else the member's body's, the section's, the part's.
+- **Copies that are not counted** also are those inside a body that was copied after others had been merged into it.
+- **A member that Delete Body took away, or a Subtract used up,** is not sawn, and has no `item`.
+- **`ends` are as cut on the bar that is bought:** a mirrored copy has the ends of its member the other way round, and the member's `mirror` choice is undone.
+- **Fused copies that do not touch** stay bodies of their own and are counted.
+- **A part that cannot be built** has no cut list (422), and its members no `item`.
+- **In a `dry_run`** the numbers are worked out with the copies the part has now.
+
 ## 5. What could go wrong
 
 | Risk | Answer |

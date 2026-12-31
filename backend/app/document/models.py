@@ -2,9 +2,10 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Mapping
 
 from app.document.appearance import Appearance
+from app.document.part_bodies import PartBodies
 from app.sketch.models import Plane, SketchEntityRef
 from app.sketch.reference_signature import LineageOrigin, ShapeSignature
 from app.sketch3d.models import PlaneAt, Sketch3D
@@ -3620,16 +3621,24 @@ class Part:
             if occurrence_id in folder.occurrence_ids:
                 folder.occurrence_ids = [oid for oid in folder.occurrence_ids if oid != occurrence_id]
 
-    def resolve_material(self, body_id: str) -> MaterialAssignment | None:
+    def resolve_material(self, body_id: str, bodies: Mapping | None = None) -> MaterialAssignment | None:
         """The material that applies to `body_id`: its own override if one
         exists, else (a member of a fabrication) its section's, else this
         Part's own default, else `None` (unassigned) - the
         one resolution rule used identically by Measure's mass calculation,
-        the mass-properties endpoint, and STEP export."""
-        if body_id not in self.body_material_assignments and isinstance(self.get_feature(body_id.split("#", 1)[0]), FabricationFeature):
-            from app.document.fabrication import section_material
+        the mass-properties endpoint, and STEP export. `bodies`: the Part's,
+        as `compute_part_bodies` gives them, which tell what a copy was made
+        from: a copy of a member (Mirror, Pattern, Move Body) is of what the
+        member is of."""
+        if body_id not in self.body_material_assignments:
+            copy = bodies.copy_of(body_id) if isinstance(bodies, PartBodies) else None
+            of = copy.of if copy is not None else body_id
+            if isinstance(self.get_feature(of.split("#", 1)[0]), FabricationFeature):
+                from app.document.fabrication import section_material
 
-            return self.material_with_section(body_id, section_material(self, body_id))
+                # A piece of a member that a cut has split goes by what the member was given.
+                member = "#".join(of.split("#")[:2])
+                return self.body_material_assignments.get(of) or self.material_with_section(member, section_material(self, of))
         return self.material_with_section(body_id, None)
 
     def material_with_section(self, body_id: str, of_section: MaterialAssignment | None) -> MaterialAssignment | None:

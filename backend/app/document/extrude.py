@@ -16,7 +16,10 @@ import math
 from collections.abc import Callable
 
 from fastapi import HTTPException
+from OCC.Core.Bnd import Bnd_Box
 from OCC.Core.BRep import BRep_Builder, BRep_Tool
+from OCC.Core.BRepBndLib import brepbndlib
+from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape
 from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepBuilderAPI import (
@@ -54,7 +57,7 @@ from app.document.graph import (
     build_feature_graph,
     topological_order,
 )
-from app.document.part_bodies import PartBodies
+from app.document.part_bodies import Copy, PartBodies
 from app.document.shell_ops import thicken_capped_solid_to_solid, thicken_shell_to_solid
 from app.document.plane_geometry import (
     resolve_planar_ellipse,
@@ -1993,6 +1996,8 @@ def _apply_boss_or_cut(
             merged_is_fresh = False
 
         survivor_id = named_by[min(target_ids, key=lambda tid: feature_index[base_feature_id(tid)])]
+        if isinstance(bodies, PartBodies):
+            bodies.join(survivor_id, target_ids)
         for target_id in target_ids:
             del bodies[target_id]
         _register_solids(bodies, survivor_id, merged)
@@ -2022,6 +2027,7 @@ def _fuse_realized_instances(
     feature_index: dict[str, int],
     base_ids: list[str],
     realized_shapes: list[TopoDS_Shape],
+    copied: list[list[Copy]] | None = None,
 ) -> None:
     """Pattern/Mirror scoping's Phase 5 (`docs/pattern-mirror-scope.md`
     §2.10/§4, `MergeMode.FUSE_INTO_ONE`), shared by both `MirrorFeature`'s
@@ -2063,9 +2069,49 @@ def _fuse_realized_instances(
             merged_is_fresh = False
 
     survivor_id = min(base_ids, key=lambda bid: feature_index[base_feature_id(bid)])
+    inputs: list[tuple[Copy, frozenset[Copy], TopoDS_Shape]] = []  # what goes in: what it is, what is inside it, and its shape
+    if isinstance(bodies, PartBodies):
+        survivor_first = sorted(base_ids, key=lambda base_id: base_id != survivor_id)
+        inputs = [(bodies.copy_of(base_id) or Copy(base_id), bodies.joined_into(base_id), bodies[base_id]) for base_id in survivor_first]
+        inputs += [(made[0], frozenset(made[1:]), shape) for made, shape in zip(copied or [], realized_shapes)]
+        bodies.join(survivor_id, base_ids)
+        bodies.hold(survivor_id, [one for made in copied or [] for one in made])
     for base_id in base_ids:
         del bodies[base_id]
     _register_solids(bodies, survivor_id, merged)
+    if isinstance(bodies, PartBodies) and survivor_id not in bodies:
+        _tell_apart(bodies, survivor_id, inputs)
+
+
+# What a Body is that only copies welded to each other make up: none of them, so nothing that the cut list counts.
+_COPIES_WELDED = Copy("", (("", 0),))
+
+
+def _tell_apart(bodies: PartBodies, survivor_id: str, inputs: list[tuple[Copy, frozenset[Copy], TopoDS_Shape]]) -> None:
+    """A fuse of shapes that do not all touch leaves several Bodies, all under the survivor's id. Each gets its own entry of what went into
+    it: a corner of a shape says which Body that is. One that a single shape went into is still what that was (a copy, a member)."""
+    pieces = [body_id for body_id in bodies if body_id.startswith(f"{survivor_id}#")]
+    boxes = {}
+    for body_id in pieces:
+        boxes[body_id] = Bnd_Box()
+        brepbndlib.Add(bodies[body_id], boxes[body_id])
+    into: dict[str, list[tuple[Copy, frozenset[Copy]]]] = {body_id: [] for body_id in pieces}
+    for one, inside, shape in inputs:
+        corners = TopExp_Explorer(shape, TopAbs_VERTEX)
+        if not corners.More():
+            continue
+        corner = topods.Vertex(corners.Current())
+        near = [body_id for body_id in pieces if not boxes[body_id].IsOut(BRep_Tool.Pnt(corner))]
+        if len(near) > 1:
+            near = [min(near, key=lambda body_id: BRepExtrema_DistShapeShape(corner, bodies[body_id]).Value())]
+        if near:
+            into[near[0]].append((one, inside))
+    for body_id, of_it in into.items():
+        if of_it:
+            originals = [one for one, _ in of_it if not one.made_by]
+            itself = originals[0] if originals else of_it[0][0] if len(of_it) == 1 else _COPIES_WELDED
+            bodies.copies[body_id] = itself
+            bodies.inside[body_id] = frozenset(one for one, _ in of_it).union(*(inside for _, inside in of_it)) - {itself}
 
 
 def resolve_feature_tool_shape_as_it_ran(
@@ -2843,10 +2889,16 @@ def _apply_feature_to_bodies_impl(
         # the Phase 6 effective (source_body_ids + resolved source_
         # feature_ids) list, not the raw field, so a Feature-tree-picked
         # source's own real Body is absorbed into the fuse too.
+        source_ids = effective_mirror_source_body_ids(bodies, feature)
         if feature.merge == MergeMode.FUSE_INTO_ONE:
-            base_ids = effective_mirror_source_body_ids(bodies, feature)
-            _fuse_realized_instances(bodies, feature_index, base_ids, mirrored_shapes)
-        elif len(mirrored_shapes) == 1:
+            copied = [bodies.copied(source_id, feature.id, 0, mirrored=True) for source_id in source_ids] if isinstance(bodies, PartBodies) else None
+            _fuse_realized_instances(bodies, feature_index, source_ids, mirrored_shapes, copied)
+            return
+        if isinstance(bodies, PartBodies):
+            for i, source_id in enumerate(source_ids):
+                body_id = feature.id if len(source_ids) == 1 else f"{feature.id}#{i}"
+                bodies.add_copy(body_id, source_id, feature.id, 0, mirrored=True)
+        if len(mirrored_shapes) == 1:
             # On-device feedback ("mirror about plane produced no
             # additional instances" for a Surface source): a mirrored
             # Surface has no solids to explode - see
@@ -2939,6 +2991,8 @@ def _apply_feature_to_bodies_impl(
             logger.warning("Skipping MoveBodyFeature %s: could not be resolved", feature.id)
             return
         if feature.make_copy:
+            if isinstance(bodies, PartBodies):
+                bodies.add_copy(feature.id, body_id, feature.id, 0, mirrored=False)
             _register_solids(bodies, feature.id, moved_shape)
         else:
             bodies[body_id] = moved_shape
@@ -3062,7 +3116,10 @@ def _apply_feature_to_bodies_impl(
             realized_shapes = [
                 shape for instances in per_source_instances.values() for shape in instances.values()
             ]
-            _fuse_realized_instances(bodies, feature_index, base_ids, realized_shapes)
+            copied = None
+            if isinstance(bodies, PartBodies):  # before the fuse, which puts what the sources hold together
+                copied = [bodies.copied(source_id, feature.id, index, mirrored=False) for source_id, instances in per_source_instances.items() for index in instances]
+            _fuse_realized_instances(bodies, feature_index, base_ids, realized_shapes, copied)
         elif len(per_source_instances) == 1:
             # The pre-Phase-6 single-source shape, unchanged: every new
             # instance is a brand-new Body keyed by the pattern's own
@@ -3076,7 +3133,11 @@ def _apply_feature_to_bodies_impl(
             # index for Circular - not a freshly reindexed 0..N-1
             # either way, so a skip-instance picker can address the
             # exact same indices).
-            ((_, instances),) = per_source_instances.items()
+            ((source_id, instances),) = per_source_instances.items()
+            if isinstance(bodies, PartBodies):
+                for index in instances:
+                    body_id = feature.id if len(instances) == 1 else f"{feature.id}#{index}"
+                    bodies.add_copy(body_id, source_id, feature.id, index, mirrored=False)
             if len(instances) == 1:
                 ((_, only_shape),) = instances.items()
                 # On-device feedback ("pattern along z-axis produced no
@@ -3098,8 +3159,10 @@ def _apply_feature_to_bodies_impl(
             # rather than always prefixing a source index, so every
             # pre-Phase-6 single-source Pattern's own Body ids are
             # completely unaffected by this change).
-            for source_index, (_, instances) in enumerate(per_source_instances.items()):
+            for source_index, (source_id, instances) in enumerate(per_source_instances.items()):
                 for index, shape in instances.items():
+                    if isinstance(bodies, PartBodies):
+                        bodies.add_copy(f"{feature.id}#{source_index}_{index}", source_id, feature.id, index, mirrored=False)
                     _register_solids_or_shape(bodies, f"{feature.id}#{source_index}_{index}", shape)
         return
 
