@@ -233,7 +233,7 @@ void main() {
     expect(find.text('3D Sketch 2, line'), findsOneWidget);
     await p.showTree();
     expect(tester.widget<AssemblyTreeView>(find.byType(AssemblyTreeView).last).model.selectedKey, '#feature:s2');
-    expect(find.byKey(const ValueKey('tree-bar-edit')), findsOneWidget);
+    expect(button('Edit'), findsOneWidget, reason: 'the same buttons beside the open tree');
   });
 
   testWidgets('a point selects it too, and the lights are the same set until something changes', (tester) async {
@@ -304,9 +304,75 @@ void main() {
     expect(p.viewport.selectedEntities.map((e) => e.sketchFeatureId).toSet(), {'s2'});
   });
 
-  testWidgets('after Fill Surface the taps still gather lines', (tester) async {
+  const edge = SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'x', id: 1);
+  const edge2 = SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'x', id: 2);
+
+  testWidgets('the next pick of something else replaces the sketch', (tester) async {
     server.sketches.add(_bent());
     final p = await open(tester);
+    await p.tapInView('s1', 'a');
+    await p.pick(edge);
+    expect(p.viewport.selectedEntities, {edge});
+    expect(button('Edit'), findsNothing);
+  });
+
+  testWidgets('Select Other takes its first tap on a sketch back, or the one that left it', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.pick(edge);
+    await p.pick(edge2);
+    await p.tapInView('s1', 'a');
+    expect(p.viewport.selectedEntities, {lineA, lineB});
+    p.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: lineA);
+    await p.settle();
+    expect(p.viewport.selectedEntities, {edge, edge2});
+    p.viewport.onSelectionToggle!(edge); // Closes the list.
+    await p.settle();
+
+    await p.tapInView('s1', 'a');
+    await p.pick(edge);
+    p.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: edge);
+    await p.settle();
+    expect(p.viewport.selectedEntities, {lineA, lineB}, reason: 'the sketch is selected again');
+  });
+
+  testWidgets('its buttons are not there while New Sketch waits for a plane', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.tapInView('s1', 'a');
+    expect(button('Edit'), findsOneWidget);
+    await p.start();
+    await tester.tap(find.byKey(const ValueKey('start-tile-New Sketch')));
+    await p.settle();
+    expect(button('Edit'), findsNothing);
+  });
+
+  testWidgets('the second tap of a double tap goes through the buttons that the first one brought', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    p.viewport.onSelectionToggle!(lineA);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(button('Hide'), findsOneWidget);
+    expect(button('Hide').hitTestable(), findsNothing);
+    await p.settle();
+    expect(button('Hide').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('beside an open tree on a wide screen, the plane is offered too', (tester) async {
+    server
+      ..apiFeatures = ['sketch_3d', 'plane.square_to_line']
+      ..sketches.add(_bent());
+    final p = await open(tester);
+    tester.view.physicalSize = const Size(1000, 700);
+    await p.showTree();
+    await p.tapInView('s1', 'a');
+    expect(offered(tester), contains('Create Plane'));
+  });
+
+  testWidgets('after Fill Surface the taps gather lines, also with the sketch selected before', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.tapInView('s1', 'a');
     await p.start();
     await tester.ensureVisible(find.byKey(const ValueKey('start-tile-Fill Surface')));
     await tester.tap(find.byKey(const ValueKey('start-tile-Fill Surface')));

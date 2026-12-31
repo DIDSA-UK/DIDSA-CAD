@@ -3580,7 +3580,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         undoToggle?.kind != SelectionEntityKind.component;
     // A tap that opened a 3D sketch, or was told no, selected nothing.
     final nothing3D = undoToggle != null && undoToggle == _notSelected3D;
-    if (undoToggle != null && !_selectOtherSheetOpen && !closedPick && !nothing3D) {
+    final before3D = _before3DTap;
+    if (undoToggle != null && !_selectOtherSheetOpen && before3D != null && before3D.tapped == undoToggle) {
+      before3D.putBack();
+    } else if (undoToggle != null && !_selectOtherSheetOpen && !closedPick && !nothing3D) {
       // Desktop input D2: undone as a toggle whatever the first click was.
       _selectClick = SelectClick.toggle;
       final ctrl = _ctrlClick;
@@ -3662,6 +3665,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// the debounced live-preview re-solve while [_filletActive], same
   /// reasoning as the [_extrudeActive] case just above.
   void _toggleSelectedEntity(SelectionEntityRef entity) {
+    _before3DTap = null;
     // Select Other open: a viewport tap only closes it (it is not a pick). Its own row picks close first, then toggle.
     if (_selectOtherSheetOpen) {
       _closeSelectOther();
@@ -3676,6 +3680,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     if (_tryHandleSketch3DTap(entity)) return;
+    // A 3D sketch is selected as a whole: the next pick is not added to the one line of it that was tapped.
+    if (_selected3DSketch != null && !_anyToolOpen && !_ctrlClick && !_isOf3DSketch(entity)) {
+      _keepBefore3DTap(entity);
+      _selectedEntities = {};
+    }
     // The orientation step's Pick origin: a corner, a Sketch Point or a circle sets the Sketch's origin.
     if (_pickingSketchOrigin) {
       unawaited(_onSketchOriginPicked(entity));
@@ -18906,6 +18915,32 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// From one tap to the next. Longer than [kDoubleTapTimeout], which is up to when the second one begins.
   static const Duration _doubleTap3DTime = Duration(milliseconds: 450);
 
+  /// What was selected before a tap that chose or left a 3D sketch, for Select Other, which takes its first tap back.
+  ({SelectionEntityRef tapped, VoidCallback putBack})? _before3DTap;
+
+  void _keepBefore3DTap(SelectionEntityRef tapped) {
+    final entities = _selectedEntities, treeEntities = _liveTreeTapEntities;
+    final (key, featureId, plane, focus) = (_liveTreeTapKey, _liveTreeTapFeatureId, _liveTreeTapPlane, _liveTreeTapFocus);
+    final (feature, path, mate) = (_selectedFeatureId, _selectedTreePath, _selectedMateId);
+    final (host, row) = (_treeHostSelection, _treeModel.selectedKey);
+    _before3DTap = (
+      tapped: tapped,
+      putBack: () => setState(() {
+            _selectedEntities = entities;
+            _liveTreeTapEntities = treeEntities;
+            _liveTreeTapKey = key;
+            _liveTreeTapFeatureId = featureId;
+            _liveTreeTapPlane = plane;
+            _liveTreeTapFocus = focus;
+            _selectedFeatureId = feature;
+            _selectedTreePath = path;
+            _selectedMateId = mate;
+            _treeHostSelection = host;
+            _treeModel.selectedKey = row;
+          }),
+    );
+  }
+
   /// The 3D sketch that is selected, by a tap on something of it or on its row in the tree.
   FeatureDto? get _selected3DSketch {
     final id = _liveTreeTapSelection ? _liveTreeTapFeatureId : null;
@@ -19018,12 +19053,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // Only Fill Surface gathers one kind: Plane takes both.
       _showSnackNow('Fill Surface does not take a $what of a 3D sketch');
     } else if (_tapped3D == entity && (_doubleTap3D?.isActive ?? false)) {
-      _doubleTap3D!.cancel();
+      setState(_doubleTap3D!.cancel);
       if (!_busy) unawaited(_onFeatureTap(_featureById(entity.sketchFeatureId)!));
     } else {
       _tapped3D = entity;
       _doubleTap3D?.cancel();
-      _doubleTap3D = Timer(_doubleTap3DTime, () {});
+      _doubleTap3D = Timer(_doubleTap3DTime, () {
+        if (mounted) setState(() {}); // The drawer takes taps from now on.
+      });
+      _keepBefore3DTap(entity);
       // Tapped again it is let go, as everything else.
       if (_selectClick != SelectClick.replace && _selectedEntities.contains(entity)) return false;
       _select3DSketch(entity);
@@ -19177,6 +19215,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final total = boundaryRefs.length + curveFeatureBoundaryIds.length;
     if (total < 2 || total > 4) {
       setState(() {
+        // All of a selected 3D sketch is lit, but only the line that was tapped would be taken.
+        if (_selected3DSketch != null) _selectedEntities = {};
         _selectionMode = true;
         _gathering = _gatheringForFill;
       });
@@ -33928,7 +33968,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // B4 (P2 saw it behind the bar): on a phone held upright, not while the tree sheet (with its bar) is up; in landscape, not for a live row
       // tapped in the open tree (its bar is the surface).
       !(_treeSheetMode && _treeSheetShown) &&
-      !(!_desktopLayout && _featureTreePanelVisible && _liveTreeTapSelection) &&
+      // (A 3D sketch tapped in the view is one too, but the bar has no plane square to its line.)
+      !(!_desktopLayout && _featureTreePanelVisible && _liveTreeTapSelection && !_selectedEntities.any(_isOf3DSketch)) &&
       _lens == AssemblyLens.part &&
                     !_extrudeActive &&
                     !_surfaceActive &&
@@ -33958,7 +33999,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                     !_selectOtherSheetOpen;
 
   Widget _buildSelectionDrawer() {
-    final sketch = _selected3DSketch;
+    // Not while a tool waits for its picks.
+    final sketch = _anyToolOpen ? null : _selected3DSketch;
     SelectionFeatureButton button(String label, FeatureContextMenuAction action) =>
         (label: label, onPressed: _busy ? null : () => unawaited(_runFeatureMenuAction(sketch!, action)));
     return SelectionListDrawer(
@@ -36259,7 +36301,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                 // references.
                 if (_selectionDrawerShown && !_desktopLayout)
                   Positioned.fill(
-                    child: _buildSelectionDrawer(),
+                    // It comes up at the first tap on a 3D sketch, maybe under the finger: the second one of a double tap goes through it.
+                    child: IgnorePointer(
+                      ignoring: _doubleTap3D?.isActive ?? false,
+                      child: _buildSelectionDrawer(),
+                    ),
                   ),
                 // Bug fix ("selecting a component shows no contextual
                 // toolbar"): the Assembly-lens equivalent of the
