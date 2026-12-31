@@ -481,8 +481,14 @@ void main() {
       await tap(tester, 'describe-copy');
       expect(copied, startsWith(sectionDrawingPrompt));
       expect(copied, contains('A 30 x 20 cover strip'));
+      // A refusal goes back without the request again.
+      server.noSection = 'Refused.';
       await tester.enterText(_key('describe-pasted'), _answer);
       await tester.pump();
+      await tap(tester, 'describe-read');
+      await tap(tester, 'describe-fix');
+      expect(copied, 'The app could not use that. Refused. Give the whole corrected plan.');
+      server.noSection = null;
       await tap(tester, 'describe-read');
       expect(find.text('Keep this section?'), findsOneWidget);
       await tap(tester, 'keep-yes');

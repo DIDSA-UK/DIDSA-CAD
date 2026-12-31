@@ -54,8 +54,9 @@ class SectionPreferences {
             else if (section != null)
               SectionChoice(section, now != null && c.material?.materialId == was?.materialId ? now : c.material),
         ];
-    recent = replaced(recent);
-    favourites = replaced(favourites);
+    // Two that have become the same are one.
+    recent = replaced(recent).toSet().toList();
+    favourites = replaced(favourites).toSet().toList();
     await _write(recentKey, recent);
     await _write(favouritesKey, favourites);
   }

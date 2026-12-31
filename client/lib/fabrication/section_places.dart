@@ -157,7 +157,8 @@ class _PlaceView {
     final points = [
       for (final loop in outline.loops)
         for (final p in loop) ...[p.start, if (p.mid case final mid?) mid, p.end],
-      line,
+      // Not one on an origin too far to be drawn with the section: that would leave the section a speck. Its mark stays at the edge.
+      if (choice.anchor != 'origin' || nearSection(outline, anchorAt(outline, 'origin'))) line,
       // A dot outside the section (the origin of a drawn one) is to be tapped, so it is to be seen.
       for (final p in places)
         if (nearSection(outline, p.at)) p.at,
@@ -238,8 +239,9 @@ class _PlacePainter extends CustomPainter {
         ..drawCircle(at, corner ? 3 : 4.5, Paint()..color = ground)
         ..drawCircle(at, corner ? 2.2 : 3.5, Paint()..color = dot);
     }
-    // The line: a ring with a cross in it.
-    final at = view.at(view.line);
+    // The line: a ring with a cross in it. At the edge, when it is beyond the drawing.
+    final found = view.at(view.line);
+    final at = Offset(found.dx.clamp(8, math.max(8, size.width - 8)), found.dy.clamp(8, math.max(8, size.height - 8)));
     final stroke = Paint()
       ..color = mark
       ..style = PaintingStyle.stroke

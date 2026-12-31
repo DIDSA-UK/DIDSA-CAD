@@ -348,6 +348,13 @@ void main() {
     await focus(tester, MemberFocus({_id('a')}));
     await tap(tester, 'member-origin');
     expect((choice('a').anchor, choice('a').shift.length), ('origin', 0));
+    // The section is not shrunk to take the line in: its corner can still be tapped.
+    final drawing = _key('member-place');
+    await tester.ensureVisible(drawing);
+    const scale = (150 - 36) / 20;
+    await tester.tapAt(tester.getRect(drawing).center + const Offset(-15, 10) * scale);
+    await tester.pumpAndSettle();
+    expect(choice('a').anchor, 7);
   });
 
   testWidgets('several at once, and another section for all of them', (tester) async {

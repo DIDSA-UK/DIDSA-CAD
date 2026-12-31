@@ -226,7 +226,11 @@ class _DescribeState extends State<_Describe> {
     if (mounted) setState(() => _error = said);
   }
 
+  /// What was in the field when the request last went to another AI: not to be sent there again with a refusal.
+  String _sentByHand = '';
+
   Future<void> _share() async {
+    _sentByHand = _words.text.trim();
     try {
       final folder = await getTemporaryDirectory();
       final request = File('${folder.path}/didsa-section-request.md');
@@ -386,7 +390,7 @@ class _DescribeState extends State<_Describe> {
                         ? null
                         : () {
                             final back = 'The app could not use that. $refusal Give the whole corrected plan.';
-                            final typed = _words.text.trim();
+                            final typed = _words.text.trim() == _sentByHand ? '' : _words.text.trim();
                             unawaited(_handOff
                                 ? _copy(typed.isEmpty ? back : '$back\n$typed', 'Copied. Paste it into that chat.')
                                 : _ask(back));
@@ -418,11 +422,14 @@ class _DescribeState extends State<_Describe> {
                     FilledButton.tonal(
                       key: const ValueKey('describe-copy'),
                       onPressed: idle && _anything
-                          ? () => unawaited(_copy(
-                              _package,
-                              _files.isEmpty
-                                  ? 'Copied. Paste it into the other chat.'
-                                  : 'Copied. Paste it into the other chat, and add the picture or data sheet there.'))
+                          ? () {
+                              _sentByHand = _words.text.trim();
+                              unawaited(_copy(
+                                  _package,
+                                  _files.isEmpty
+                                      ? 'Copied. Paste it into the other chat.'
+                                      : 'Copied. Paste it into the other chat, and add the picture or data sheet there.'));
+                            }
                           : null,
                       child: const Text('Copy the request'),
                     ),
