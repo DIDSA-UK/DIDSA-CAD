@@ -8,7 +8,9 @@ import math
 from urllib.parse import quote
 
 import pytest
+from fastapi import HTTPException
 
+from app.document import cut_list as cut_list_of_a_part
 from app.fabrication.cut_list import Item, bars_for, csv_file
 from app.fabrication.state import Section
 from tests.sketch3d_support import line, point
@@ -384,3 +386,99 @@ def test_the_file():
     listed = cut_list(part_id)
     assert [i["item"] for i in listed["too_long"]] == [3]
     assert csv_file([], bars_for([], 6000, {}, 3, 0), 0).decode("utf-8-sig").startswith("Item,")
+
+
+# --- Fused, merged, used up
+
+
+def patterned(part_id: str, body_id: str, spacing: float, count=3, **more) -> dict:
+    body = dict(source_body_ids=[body_id], direction_1={"fixed_axis": "z"}, count_1=count, spacing_1=spacing)
+    return feature(part_id, "pattern", **body, **more)
+
+
+def test_a_fused_pattern_counts_each_instance_once():
+    """Twenty that overlap: recorded once each, not doubled with every one."""
+    part_id = new_part()
+    _, body_id = rail(part_id)
+    made_by = patterned(part_id, body_id, 10, count=20, merge="fuse_into_one")
+    listed = cut_list(part_id)
+    assert rows(listed) == [(1, 1, "SHS 50x50x3", 1000)] and listed["not_counted"] == [{"feature_id": made_by["id"], "count": 19}]
+
+
+def test_fused_copies_that_do_not_touch_are_counted():
+    part_id = new_part()
+    _, body_id = rail(part_id)
+    patterned(part_id, body_id, 200, merge="fuse_into_one")
+    assert len(bodies(part_id)) == 3
+    listed = cut_list(part_id)
+    assert rows(listed) == [(1, 3, "SHS 50x50x3", 1000)] and listed["not_counted"] == []
+    assert sorted(listed["items"][0]["body_ids"]) == sorted(bodies(part_id))
+    assert set(names(part_id).values()) == {"1 SHS 50x50x3"}
+    assert masses(part_id) == pytest.approx(dict.fromkeys(bodies(part_id), 1000 * KG_PER_MM * 1000))
+    # One of them copied again is one more, and nothing else with it.
+    feature(part_id, "move-body", body_id=sorted(bodies(part_id))[1], delta=[0, 500, 0], make_copy=True)
+    listed = cut_list(part_id)
+    assert rows(listed) == [(1, 4, "SHS 50x50x3", 1000)] and listed["not_counted"] == []
+    other = new_part()
+    frame, _ = rail(other)
+    feature(other, "move-body", body_id=frame["members"][0]["body_id"], delta=[0, 0, 300])
+    mirrored(other, frame, merge="fuse_into_one")
+    assert rows(cut_list(other)) == [(1, 2, "SHS 50x50x3", 1000)] and cut_list(other)["not_counted"] == []
+
+
+def test_a_merged_member_that_is_deleted_is_not_sawn():
+    part_id = new_part()
+    _, first = rail(part_id)
+    _, second = rail(part_id, length=800)
+    feature(part_id, "merge", body_ids=[first, second])
+    assert [i["quantity"] for i in cut_list(part_id)["items"]] == [1, 1]
+    feature(part_id, "delete-body", body_ids=[first])
+    assert cut_list(part_id)["items"] == []
+
+
+def test_what_a_subtract_uses_up_is_not_sawn():
+    part_id = new_part()
+    _, body_id = rail(part_id)
+    plate = block(part_id, 400, 600, -10, 10, -10, 400)
+    copy = feature(part_id, "move-body", body_id=body_id, delta=[0, 0, 300], make_copy=True)
+    feature(part_id, "boolean", operation="subtract", target_body_ids=[plate["id"]], tool_body_ids=[copy["id"]], consume_tool_bodies=True)
+    assert rows(cut_list(part_id)) == [(1, 1, "SHS 50x50x3", 1000)]
+    plate = block(part_id, 400, 600, 200, 220, -40, 40)
+    feature(part_id, "boolean", operation="subtract", target_body_ids=[plate["id"]], tool_body_ids=[body_id], consume_tool_bodies=True)
+    assert cut_list(part_id)["items"] == []
+
+
+def test_a_piece_of_a_split_member_keeps_its_material():
+    part_id = new_part()
+    _, body_id = rail(part_id)
+    ok(client.put(f"/document/parts/{part_id}/bodies/{quote(body_id, safe='')}/material", json={"material": ALUMINIUM}), 200)
+    slot = chain_sketch(part_id, [(495, -100), (505, -100), (505, 100), (495, 100)], closed=True)
+    ok(post_extrude(part_id, slot, extrude_type="cut", start_distance=-100, end_distance=100, target_body_ids=[body_id]))
+    assert [i["material"] for i in cut_list(part_id)["items"]] == [ALUMINIUM["name"]]
+    assert masses(part_id) == pytest.approx({piece: 495 * KG_PER_MM * 1000 * 2.7 / 7.85 for piece in bodies(part_id)})
+
+
+def test_ends_are_shown_as_they_are_cut_on_the_bar():
+    """A mirrored copy of an unequal angle is the same bar stock with its ends the other way round, never a mirrored section."""
+    part_id = new_part()
+    _, frame = made(part_id, *steps({"a": (0, 0, 0), "b": (0, 700, 0), "c": (900, 700, 0)}, {"ab": "ab", "bc": "bc"}), sections=(L80,))
+    shown = lambda item: [(e["cut"], round(e["angle_deg"], 2), round(e["plane_deg"], 2)) for e in item["ends"]]  # noqa: E731
+    before = {i["body_ids"][0]: i for i in cut_list(part_id)["items"]}
+    mirrored(part_id, frame)
+    after = cut_list(part_id)["items"]
+    copies_only = [i for i in after if not set(i["body_ids"]) & set(before)]
+    assert len(copies_only) == 2  # the other hand of each, which the frame does not draw
+    assert sorted(shown(i) for i in copies_only) == sorted(shown(i)[::-1] for i in before.values())
+
+
+def test_a_part_that_cannot_be_built_has_no_cut_list(monkeypatch):
+    part_id = new_part()
+    _, frame = made(part_id, *steps(*PORTAL))
+
+    def broken(*_):
+        raise HTTPException(status_code=422, detail={"type": "broken"})
+
+    monkeypatch.setattr(cut_list_of_a_part, "compute_part_bodies", broken)
+    assert client.post(f"/document/parts/{part_id}/cut-list", json={}).status_code == 422
+    answer = ok(client.get(f"/document/parts/{part_id}/fabrication-features/{frame['id']}"), 200)
+    assert [m["item"] for m in answer["members"]] == [None] * 3

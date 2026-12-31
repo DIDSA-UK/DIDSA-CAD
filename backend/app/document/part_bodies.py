@@ -23,8 +23,9 @@ class PartBodies(dict):
     """A plain dict of Bodies, with beside it each 3D sketch as it was solved at its own place in the history (`sketches_3d`, by Feature
     id). A tube is swept along a sketch as the sketch stood then, whatever has been done to the Part's Bodies in between.
 
-    Beside it too, for the cut list of a fabrication: which Body each copy was made from (`copies`, by the copy's Body id), and what has been
-    joined into a Body (`inside`, by its id). Ask with `copy_of` and `joined_into`: they answer for the pieces of a split Body too.
+    Beside it too, for the cut list of a fabrication: which Body each copy was made from (`copies`, by the copy's Body id; an entry without
+    `made_by` is a Body that a fuse left as it was, under another id), and what has been joined into a Body (`inside`, by its id). Ask with
+    `copy_of` and `joined_into`: they answer for the pieces of a split Body too.
 
     Copy one with `PartBodies(other)`: `dict(other)` and `other.copy()` leave all that out, and the sketches are then solved against the
     Bodies at hand."""
@@ -41,20 +42,20 @@ class PartBodies(dict):
     def joined_into(self, body_id: str) -> frozenset[Copy]:
         return _of_it_or_what_it_was_split_from(self.inside, body_id) or frozenset()
 
-    def add_copy(self, body_id: str, source_id: str, feature_id: str, instance: int, mirrored: bool) -> None:
-        """`body_id` is made as a copy of `source_id`, with all that has been joined into that one."""
-        self.copies[body_id] = (self.copy_of(source_id) or Copy(source_id)).again(feature_id, instance, mirrored)
-        inside = frozenset(one.again(feature_id, instance, mirrored) for one in self.joined_into(source_id))
-        if inside:
-            self.inside[body_id] = inside
+    def copied(self, source_id: str, feature_id: str, instance: int, mirrored: bool) -> list[Copy]:
+        """What a copy of `source_id` is: first the copy of the Body itself, then of all that has been joined into it."""
+        sources = (self.copy_of(source_id) or Copy(source_id), *self.joined_into(source_id))
+        return [one.again(feature_id, instance, mirrored) for one in sources]
 
-    def add_joined(self, body_id: str, source_ids: Iterable[str], feature_id: str, instance: int, mirrored: bool) -> None:
-        """Copies of `source_ids` are made and joined into `body_id` at once: they are never Bodies of their own."""
-        made = set(self.joined_into(body_id))
-        for source_id in source_ids:
-            for one in (self.copy_of(source_id) or Copy(source_id), *self.joined_into(source_id)):
-                made.add(one.again(feature_id, instance, mirrored))
-        self.inside[body_id] = frozenset(made)
+    def add_copy(self, body_id: str, source_id: str, feature_id: str, instance: int, mirrored: bool) -> None:
+        """`body_id` is made as a copy of `source_id`."""
+        self.copies[body_id], *inside = self.copied(source_id, feature_id, instance, mirrored)
+        self.hold(body_id, inside)
+
+    def hold(self, body_id: str, made: Iterable[Copy]) -> None:
+        """`made` are inside `body_id` now."""
+        if made := frozenset(made):
+            self.inside[body_id] = self.joined_into(body_id) | made
 
     def join(self, body_id: str, others: Iterable[str]) -> None:
         """The Bodies `others` become part of `body_id`, one of them or not."""

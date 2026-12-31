@@ -3636,7 +3636,9 @@ class Part:
             if isinstance(self.get_feature(of.split("#", 1)[0]), FabricationFeature):
                 from app.document.fabrication import section_material
 
-                return self.material_with_section(of, section_material(self, of))
+                # A piece of a member that a cut has split goes by what the member was given.
+                member = "#".join(of.split("#")[:2])
+                return self.body_material_assignments.get(of) or self.material_with_section(member, section_material(self, of))
         return self.material_with_section(body_id, None)
 
     def material_with_section(self, body_id: str, of_section: MaterialAssignment | None) -> MaterialAssignment | None:

@@ -27,8 +27,8 @@ _TOLERANCE = 0.01  # mm: lengths come from the kernel
 
 @dataclass(frozen=True)
 class CutPiece:
-    """One piece to saw. `shape_key`: that of the finished piece, of a mirrored copy the key of the mirror image. `handed`: its mirror image
-    is another piece."""
+    """One piece to saw. `shape_key`: that of the finished piece, of a mirrored copy the key of the mirror image. `ends`: as cut on the bar.
+    `handed`: its mirror image is another piece."""
 
     section: Section
     material: MaterialAssignment | None
@@ -38,7 +38,6 @@ class CutPiece:
     ends: tuple[End, End]
     body_ids: tuple[str, ...] = ()
     handed: bool = False
-    mirrored: bool = False
 
 
 @dataclass(frozen=True)
@@ -78,7 +77,7 @@ def itemised(pieces: Sequence[CutPiece]) -> tuple[list[Item], list[int]]:
     for place, piece in enumerate(pieces):
         key = _section_key(piece.section), _material_key(piece.material), piece.shape_key
         groups.setdefault(key, []).append(place)
-    first = {key: pieces[next((i for i in places if not pieces[i].mirrored), places[0])] for key, places in groups.items()}
+    first = {key: pieces[places[0]] for key, places in groups.items()}
     order = sorted(groups, key=lambda key: (key[0], key[1], -round(first[key].length, 1), key[2]))
     items, numbers = [], [0] * len(pieces)
     for number, key in enumerate(order, 1):
@@ -92,18 +91,13 @@ def itemised(pieces: Sequence[CutPiece]) -> tuple[list[Item], list[int]]:
                 one.section,
                 one.material,
                 one.length,
-                (_seen_in_a_mirror(one.ends[0]), _seen_in_a_mirror(one.ends[1])) if one.mirrored else one.ends,
+                one.ends,
                 None if one.material is None else one.volume * one.material.density_g_cm3 * 1e-6,
                 tuple(body_id for place in places for body_id in pieces[place].body_ids),
                 one.handed,
             )
         )
     return items, numbers
-
-
-def _seen_in_a_mirror(end: End) -> End:
-    """The same cut of the mirror image, whose section has its x turned over."""
-    return End(end.angle_deg, 0.0 if end.angle_deg == 0 else (180.0 - end.plane_deg) % 360 + 0.0, end.cut)
 
 
 # --- Bars ------------------------------------------------------------------------------------------------------------------------------------

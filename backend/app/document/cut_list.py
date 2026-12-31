@@ -2,23 +2,23 @@
 of one by a Mirror, a Pattern or a Move Body. Items, bars and the file are `app.fabrication.cut_list`.
 
 A member is counted as it is sawn: holes, fillets and cuts made to its body later change nothing, and a member that such a cut has split into
-several bodies is one piece. So is each copy of it. Not counted are what a Delete Body took away, and copies that were joined with something
-else (`not_counted`)."""
+several bodies is one piece. So is each copy of it. Not counted are what a Delete Body took away or a Subtract used up, and copies that were
+joined with something else (`not_counted`)."""
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Iterator, Mapping
 
 from fastapi import HTTPException
 
 from app.document.extrude import compute_part_bodies
 from app.document.fabrication import body_name, made_frame
-from app.document.models import DeleteBodyFeature, FabricationFeature, MaterialAssignment, Part
+from app.document.models import BooleanFeature, DeleteBodyFeature, FabricationFeature, MaterialAssignment, Part
 from app.document.part_bodies import Copy, PartBodies
 from app.document.subshape_identity import bodies_before_feature
-from app.fabrication.build import BUILD_ERRORS, Member
+from app.fabrication.build import BUILD_ERRORS, End, Member
 from app.fabrication.cut_list import CutPiece, Item, itemised
 from app.fabrication.state import Section
 
@@ -31,13 +31,6 @@ def bodies_before(part: Part, feature: FabricationFeature) -> PartBodies:
         return bodies_before_feature(part, feature.id)
     except (HTTPException, RuntimeError):  # RuntimeError: OCCT, in a Feature before it
         return PartBodies()
-
-
-def _current_bodies(part: Part) -> PartBodies | None:
-    try:
-        return compute_part_bodies(part)
-    except (HTTPException, RuntimeError):
-        return None
 
 
 @dataclass(frozen=True)
@@ -56,6 +49,7 @@ class _Made:
     member: Member
     section: Section
     material: MaterialAssignment | None  # of its section
+    turned_over: bool  # `MemberChoice.mirror`: its section is drawn as the mirror image
 
 
 def _member_key(body_id: str) -> str:
@@ -65,7 +59,7 @@ def _member_key(body_id: str) -> str:
 
 def part_cut_list(part: Part, frames: Mapping[str, tuple] | None = None) -> PartCutList:
     """`frames`: `made_frame` of a fabrication where it is not to be worked out from the Part, by Feature id. Copies, and what was deleted,
-    are read from the Part's Bodies as they are; where the Part cannot be built, the members alone are counted."""
+    are read from the Part's Bodies as they are. Raises what `compute_part_bodies` raises: without the Bodies the counts would be wrong."""
     members: dict[str, _Made] = {}
     for feature in part.features:
         if not isinstance(feature, FabricationFeature):
@@ -75,25 +69,28 @@ def part_cut_list(part: Part, frames: Mapping[str, tuple] | None = None) -> Part
         for member in frame.members:
             # The line it is named after: `_2` is the second piece of a member that is cut in two.
             used = read.section_of[member.id.partition("_")[0]]
-            members[f"{feature.id}#{member.id}"] = _Made(member, used.section, used.material)
+            choice = feature.state.members.get(member.id.partition("_")[0])
+            members[f"{feature.id}#{member.id}"] = _Made(member, used.section, used.material, choice is not None and choice.mirror)
 
-    bodies = _current_bodies(part) if members else None
+    bodies = compute_part_bodies(part) if members else PartBodies()
     own: dict[str, list[str]] = {}  # the bodies of each member
     copies: dict[tuple, tuple[Copy, list[str]]] = {}  # by member and the way the copy was made
     joined: set[tuple] = set()
-    for body_id in bodies or ():
+    for body_id in bodies:
         copy = bodies.copy_of(body_id)
-        if copy is None:
-            own.setdefault(_member_key(body_id), []).append(body_id)
+        if copy is None or not copy.made_by:
+            own.setdefault(_member_key(copy.of if copy else body_id), []).append(body_id)
         else:
             copies.setdefault((_member_key(copy.of), copy.made_by), (copy, []))[1].append(body_id)
         joined.update((_member_key(one.of), one.made_by) for one in bodies.joined_into(body_id))
     within = {member for member, made_by in joined if not made_by}
 
     deleted = set()
-    for feature in part.features:
-        if bodies is not None and isinstance(feature, DeleteBodyFeature):
-            deleted.update(_member_key(body_id) for body_id in feature.body_ids if bodies.copy_of(body_id) is None)
+    for body_id in _taken_away(part):
+        copy = bodies.copy_of(body_id)
+        if copy is None or not copy.made_by:
+            deleted.add(_member_key(copy.of if copy else body_id))
+        deleted.update(_member_key(one.of) for one in bodies.joined_into(body_id) if not one.made_by)
     deleted -= {*own, *within}
 
     pieces: list[CutPiece] = []
@@ -110,16 +107,15 @@ def part_cut_list(part: Part, frames: Mapping[str, tuple] | None = None) -> Part
                 member.mirror_key if mirrored else member.shape_key,
                 member.length,
                 member.volume,
-                member.ends,
+                _as_sawn(member.ends, made.turned_over, mirrored),
                 tuple(body_ids),
                 handed=member.shape_key != member.mirror_key,
-                mirrored=mirrored,
             )
         )
 
     for key in members:
         if key not in deleted:
-            take(key, own.get(key, []), False, [key, *own.get(key, [])])
+            take(key, own.get(key, []), False, [*own.get(key, []), key])
             of_member.append(key)
     for (key, _), (copy, body_ids) in sorted(copies.items()):
         if key in members:
@@ -145,6 +141,23 @@ def item_numbers(part: Part, frames: Mapping[str, tuple]) -> dict[str, int]:
     except (HTTPException, *BUILD_ERRORS):
         logger.exception("The cut list of a Part could not be made")
         return {}
+
+
+def _taken_away(part: Part) -> Iterator[str]:
+    """The Body ids that a Feature takes out of the Part."""
+    for feature in part.features:
+        if isinstance(feature, DeleteBodyFeature):
+            yield from feature.body_ids
+        elif isinstance(feature, BooleanFeature) and feature.consume_tool_bodies:
+            yield from feature.tool_body_ids
+
+
+def _as_sawn(ends: tuple[End, End], turned_over: bool, mirrored: bool) -> tuple[End, End]:
+    """The ends as they are cut on the bar that is bought, whose section is never a mirror image. A mirrored copy is the same section with its
+    ends the other way round; a section drawn mirrored is the bar turned end for end, which also turns the lean of a cut."""
+    if turned_over:
+        ends = tuple(End(e.angle_deg, 0.0 if e.angle_deg == 0 else (180.0 - e.plane_deg) % 360 + 0.0, e.cut) for e in ends)
+    return (ends[1], ends[0]) if turned_over != mirrored else ends
 
 
 def body_names(part: Part, bodies: Mapping) -> dict[str, str]:

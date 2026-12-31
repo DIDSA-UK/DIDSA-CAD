@@ -92,7 +92,10 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **`handed`** is any piece whose mirror image is another piece, whether that other one is in the list or not.
 - **A copy of a member** has its name and material: its own if given one, else the member's body's, the section's, the part's.
 - **Copies that are not counted** also are those inside a body that was copied after others had been merged into it.
-- **A member that Delete Body took away** is not sawn, and has no `item`.
+- **A member that Delete Body took away, or a Subtract used up,** is not sawn, and has no `item`.
+- **`ends` are as cut on the bar that is bought:** a mirrored copy has the ends of its member the other way round, and the member's `mirror` choice is undone.
+- **Fused copies that do not touch** stay bodies of their own and are counted.
+- **A part that cannot be built** has no cut list (422), and its members no `item`.
 - **In a `dry_run`** the numbers are worked out with the copies the part has now.
 
 ## 5. What could go wrong

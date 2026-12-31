@@ -352,7 +352,7 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
 
 
 # Frames that were built, so that the answer to a change and the rebuild after it are one piece of work.
-_frames = Cache(16)
+_frames = Cache(128)  # more than the fabrications of one Part, which the cut list goes through for every answer
 
 
 def _built(lines: list[MemberLine], choices: tuple[JointChoice, ...], gap: float) -> Fabrication:

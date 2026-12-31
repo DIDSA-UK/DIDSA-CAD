@@ -54,7 +54,7 @@ from app.document.graph import (
     build_feature_graph,
     topological_order,
 )
-from app.document.part_bodies import PartBodies
+from app.document.part_bodies import Copy, PartBodies
 from app.document.shell_ops import thicken_capped_solid_to_solid, thicken_shell_to_solid
 from app.document.plane_geometry import (
     resolve_planar_ellipse,
@@ -2024,7 +2024,8 @@ def _fuse_realized_instances(
     feature_index: dict[str, int],
     base_ids: list[str],
     realized_shapes: list[TopoDS_Shape],
-) -> str:
+    copied: list[list[Copy]] | None = None,
+) -> None:
     """Pattern/Mirror scoping's Phase 5 (`docs/pattern-mirror-scope.md`
     §2.10/§4, `MergeMode.FUSE_INTO_ONE`), shared by both `MirrorFeature`'s
     and `PatternFeature`'s own `compute_part_bodies` branches below: fuses
@@ -2065,12 +2066,39 @@ def _fuse_realized_instances(
             merged_is_fresh = False
 
     survivor_id = min(base_ids, key=lambda bid: feature_index[base_feature_id(bid)])
+    alone: list[tuple[Copy, TopoDS_Shape]] = []  # what each shape that goes in is, should it come out as it went in
     if isinstance(bodies, PartBodies):
+        alone = [(bodies.copy_of(base_id) or Copy(base_id), bodies[base_id]) for base_id in base_ids]
+        alone += [(made[0], shape) for made, shape in zip(copied or [], realized_shapes)]
         bodies.join(survivor_id, base_ids)
+        bodies.hold(survivor_id, [one for made in copied or [] for one in made])
     for base_id in base_ids:
         del bodies[base_id]
     _register_solids(bodies, survivor_id, merged)
-    return survivor_id
+    if isinstance(bodies, PartBodies) and survivor_id not in bodies:
+        _keep_what_stayed_alone(bodies, survivor_id, alone)
+
+
+def _keep_what_stayed_alone(bodies: PartBodies, survivor_id: str, alone: list[tuple[Copy, TopoDS_Shape]]) -> None:
+    """A fuse of shapes that do not touch leaves them as they were. Such a Body is still what it was (a copy, a member), for all that it now
+    goes by the survivor's id: told by its volume and where its middle is."""
+
+    def measured(shape: TopoDS_Shape) -> tuple[float, tuple[float, float, float]]:
+        found = GProp_GProps()
+        brepgprop.VolumeProperties(shape, found)
+        centre = found.CentreOfMass()
+        return abs(found.Mass()), (centre.X(), centre.Y(), centre.Z())
+
+    left = [(one, measured(shape)) for one, shape in alone]
+    for body_id in [body_id for body_id in bodies if body_id.startswith(f"{survivor_id}#")]:
+        volume, centre = measured(bodies[body_id])
+        for k, (one, (was, at)) in enumerate(left):
+            if was > 0 and abs(volume - was) <= 1e-5 * was and math.dist(centre, at) <= 1e-2:
+                bodies.copies[body_id] = one
+                bodies.inside[body_id] = frozenset()  # an entry of its own: what the survivor holds is not in this one
+                bodies.inside[survivor_id] = bodies.joined_into(survivor_id) - {one}
+                del left[k]
+                break
 
 
 def resolve_feature_tool_shape_as_it_ran(
@@ -2850,9 +2878,8 @@ def _apply_feature_to_bodies_impl(
         # source's own real Body is absorbed into the fuse too.
         source_ids = effective_mirror_source_body_ids(bodies, feature)
         if feature.merge == MergeMode.FUSE_INTO_ONE:
-            survivor_id = _fuse_realized_instances(bodies, feature_index, source_ids, mirrored_shapes)
-            if isinstance(bodies, PartBodies):
-                bodies.add_joined(survivor_id, source_ids, feature.id, 0, mirrored=True)
+            copied = [bodies.copied(source_id, feature.id, 0, mirrored=True) for source_id in source_ids] if isinstance(bodies, PartBodies) else None
+            _fuse_realized_instances(bodies, feature_index, source_ids, mirrored_shapes, copied)
             return
         if isinstance(bodies, PartBodies):
             for i, source_id in enumerate(source_ids):
@@ -3076,11 +3103,10 @@ def _apply_feature_to_bodies_impl(
             realized_shapes = [
                 shape for instances in per_source_instances.values() for shape in instances.values()
             ]
-            survivor_id = _fuse_realized_instances(bodies, feature_index, base_ids, realized_shapes)
-            if isinstance(bodies, PartBodies):
-                for source_id, instances in per_source_instances.items():
-                    for index in instances:
-                        bodies.add_joined(survivor_id, [source_id], feature.id, index, mirrored=False)
+            copied = None
+            if isinstance(bodies, PartBodies):  # before the fuse, which puts what the sources hold together
+                copied = [bodies.copied(source_id, feature.id, index, mirrored=False) for source_id, instances in per_source_instances.items() for index in instances]
+            _fuse_realized_instances(bodies, feature_index, base_ids, realized_shapes, copied)
         elif len(per_source_instances) == 1:
             # The pre-Phase-6 single-source shape, unchanged: every new
             # instance is a brand-new Body keyed by the pattern's own
