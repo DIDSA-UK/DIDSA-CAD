@@ -7,6 +7,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import '../config.dart';
 import 'import_assembly_dto.dart';
 import 'sketch_3d_api.dart' show Sketch3DAnswer;
+import 'part_mesh_store.dart';
 import 'sketch_api_client.dart' show ApiException, decodeOrUnreadable;
 
 export 'import_assembly_dto.dart';
@@ -1996,6 +1997,9 @@ class BodyMeshDto {
   /// `app.document.schemas.BodyMeshResponse`'s own docstring.
   final bool isCurve;
 
+  /// Differs whenever anything in [mesh] does, and says nothing about the rest. Null from an older server.
+  final String? meshKey;
+
   BodyMeshDto({
     required this.bodyId,
     required this.source,
@@ -2003,12 +2007,15 @@ class BodyMeshDto {
     this.hidden = false,
     this.isSurface = false,
     this.isCurve = false,
+    this.meshKey,
   });
 
-  factory BodyMeshDto.fromJson(Map<String, dynamic> json) => BodyMeshDto(
+  /// [held]: meshes already here, by [meshKey]. Such a body gets that same object, whether or not the server sent its mesh again.
+  factory BodyMeshDto.fromJson(Map<String, dynamic> json, {Map<String, MeshDto> held = const {}}) => BodyMeshDto(
         bodyId: json['body_id'] as String,
         source: json['source'] as String,
-        mesh: MeshDto.fromJson(json['mesh'] as Map<String, dynamic>),
+        meshKey: json['mesh_key'] as String?,
+        mesh: held[json['mesh_key']] ?? MeshDto.fromJson(json['mesh'] as Map<String, dynamic>),
         hidden: json['hidden'] as bool? ?? false,
         isSurface: json['is_surface'] as bool? ?? false,
         isCurve: json['is_curve'] as bool? ?? false,
@@ -6514,34 +6521,55 @@ class DocumentApiClient {
   /// only those Bodies (`coarse_eligible_feature_ids`), each tagged
   /// `source: 'coarse'`. `'full'` (the default) is byte-for-byte the same
   /// request this method always sent before `tier` existed.
+  ///
+  /// Once an answer is here, a server that lists `mesh.changed` is asked for the changed meshes only ([PartMeshStore]). A caller sees no
+  /// difference, except that [BodyMeshDto.mesh] of an unchanged body is the same object as last time.
   Future<List<BodyMeshDto>> getPartMesh(
     String partId, {
     List<String> hiddenFeatureIds = const [],
     List<String> rollbackExcludedFeatureIds = const [],
     double? meshQuality,
     String tier = 'full',
-  }) =>
-      _send(
-        () => _httpClient.get(
-              _uri('/document/parts/$partId/mesh').replace(
-                queryParameters: hiddenFeatureIds.isEmpty &&
-                        rollbackExcludedFeatureIds.isEmpty &&
-                        meshQuality == null &&
-                        tier == 'full'
-                    ? null
-                    : {
-                        if (hiddenFeatureIds.isNotEmpty) 'hidden_feature_ids': hiddenFeatureIds,
-                        if (rollbackExcludedFeatureIds.isNotEmpty)
-                          'rollback_excluded_feature_ids': rollbackExcludedFeatureIds,
-                        if (meshQuality != null) 'quality': meshQuality.toString(),
-                        if (tier != 'full') 'tier': tier,
-                      },
-              ),
-              headers: _headers,
-            ),
-        (body) =>
-            (body as List).map((b) => BodyMeshDto.fromJson(b as Map<String, dynamic>)).toList(),
-      );
+  }) async {
+    final place = '${ApiConfig.baseUrl} ${ApiConfig.sessionId} $partId';
+    final held = _partMeshes.at(place);
+    final uri = _uri('/document/parts/$partId/mesh');
+    final asked = <String, Object>{
+      if (hiddenFeatureIds.isNotEmpty) 'hidden_feature_ids': hiddenFeatureIds,
+      if (rollbackExcludedFeatureIds.isNotEmpty) 'rollback_excluded_feature_ids': rollbackExcludedFeatureIds,
+      if (meshQuality != null) 'quality': meshQuality,
+      if (tier != 'full') 'tier': tier,
+    };
+    List<BodyMeshDto> read(dynamic body) =>
+        [for (final b in body as List) BodyMeshDto.fromJson(b as Map<String, dynamic>, held: held)];
+
+    List<BodyMeshDto>? bodies;
+    if (held.isNotEmpty && await _serverOffers('mesh.changed')) {
+      try {
+        bodies = await _send<List<BodyMeshDto>>(
+          () => _httpClient.post(uri, headers: _headers, body: jsonEncode({...asked, 'known': held.keys.toList()})),
+          read,
+        );
+      } on ApiException catch (e) {
+        // An older server was started at this address since it was asked what it can do.
+        if (e.statusCode != 405) rethrow;
+        _offered = null;
+      }
+    }
+    bodies ??= await _send<List<BodyMeshDto>>(
+      () => _httpClient.get(
+        asked.isEmpty
+            ? uri
+            : uri.replace(queryParameters: {for (final e in asked.entries) e.key: e.value is List ? e.value : '${e.value}'}),
+        headers: _headers,
+      ),
+      read,
+    );
+    _partMeshes.keep(place, bodies);
+    return bodies;
+  }
+
+  final PartMeshStore _partMeshes = PartMeshStore();
 
   /// Assembly support (`docs/assembly-scope.md` Phase 2): `GET /document
   /// /parts/{part_id}/assembly-mesh` - everything visible in [partId]'s own
@@ -7371,16 +7399,29 @@ class DocumentApiClient {
   /// B5: `GET /health`'s `api_features` (what this backend can do that an older one cannot; see `app/main.py`). An older backend
   /// answers without the key: an empty set. Null when `/health` could not be read at all, so nothing can be claimed about it.
   Future<Set<String>?> apiFeatures({Duration? timeout}) async {
+    final server = ApiConfig.baseUrl;
     try {
       final response = await _httpClient.get(_uri('/health'), headers: _headers).timeout(timeout ?? ApiConfig.documentRequestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) return null;
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) return null;
       final features = decoded['api_features'];
-      return features is List ? {for (final f in features) f.toString()} : <String>{};
+      final offered = features is List ? {for (final f in features) f.toString()} : <String>{};
+      _offered = (server, offered);
+      return offered;
     } on Object {
       return null;
     }
+  }
+
+  /// The last answer of [apiFeatures], and the server that gave it.
+  (String, Set<String>)? _offered;
+
+  /// Whether this server lists [feature], asking it only when it has not said yet. No answer is a no, and it is asked again next time.
+  Future<bool> _serverOffers(String feature) async {
+    final known = _offered;
+    final offered = known != null && known.$1 == ApiConfig.baseUrl ? known.$2 : await apiFeatures(timeout: const Duration(seconds: 4));
+    return offered?.contains(feature) ?? false;
   }
 
   /// Native Load: the inverse of [exportNative] - a full replace, not a
@@ -7390,14 +7431,17 @@ class DocumentApiClient {
   /// [ApiException] (422) for anything malformed - an unsupported
   /// schema_version, an unknown Feature/entity/constraint type, a missing
   /// required field.
-  Future<NativeImportResultDto> importNative(Map<String, dynamic> nativeFileContents) => _send(
-        () => _httpClient.post(
-              _uri('/document/import/native'),
-              headers: _headers,
-              body: jsonEncode(nativeFileContents),
-            ),
-        (body) => NativeImportResultDto.fromJson(body as Map<String, dynamic>),
-      );
+  Future<NativeImportResultDto> importNative(Map<String, dynamic> nativeFileContents) {
+    _partMeshes.clear(); // another document
+    return _send(
+      () => _httpClient.post(
+        _uri('/document/import/native'),
+        headers: _headers,
+        body: jsonEncode(nativeFileContents),
+      ),
+      (body) => NativeImportResultDto.fromJson(body as Map<String, dynamic>),
+    );
+  }
 
   /// AI Modelling's render-back check (`docs/ai-modelling/14-render-back-
   /// check.md`): the Part as a 3rd angle line drawing (PNG), plus its

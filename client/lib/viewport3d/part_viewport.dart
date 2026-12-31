@@ -1600,6 +1600,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   final EdgeBatchCache<_EdgeGeom> _rootEdgeCache = EdgeBatchCache<_EdgeGeom>();
   final EdgeBatchCache<_EdgeGeom> _instanceEdgeCache = EdgeBatchCache<_EdgeGeom>();
 
+  /// The same for the faces of the root Part's own bodies: a body whose mesh is the same object as last time (`DocumentApiClient.getPartMesh`)
+  /// keeps the geometry already on the GPU, whatever else changed.
+  final EdgeBatchCache<UnskinnedGeometry> _rootFaceCache = EdgeBatchCache<UnskinnedGeometry>();
+
   /// `docs/lod-strategy/01-design.md` SS5 chunk 5: one filled-faces [Node]
   /// per [PartViewport.transientCoarsePreviewBodies] entry, keyed by that
   /// entry's own (synthetic) `body_id` - a separate map from [_meshNodes]
@@ -2758,6 +2762,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   }
 
   void _syncMeshNode() {
+    _rootFaceCache.beginPass();
+    try {
+      _rebuildMeshNodes();
+    } finally {
+      _rootFaceCache.endPass();
+    }
+  }
+
+  void _rebuildMeshNodes() {
     final scene = _scene;
     if (scene == null) return;
     for (final node in _meshNodes.values) {
@@ -2936,7 +2949,14 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             isCoarseOverlay ||
             isSkippedInstance ||
             effectiveBodyOpacity < 1.0;
-        final geometry = geometryFromMesh(displayMesh, doubleSidedWinding: isTranslucent);
+        // A whole body's geometry is kept; a piece of one (by look) is made anew each time.
+        UnskinnedGeometry geometryOf(MeshDto piece, {required bool bothSides}) => identical(piece, displayMesh)
+            ? _rootFaceCache.obtain(
+                EdgeBatchKey(partId: '', bodyId: body.bodyId, instanceKey: bothSides ? 'both sides' : ''),
+                displayMesh,
+                () => geometryFromMesh(displayMesh, doubleSidedWinding: bothSides),
+              )
+            : geometryFromMesh(piece, doubleSidedWinding: bothSides);
         // Live-operation preview overlays stay a flat, translucent tint -
         // they're meant to read as a distinct "in-progress" indicator, not
         // real lit geometry, so they're deliberately left on UnlitMaterial.
@@ -3008,13 +3028,13 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                         defaultMetallic: ScenePreferences.fixedMetallic,
                       );
                       return MeshPrimitive(
-                        geometryFromMesh(piece, doubleSidedWinding: isTranslucent || params.opacity < 1.0),
+                        geometryOf(piece, bothSides: isTranslucent || params.opacity < 1.0),
                         materialForLook(params, opacity: effectiveBodyOpacity, baseEmissive: widget.emissiveIntensity),
                       );
                     }(),
                 ]),
               )
-            : Node(mesh: Mesh(geometry, material));
+            : Node(mesh: Mesh(geometryOf(displayMesh, bothSides: isTranslucent), material));
         node.localTransform = focusTransform;
         scene.add(node);
         _meshNodes[body.bodyId] = node;

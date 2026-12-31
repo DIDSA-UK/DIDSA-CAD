@@ -3644,6 +3644,24 @@ class BodyMeshResponse(BaseModel):
     is_curve: bool = False
 
 
+class KeyedBodyMeshResponse(BodyMeshResponse):
+    """One Body in the answer of `GET` and `POST /parts/{id}/mesh`. `mesh_key` differs whenever anything in `mesh` would (`app.document.mesh_cache`),
+    and is for `mesh` only: `hidden` and the rest are always sent, and always the newest. `mesh` is null when the client said that it holds this key."""
+
+    mesh: MeshVertexData | None
+    mesh_key: str
+
+
+class PartMeshRequest(BaseModel):
+    """`POST /parts/{id}/mesh`: what `GET` takes, and `known`, the `mesh_key`s whose meshes the client still holds."""
+
+    hidden_feature_ids: list[str] = []
+    rollback_excluded_feature_ids: list[str] = []
+    quality: float | None = Field(default=None, ge=0.0, le=1.0)
+    tier: Literal["full", "coarse"] = "full"
+    known: list[str] = []
+
+
 class SectionPlaneRequest(BaseModel):
     """One active clipping plane in a `POST .../section-preview` request -
     see `app.document.section.SectionPlaneSpec`'s own docstring for what

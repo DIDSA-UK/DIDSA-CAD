@@ -6,7 +6,8 @@
    one request at a time. An observer's glb GET (a view token, `app.view_tokens`) is the first request that can run while the
    presenter's edit is mutating the same `Document` in another worker thread. So a token GET and every non-GET of the same session
    take that session's lock; the presenter's own GETs do not (unchanged behaviour), nor does a job cancel (it must reach a running
-   request), nor sending bodies to the slicer (it takes the lock itself, for as long as it reads the document). Known gap: a background job (`app.document.jobs`) adds its Feature from its own thread, outside any request; it bumps
+   request), nor sending bodies to the slicer (it takes the lock itself, for as long as it reads the document), nor `POST .../mesh`
+   (the presenter's mesh GET with a body). Known gap: a background job (`app.document.jobs`) adds its Feature from its own thread, outside any request; it bumps
    the revision when it does, but does not take this lock.
 
 Pure ASGI rather than `BaseHTTPMiddleware`, so the response is not buffered and contextvars behave as in a plain app.
@@ -24,12 +25,14 @@ REVISION_HEADER = b"x-document-revision"
 
 # Non-GET routes that never change the document: a spare bump only costs observers a 304, a missed one shows stale geometry, so
 # only routes whose name says "preview" / "measure" / "probe" / "validate" / "cancel" are left out, and minting / revoking a view
-# token (it changes who may read, not the document); so is sending bodies to the slicer, which only reads them, and asking for a
-# section's outline, which reads nothing.
-_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$|/sections/outline$)")
-# Takes the lock itself (`document_lock`), only while it reads the document: an edit must not wait for the meshing after it. A
-# section's outline takes it not at all: it reads no document, and is asked for while a size is being typed.
-_LOCKS_FOR_ITSELF = re.compile(r"/slicer-models$|/sections/outline$")
+# token (it changes who may read, not the document); so are sending bodies to the slicer and asking for a Part's mesh, which only read them,
+# and asking for a section's outline, which reads nothing.
+_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$|/parts/[^/]+/mesh$|/sections/outline$)")
+# Takes the lock itself (`document_lock`), only while it reads the document: an edit must not wait for the meshing after it.
+_LOCKS_FOR_ITSELF = re.compile(r"/slicer-models$")
+# A POST for its length only: like the GET beside it, it takes no lock, so an edit never waits for a slow mesh. A section's outline reads no
+# document at all, and is asked for while a size is being typed.
+_LIKE_A_GET = re.compile(r"/parts/[^/]+/mesh$|/sections/outline$")
 _TRACKED_PREFIXES = ("/document", "/sketch")
 
 _locks: dict[tuple[int, str], asyncio.Lock] = {}
@@ -108,7 +111,13 @@ class SessionHooks:
                 message = {**message, "headers": headers}
             await send(message)
 
-        serialise = token_request or (has_key and method not in ("GET", "HEAD", "OPTIONS") and not path.endswith("/cancel") and not _LOCKS_FOR_ITSELF.search(path))
+        serialise = token_request or (
+            has_key
+            and method not in ("GET", "HEAD", "OPTIONS")
+            and not path.endswith("/cancel")
+            and not _LOCKS_FOR_ITSELF.search(path)
+            and not _LIKE_A_GET.search(path)
+        )
         if serialise:
             async with _lock_for(session_id):
                 await self.app(scope, receive, send_with_revision)
