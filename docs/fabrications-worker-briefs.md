@@ -505,6 +505,13 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 **Also for the owner to decide, not blocking:** whether the AI's Fabrications group should be off by default (about 10,000 characters in every conversation). Outside this plan: the bevel pair cancel test failed in 6 CI runs, 29 to 31 Dec, and needs its own fix.
 
+**The owner tried D, 31 Dec 2026,** in their words:
+1. "Reorganise features in the part lens start menu. 3d sketch should go with normal sketch. Fabrications seems badly located. Rethink the whole set of features and offer ideas." (Groups: `kFeatureGroups`, `feature_picker_sheet.dart`; the desktop ribbon: `_ribbonTabs`, `part_screen.dart`. A layout has been proposed to them; waiting for their choice.)
+2. "Selecting a 3d sketch line immediately starts edit. It should select feature and offer contextual options (delete, edit, hide/show, others etc.)" (`_tryHandleSketch3DTap`, `part_screen.dart`, calls `_onFeatureTap` when no tool is open. The row menu to reuse: `showFeatureContextMenu`.)
+3. "I can't see a method of rotating a section profile or changing the point at which it intersects the section sketch (SOLIDWORKS \"locate profile\" I think)" Turning and the nine points are E's step 4. **Add to E:** tap any corner of the section's drawing to put the line there; the state's `shift` with `anchor` 5 can say it, with no new field.
+
+1 and 2 go in one small worker before E (they share `part_screen.dart`).
+
 **The owner said,** in order: on 30 Dec, to the planner's question under "What the manager may do", "Yes, start the manager session"; when auto mode blocked the first merge, "You are authorised to merge PRs from the fabrications plan"; on 31 Dec, "I'm happy with this. Continue. The last manager started you because of bloat. If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." **So the owner gives a new manager the leave to merge in its own session.** If a merge is blocked, say so and ask; do not go round it.
 
 **The owner owes:** their try-out of D, and the leave to merge in a new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
