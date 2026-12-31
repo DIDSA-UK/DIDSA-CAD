@@ -21,8 +21,10 @@ from app.document.fabrication import (
     body_id_of,
     made_frame,
     members_of,
+    named_copies,
     read_lines,
     with_steady_ids,
+    with_ways,
 )
 from app.document.feature_insert import takes_insert_before
 from app.document.graph import base_feature_id
@@ -76,17 +78,21 @@ def _line_to_domain(schema: dict) -> SketchOrEdgeRef:
     return ref
 
 
-def _state_to_domain(part: Part, schema: FabricationStateSchema, stored: FabricationState | None) -> FabricationState:
+def _state_to_domain(part: Part, schema: FabricationStateSchema, feature: FabricationFeature | None) -> FabricationState:
     """Checked. A section that is stored already is taken as it is: it may be from a time when our checks let it through."""
     try:
         state = state_from_dict(schema.model_dump(by_alias=True), _line_to_domain)
     except InvalidState as error:
         raise _refusal(error.type, reason=error.reason) from None
-    known = [used.section for used in stored.sections] if stored is not None else []
+    known = [used.section for used in feature.state.sections] if feature is not None else []
     for used in state.sections:
         if used.section.shape != "own" and used.section not in known:
             check_dims(used.section.shape, used.section.dims)
-    return with_steady_ids(part, state)
+    if feature is None:
+        return with_steady_ids(part, state)
+    had: set[str] = feature.__dict__.setdefault("_had_copies", set())  # kept like `_had_edges`, below
+    had |= named_copies(feature.state)
+    return with_steady_ids(part, state, had)
 
 
 def _as_it_was_named(feature: FabricationFeature, state: FabricationState) -> FabricationState:
@@ -106,14 +112,12 @@ def _as_it_was_named(feature: FabricationFeature, state: FabricationState) -> Fa
 
 
 def _with_stored_ups(state: FabricationState, stored: FabricationState) -> FabricationState:
-    """All that is filled in when a state leaves it out: which way up a member is and which way an edge runs, from the stored state. The rest is
-    as sent."""
-    ways = {source.id: source.way for source in stored.sources}
-    sources = tuple(dataclasses.replace(s, way=ways.get(s.id)) if s.way is None and s.line is not None and s.line.edge_ref is not None else s for s in state.sources)
+    """What is filled in when a state leaves it out: which way up a member is, from the stored state. The rest is as sent, but for the way of
+    an edge (`with_ways`)."""
     stored_ups = {member: choice.up for member, choice in stored.members.items() if choice.up is not None}
     missing = {member: up for member, up in stored_ups.items() if state.members.get(member, _NO_CHOICE).up is None}
     members = {member: dataclasses.replace(state.members.get(member, _NO_CHOICE), up=up) for member, up in missing.items()}
-    return dataclasses.replace(state, sources=sources, members={**state.members, **members})
+    return dataclasses.replace(state, members={**state.members, **members})
 
 
 def _without_strangers(part: Part, state: FabricationState, sent: FabricationState, read: Read) -> FabricationState:
@@ -238,14 +242,16 @@ def put_fabrication_state(part_id: str, feature_id: str, payload: FabricationSta
     """The whole state, every time; so this is also Undo. A line that is gone is no reason to refuse it."""
     part = get_part_or_404(part_id)
     feature = _get_fabrication_feature_or_404(part, feature_id)
-    sent = _as_it_was_named(feature, _state_to_domain(part, payload.state, feature.state))
+    sent = _as_it_was_named(feature, _state_to_domain(part, payload.state, feature))
     state = _with_stored_ups(sent, feature.state)
     _refuse_own_members(feature, state)
     candidate = FabricationFeature(id=feature.id, state=state)
     refuse_loop(part, candidate)
     edited = copy.copy(part)
     edited.features = [candidate if other.id == feature.id else other for other in part.features]
-    read, frame = made_frame(edited, state, _bodies_before(edited, candidate))
+    bodies = _bodies_before(edited, candidate)
+    state = with_ways(state, feature.state, bodies)
+    read, frame = made_frame(edited, state, bodies)
     for index, _, why in read.lost:
         line = state.sources[index].line
         if why == NOT_STRAIGHT and line.edge_ref.signature is None:  # not one that it had, and that was straight then

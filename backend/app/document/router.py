@@ -180,7 +180,6 @@ from app.document.gear_chain import resolve_gear_chain
 from app.document.graph import (
     base_feature_id,
     build_feature_graph,
-    deleted_with,
     excluded_feature_ids_after,
     resolve_feature_produces,
     sketch_feature_id_for_sketch,
@@ -10326,7 +10325,7 @@ def delete_feature_cascade(part_id: str, feature_id: str) -> CascadeDeleteRespon
     deleted one. Deleting the Sketch itself takes both Extrudes (and
     anything downstream of either) with it, since each names the Sketch in
     its own dependency edge (see `app.document.graph.build_feature_graph`/
-    `deleted_with`, which spares a fabrication that also has lines of something else).
+    `deleted_with`, `app.document.fabrication`, which spares a frame that also has lines of something else).
 
     Each deleted SketchFeature's underlying Sketch is deleted too, since
     a Sketch created via this Document/Part/Feature flow is owned solely
@@ -11696,7 +11695,7 @@ def export_part_assembly_glb(part_id: str) -> Response:
 
 
 # Gear-family routes live in gears_routes.py; included last so every helper they import from this module exists.
-from app.document.fabrication import body_name  # noqa: E402
+from app.document.fabrication import body_name, deleted_with  # noqa: E402
 from app.document.fabrication_routes import fabrication_feature_response, fabrication_router  # noqa: E402
 from app.document.gears_routes import gear_router  # noqa: E402
 from app.document.sketch_3d_routes import sketch_3d_feature_response, sketch_3d_router  # noqa: E402

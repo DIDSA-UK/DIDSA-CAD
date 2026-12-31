@@ -12,8 +12,9 @@ import logging
 import math
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Iterator, Mapping
+from typing import Collection, Iterator, Mapping
 
+import numpy as np
 from fastapi import HTTPException
 from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
 from OCC.Core.GeomAbs import GeomAbs_Line
@@ -22,9 +23,10 @@ from OCC.Core.TopoDS import TopoDS_Shape, topods
 
 from app.document.create_plane import resolve_sketch_basis
 from app.document.extrude import _unify_same_domain, resolve_subshape_from_bodies
-from app.document.graph import base_feature_id, sketch_feature_id_for_sketch
-from app.document.models import FabricationFeature, MaterialAssignment, Part, Sketch3DFeature, SketchFeature, SketchOrEdgeRef, SubShapeRef
+from app.document.graph import base_feature_id, build_feature_graph, sketch_feature_id_for_sketch
+from app.document.models import FabricationFeature, Feature, MaterialAssignment, Part, Produces, Sketch3DFeature, SketchFeature, SketchOrEdgeRef, SubShapeRef
 from app.document.sketch_3d import resolved_sketch_3d
+from app.document.subshape_identity import find_refs, iter_subshape_refs
 from app.fabrication.build import BUILD_ERRORS, Fabrication, build_frame
 from app.fabrication.cache import Cache
 from app.fabrication.layout import JointChoice, Note
@@ -42,6 +44,7 @@ Bodies = Mapping[str, TopoDS_Shape]
 LINE_MISSING, SKETCH_MISSING, NO_PLACE, CONSTRUCTION = "line_missing", "sketch_missing", "sketch_has_no_place", "construction"
 EDGE_LOST, NOT_STRAIGHT, NO_LENGTH = "edge_lost", "not_straight", "no_length"
 FAILED = "not_built"
+_SAME_WAY = 1e-6  # between two directions, as lengths of one
 _LOST_WORDS = {
     LINE_MISSING: "Its line is gone, so this member is left out",
     SKETCH_MISSING: "The sketch it is taken from is gone, so its members are left out",
@@ -74,8 +77,24 @@ def steady_line_id(sketch: Sketch, line_id: str) -> str:
     return f"{pattern_id}#{row},{column}#{copied}"
 
 
-def with_steady_ids(part: Part, state: FabricationState) -> FabricationState:
-    """`state` as it is stored: every pattern copy it names by row and column."""
+def named_copies(state: FabricationState) -> set[str]:
+    """The pattern and mirror copies that its sources name."""
+    of_lines = {s.line.sketch_entity_ref.entity_id for s in state.sources if s.line is not None and s.line.sketch_entity_ref is not None}
+    return {line_id for line_id in of_lines.union(*(s.excepted for s in state.sources)) if "#" in line_id}
+
+
+def with_steady_ids(part: Part, state: FabricationState, known: Collection[str] = ()) -> FabricationState:
+    """`state` as it is stored: every pattern copy it names by row and column, and a copy that lies on another line by that line, which is the
+    one that has a member. Those in `known` stay: the two may have been apart when such a one was named."""
+    twins: dict[str, dict[str, str]] = {}
+
+    def on_its_line(sketch: Sketch, line_id: str) -> str:
+        line_id = steady_line_id(sketch, line_id)
+        if "#" not in line_id or line_id in known:
+            return line_id
+        if sketch.id not in twins:
+            twins[sketch.id] = _twins(sketch.expand_pattern_and_mirror_instances())
+        return twins[sketch.id].get(line_id, line_id)
 
     def steady(source: Source) -> Source:
         ref = source.line.sketch_entity_ref if source.line is not None else None
@@ -84,10 +103,9 @@ def with_steady_ids(part: Part, state: FabricationState) -> FabricationState:
         if sketch is None:
             return source
         if ref is not None:
-            return dataclasses.replace(
-                source, line=SketchOrEdgeRef(sketch_entity_ref=dataclasses.replace(ref, entity_id=steady_line_id(sketch, ref.entity_id)))
-            )
-        return dataclasses.replace(source, excepted=tuple(steady_line_id(sketch, line_id) for line_id in source.excepted))
+            line = dataclasses.replace(ref, entity_id=on_its_line(sketch, ref.entity_id))
+            return dataclasses.replace(source, line=SketchOrEdgeRef(sketch_entity_ref=line))
+        return dataclasses.replace(source, excepted=tuple(dict.fromkeys(on_its_line(sketch, line_id) for line_id in source.excepted)))
 
     return dataclasses.replace(state, sources=tuple(steady(source) for source in state.sources))
 
@@ -105,8 +123,7 @@ def _drawn_lines(sketch: Sketch) -> Iterator[tuple[str, Line, bool]]:
 
 @dataclass(frozen=True)
 class _SketchLines:
-    """`ends` of the lines that can be members. `bends`: the radius at each end. `twins`: of a pattern or mirror copy that lies on another line
-    (a post on the mirror line), that other one: the two are one member."""
+    """`ends` of the lines that can be members. `bends`: the radius at each end. `twins`: `_twins`."""
 
     ends: dict[str, tuple[Vec, Vec]]
     construction: frozenset[str]
@@ -146,17 +163,24 @@ def _read_sketch(part: Part, feature_id: str | None, bodies: Bodies, excluded: f
 
     lines = list(_drawn_lines(expanded))
     ends = {line_id: (at(line.start_point_id), at(line.end_point_id)) for line_id, line, construction in lines if not construction}
-    return _SketchLines(ends, frozenset(line_id for line_id, _, construction in lines if construction), twins=_twins(ends))
+    return _SketchLines(ends, frozenset(line_id for line_id, _, construction in lines if construction), twins=_twins(expanded))
 
 
-def _twins(ends: dict[str, tuple[Vec, Vec]]) -> dict[str, str]:
-    first: dict[tuple, str] = {}
-    twins = {}
-    for line_id, places in ends.items():
-        place = tuple(sorted(tuple(round(c, 3) + 0.0 for c in p) for p in places))
-        other = first.setdefault(place, line_id)
-        if other != line_id and "#" in line_id:  # two lines that were drawn on each other are two
-            twins[line_id] = other
+def _twins(expanded: Sketch) -> dict[str, str]:
+    """Each pattern or mirror copy that lies on another line (a post on the mirror line), and that other one. A whole sketch has one member
+    there, the other one's. Two lines that were drawn on each other are two."""
+    lines = [(line_id, line) for line_id, line, construction in _drawn_lines(expanded) if not construction]
+    if not any("#" in line_id for line_id, _ in lines):
+        return {}
+    points = expanded.points
+    ends = np.array([[(points[i].x, points[i].y) for i in (line.start_point_id, line.end_point_id)] for _, line in lines])
+    twins: dict[str, str] = {}
+    for n, (line_id, _) in enumerate(lines):
+        if "#" in line_id:
+            apart = [np.linalg.norm(ends[:n] - way_round, axis=2).max(axis=1) for way_round in (ends[n], ends[n][::-1])]
+            others = (lines[i][0] for i in np.flatnonzero(np.minimum(*apart) <= NEAR))
+            if (other := next((i for i in others if i not in twins), None)) is not None:
+                twins[line_id] = other
     return twins
 
 
@@ -173,9 +197,26 @@ def _edge_ends(bodies: Bodies, ref: SubShapeRef, stored: Vec | None) -> tuple[Ve
     # alone, an edge that comes to lean the other way more would turn round, and with it its section and the joints chosen for its ends.
     way = sub(ends[1], ends[0])
     along = dot(way, stored) if stored is not None else 0.0
-    if along == 0.0:
+    if abs(along) <= _SAME_WAY * math.dist(*ends):  # square to it, where a rounding error would decide
         along = way[max(range(3), key=lambda k: round(abs(way[k]), 6))]
     return (ends[0], ends[1]) if along > 0 else (ends[1], ends[0])
+
+
+def with_ways(state: FabricationState, stored: FabricationState, bodies: Bodies) -> FabricationState:
+    """`state` with the way each edge has now. A source goes on from the stored one, so that an edge can turn right round in steps, unless the
+    one that is sent lies closer along the edge: that is Undo, after the edge has been turned back."""
+    ways = {source.id: source.way for source in stored.sources if source.way is not None}
+
+    def going_on(source: Source) -> Source:
+        had, sent = ways.get(source.id), source.way
+        if had is None or had == sent:
+            return source
+        ends = _edge_ends(bodies, source.line.edge_ref, None) if sent is not None else EDGE_LOST
+        if not isinstance(ends, str) and abs(dot(unit(sent), sub(*ends))) > abs(dot(unit(had), sub(*ends))):
+            return source
+        return dataclasses.replace(source, way=had)
+
+    return dataclasses.replace(state, sources=tuple(going_on(s) if s.line is not None and s.line.edge_ref is not None else s for s in state.sources))
 
 
 # --- All the lines of a fabrication ----------------------------------------------------------------------------------------------------------
@@ -184,7 +225,8 @@ def _edge_ends(bodies: Bodies, ref: SubShapeRef, stored: Vec | None) -> tuple[Ve
 @dataclass(frozen=True)
 class Read:
     """`lines` in the order `build_frame` wants: by source, then as in the sketch. `source_of`, `section_of` by member id. `lost`: (place of the
-    source, the member if it is one line, why). `unsaved_way`: by id of the source, the way of an edge that the state has none for."""
+    source, the member if it is one line, why). `unsaved_way`: by id of the source, the way of an edge where the state has
+    none, or another by now."""
 
     lines: list[MemberLine]
     source_of: dict[str, Source]
@@ -220,7 +262,8 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
     """`bodies`: those before the fabrication."""
     sketches: dict[str | None, _SketchLines | str] = {}
     found: dict[str, tuple[int, tuple[Vec, Vec], tuple, _SketchLines | None]] = {}
-    at_place: dict[SubShapeRef | tuple[str | None, str], str] = {}  # the member on an edge or a line, whatever named it
+    of_edge: dict[SubShapeRef, str] = {}
+    twins: dict[str, str] = {}  # `_twins`, by member
     ways: dict[str, Vec] = {}
     lost: list[tuple[int, str | None, str]] = []
 
@@ -229,12 +272,11 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
             sketches[feature_id] = _read_sketch(part, feature_id, bodies, excluded)
         return sketches[feature_id]
 
-    def take(index: int, member: str, place, ends: tuple[Vec, Vec], bends=(None, None), of: _SketchLines | None = None) -> None:
+    def take(index: int, member: str, ends: tuple[Vec, Vec], bends=(None, None), of: _SketchLines | None = None) -> None:
         if math.dist(*ends) <= NEAR:
             lost.append((index, member, NO_LENGTH))
             return
-        found.pop(at_place.get(place), None)  # taken twice, the later source wins, and gives it its place
-        at_place[place] = member
+        found.pop(member, None)  # taken twice, the later source wins, and gives it its place
         found[member] = (index, ends, bends, of)
 
     for index, source in enumerate(state.sources):
@@ -243,19 +285,22 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
             if isinstance(lines, str):
                 lost.append((index, None, lines))
                 continue
-            left_out = {lines.twins.get(line_id, line_id) for line_id in source.excepted}
+            left_out = {*source.excepted, *lines.twins}
             for line_id, ends in lines.ends.items():
-                if line_id not in left_out and line_id not in lines.twins:
-                    member = member_id(f"{source.sketch_feature_id}/{line_id}")
-                    take(index, member, (source.sketch_feature_id, line_id), ends, lines.bends.get(line_id, (None, None)), lines)
+                if line_id not in left_out:
+                    take(index, member_id(f"{source.sketch_feature_id}/{line_id}"), ends, lines.bends.get(line_id, (None, None)), lines)
         elif (edge := source.line.edge_ref) is not None:
             member, ends = member_id(source.id), _edge_ends(bodies, edge, source.way)
             if isinstance(ends, str):
                 lost.append((index, member, ends))
                 continue
-            if source.way is None and math.dist(*ends) > NEAR:
-                ways[source.id] = unit(sub(ends[1], ends[0]))
-            take(index, member, edge, ends)
+            found.pop(of_edge.get(edge), None)
+            of_edge[edge] = member
+            if math.dist(*ends) > NEAR:
+                way = unit(sub(ends[1], ends[0]))
+                if source.way is None or math.dist(way, source.way) > _SAME_WAY:
+                    ways[source.id] = way
+            take(index, member, ends)
         else:
             feature_id, line_id = _sketch_of_line(part, source.line)
             member, lines = member_id(f"{feature_id}/{line_id}"), sketch(feature_id)
@@ -263,8 +308,14 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
                 why = lines if isinstance(lines, str) else CONSTRUCTION if line_id in lines.construction else LINE_MISSING
                 lost.append((index, member, why))
                 continue
-            take(index, member, (feature_id, lines.twins.get(line_id, line_id)), lines.ends[line_id], lines.bends.get(line_id, (None, None)), lines)
+            if line_id in lines.twins:
+                twins[member] = member_id(f"{feature_id}/{lines.twins[line_id]}")
+            take(index, member, lines.ends[line_id], lines.bends.get(line_id, (None, None)), lines)
 
+    last: dict[str, str] = {}
+    for copy, other in twins.items():
+        found.pop(copy if other in found else last.get(other), None)
+        last[other] = copy
     made, source_of, section_of, unsaved = [], {}, {}, set()
     for member, (index, ends, bends, of) in found.items():
         source = state.sources[index]
@@ -354,12 +405,11 @@ def body_id_of(feature_id: str, member: str) -> str:
 
 
 def section_of_body(part: Part, body_id: str) -> UsedSection | None:
-    """The section of the member that `body_id` is, or is a piece of (`<feature>#<member>_2`, `<feature>#<member>#0`). Nothing is built."""
+    """The section of the member that `body_id` is, or is a piece of. Nothing is built."""
     feature = part.get_feature(base_feature_id(body_id))
     if not isinstance(feature, FabricationFeature):
         return None
-    _, _, rest = body_id.partition("#")
-    member = rest.partition("#")[0].partition("_")[0]
+    member = _member_of(body_id)
     state = feature.state
     choice = state.members.get(member)
     if choice is not None and choice.section is not None:
@@ -398,3 +448,66 @@ def body_name(part: Part, body_id: str) -> str | None:
     """The name of its section, for a member of a fabrication."""
     used = section_of_body(part, body_id)
     return used.section.name if used is not None else None
+
+
+# --- What a delete takes with it -------------------------------------------------------------------------------------------------------------
+
+
+def deleted_with(part: Part, feature_id: str) -> set[str]:
+    """What goes when `feature_id` is deleted: it and its `transitive_dependents`, but for a fabrication that also has lines of something else.
+    That one keeps its other members, their joints and all that was chosen for them, and reports what it has lost, as when a line is deleted:
+    there is no Undo for a deleted Feature. Lines lost earlier count as something else, so that two deletes in a row take no more than was said
+    of each. What is made on the members that do go (a plane on a face, a hole in them alone) goes too: a sketch without its plane would stop the
+    whole Part."""
+    nodes = {node.id: node.depends_on for node in build_feature_graph(part)}
+    if feature_id not in nodes:
+        return set()
+    frames = {feature.id: feature.state.sources for feature in part.features if isinstance(feature, FabricationFeature)}
+    makers = {f.id for f in part.features if f.produces not in (Produces.SKETCH, Produces.PLANE)}
+    lost: dict[str, set[str]] = {}  # by fabrication that stays
+    gone: set[str] = set()
+    more = {feature_id}
+    while more:
+        gone |= more
+        frames = {frame: sources for frame, sources in frames.items() if frame not in gone}
+        before = None
+        while before != lost:  # a frame may have a source on an edge of a member of another
+            before = lost
+            lost = {frame: set().union(*(members_of(part, s) for s in sources if _is_taken(part, s, gone, before))) for frame, sources in frames.items()}
+        more = set()
+        for node, needs in nodes.items():
+            if node in gone:
+                continue
+            if node in frames:
+                goes = bool(frames[node]) and all(_is_taken(part, source, gone, lost) for source in frames[node])
+            else:
+                goes = not gone.isdisjoint(needs) or (any(lost.get(of) for of in needs) and _is_made_on(part.get_feature(node), lost, makers))
+            if goes:
+                more.add(node)
+    return gone
+
+
+def _is_taken(part: Part, source: Source, gone: set[str], lost: Mapping[str, set[str]]) -> bool:
+    """Whether the line or sketch of `source` is in what goes. Not if it was lost before."""
+    if source.line is None:
+        return source.sketch_feature_id in gone
+    if (edge := source.line.edge_ref) is not None:
+        return base_feature_id(edge.body_id) in gone or _is_lost(edge.body_id, lost)
+    return _sketch_of_line(part, source.line)[0] in gone
+
+
+def _is_lost(body_id: str, lost: Mapping[str, set[str]]) -> bool:
+    return _member_of(body_id) in lost.get(base_feature_id(body_id), ())
+
+
+def _is_made_on(feature: Feature, lost: Mapping[str, set[str]], makers: set[str]) -> bool:
+    """Whether it has a face, edge or corner of a member in `lost` (by fabrication), or works on such members only. `makers`: all that make bodies."""
+    if any(_is_lost(ref.body_id, lost) for _, ref in iter_subshape_refs(feature)):
+        return True
+    bodies = {text for _, text in find_refs(feature, str) if text != feature.id and base_feature_id(text) in makers}
+    return bool(bodies) and all(_is_lost(body_id, lost) for body_id in bodies)
+
+
+def _member_of(body_id: str) -> str:
+    """The member that a body is, or is a piece of: `<feature>#<member>_2`, `<feature>#<member>#0`."""
+    return body_id.partition("#")[2].partition("#")[0].partition("_")[0]

@@ -231,30 +231,63 @@ def test_a_2d_sketch_with_a_pattern_and_a_mirror():
     assert {round(m["start"][1]) for m in frame["members"] if m["start"][1] == pytest.approx(m["end"][1])} == {300, 600, 900}
 
 
-def half_portal(part_id: str) -> tuple[dict, str, str, str]:
-    """A post on the mirror line and a beam to the left of its top, both mirrored."""
+def half_portal(part_id: str, x=0.0) -> tuple[dict, str, str, str]:
+    """A post at `x`, 1000.0005 high, and a beam to the left of its top, both mirrored about x = 0."""
     sketch = new_sketch(part_id)
-    points = [flat_point(sketch, x, y) for x, y in ((0, 0), (0, 1000), (-800, 1000), (0, -100), (0, 1600))]
+    points = [flat_point(sketch, *place) for place in ((x, 0), (x, 1000.0005), (-800, 1000.0005), (0, -100), (0, 1600))]
     post, beam, axis = (flat_line(sketch, points[a], points[b])["entity_id"] for a, b in ((0, 1), (1, 2), (3, 4)))
     ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/lines/{axis}", json={"construction": True}), 200)
     body = {"source_entity_ids": [post, beam], "mirror_line_id": axis}
-    return sketch, post, beam, ok(client.post(f"/sketch/sketches/{sketch['sketch_id']}/mirror-instances", json=body))["id"]
+    mirror = ok(client.post(f"/sketch/sketches/{sketch['sketch_id']}/mirror-instances", json=body))["id"]
+    return sketch, post, beam, f"{mirror}#m#"
+
+
+def flat_ref(sketch: dict, line_id: str) -> dict:
+    return {"sketch_id": sketch["sketch_id"], "entity_type": "line", "entity_id": line_id}
 
 
 def test_a_line_on_the_mirror_line_is_one_member():
     part_id = new_part()
-    sketch, post, beam, mirror = half_portal(part_id)
-    copy_of = lambda line_id: f"{mirror}#m#{line_id}"  # noqa: E731
-    frame = sound(part_id, framed(part_id, whole(sketch)))
-    three = {mid(sketch, post), mid(sketch, beam), mid(sketch, copy_of(beam))}
+    sketch, post, beam, copy_of = half_portal(part_id)
+    frame = sound(part_id, framed(part_id, whole(sketch), sections=(SHS50, RHS)))
+    the_post = mid(sketch, post)
+    three = {the_post, mid(sketch, beam), mid(sketch, copy_of + beam)}
     assert set(members(frame)) == three and codes(frame) == []
-    # Whichever of the two an app names, it is that one member.
-    for named in (post, copy_of(post)):
-        assert set(members(changed(part_id, frame, sources=[whole(sketch, named)]))) == three - {mid(sketch, post)}
-        one_line = {"sketch_id": sketch["sketch_id"], "entity_type": "line", "entity_id": named}
-        now = changed(part_id, frame, sources=[whole(sketch), one(one_line, section="s2")], sections=frame["state"]["sections"] + state(sections=(SHS50, RHS))["sections"][1:])
-        assert {m["section"]: 1 for m in now["members"]} == {"s1": 1, "s2": 1} and members(now)[mid(sketch, named)]["section"] == "s2"
-        assert len(now["members"]) == 3
+    frame = changed(part_id, frame, members={the_post: {"turn": 90}})
+    # Whichever of the two an app names, it is that one member, with what was chosen for it.
+    for named in (post, copy_of + post):
+        without = changed(part_id, frame, sources=[whole(sketch, named)])
+        assert set(members(without)) == three - {the_post} and without["state"]["sources"][0]["except"] == [post]
+        for sources in ([whole(sketch), one(flat_ref(sketch, named), section="s2")], [one(flat_ref(sketch, named), section="s2"), whole(sketch, post)]):
+            now = ok(put(part_id, frame, {**frame["state"], "sources": sources}), 200)
+            assert {i: m["section"] for i, m in members(now).items()} == {i: "s2" if i == the_post else "s1" for i in three}
+            assert now["state"]["members"][the_post]["turn"] == 90
+            assert {b["name"] for b in mesh(part_id) if b["body_id"].endswith(the_post)} == {RHS["name"]}
+
+
+def test_a_post_that_is_moved_onto_the_mirror_line_and_off_it():
+    part_id = new_part()
+    sketch, post, beam, copy_of = half_portal(part_id, x=-300)
+    frame = framed(part_id, whole(sketch, copy_of + post))
+    assert set(members(frame)) == {mid(sketch, i) for i in (post, beam, copy_of + beam)}
+    both = framed(part_id, one(flat_ref(sketch, post)), one(flat_ref(sketch, copy_of + post), id="two"))
+    assert len(both["members"]) == 2
+
+    ends = [p for p in ok(client.get(f"/sketch/sketches/{sketch['sketch_id']}/points"), 200) if p["x"] == -300]
+
+    def move(x: float) -> None:
+        for p in ends:
+            ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/points/{p['id']}", json={"x": x, "y": p["y"]}), 200)
+
+    move(0)
+    assert mid(sketch, post) in members(got(part_id, frame))  # what was left out was the copy
+    again = ok(put(part_id, frame, got(part_id, frame)["state"]), 200)
+    assert again["state"] == frame["state"] and mid(sketch, post) in members(again)
+    assert set(members(got(part_id, both))) == {mid(sketch, post)}
+    changed(part_id, frame, sources=[whole(sketch)])
+    assert ok(put(part_id, frame, frame["state"]), 200) == again  # Undo: still the copy, not the line it lies on now
+    move(-300)
+    assert got(part_id, frame)["members"] == frame["members"] and got(part_id, both) == both
 
 
 def test_a_pattern_copy_stays_itself_when_the_second_count_changes():
@@ -311,12 +344,24 @@ def test_an_edge_that_comes_to_lean_the_other_way_more_keeps_its_ends():
     ok(client.patch(f"/sketch/sketches/{profile['sketch_id']}/points/{corner_point['id']}", json={"x": 500, "y": -505}), 200)
     leaned = got(part_id, frame)
     assert (leaned["members"][0]["start"], leaned["members"][0]["end"]) == (pytest.approx([0, 0, 0]), pytest.approx([500, -505, 0]))
-    assert leaned["state"] == frame["state"]
-    # The way is kept when it is not sent, and is in the file.
+    # It goes on from the way it has, whatever is sent for it, so it can turn right round in steps; and it is in the file.
     without = {**leaned["state"], "sources": [{k: v for k, v in source.items() if k != "way"}]}
-    assert ok(put(part_id, frame, without), 200) == leaned
+    for sent in (without, frame["state"], leaned["state"]):
+        assert ok(put(part_id, frame, sent), 200) == leaned
     import_native(json.loads(json.dumps(export_native(part_id))))
     assert got(part_id, frame) == leaned
+    for degrees in range(-40, 65, 4):  # small steps: an edge that moves far at once is lost
+        place = [700 * f(math.radians(degrees)) for f in (math.cos, math.sin)]
+        ok(client.patch(f"/sketch/sketches/{profile['sketch_id']}/points/{corner_point['id']}", json=dict(zip("xy", place))), 200)
+        turned = ok(put(part_id, frame, frame["state"]), 200)
+        assert (turned["members"][0]["start"], turned["members"][0]["end"]) == (pytest.approx([0, 0, 0]), pytest.approx([*place, 0]))
+        assert turned == got(part_id, frame)
+    for degrees in range(60, -45, -4):  # back again without a save: more than 90 degrees from the stored way
+        place = [700 * f(math.radians(degrees)) for f in (math.cos, math.sin)]
+        ok(client.patch(f"/sketch/sketches/{profile['sketch_id']}/points/{corner_point['id']}", json=dict(zip("xy", place))), 200)
+        got(part_id, frame)
+    undone = ok(put(part_id, frame, frame["state"]), 200)
+    assert undone["members"][0]["start"] == pytest.approx([0, 0, 0]) and codes(undone) == []
 
 
 def test_an_edge_in_two_sources_is_one_member():
@@ -676,8 +721,16 @@ def test_a_frame_with_lines_of_something_else_stays_without_those_of_a_deleted_s
     joint = {"ends": [f"{ab}:b", f"{bc}:a"], "kind": "through", "order": [bc, ab]}
     frame = changed(part_id, frame, joints=[joint], members={cd: {"turn": 90}})
     lost = next(m["body_id"] for m in frame["members"] if m["source_id"] == "brace")
-    hole = cylinder(part_id, 250, 1750, 5)
-    hole = ok(post_extrude(part_id, hole, extrude_type="cut", start_distance=-100, end_distance=100, target_body_ids=[lost]))
+    cut = lambda x, y, *ids: ok(post_extrude(part_id, cylinder(part_id, x, y, 5), extrude_type="cut", start_distance=-100, end_distance=100, target_body_ids=list(ids)))  # noqa: E731
+    hole, both, plate = cut(250, 1750, lost), cut(0, 1500, lost, f"{frame['id']}#{ab}"), cut(250, -75, lost, base["id"])
+    # A boss on a flat side of the brace: a rebuild refuses the whole part when the plane of a sketch is gone.
+    on_face = lambda n: {"plane_type": "offset_face", "face_refs": [{"face_ref": {"body_id": lost, "shape_type": "face", "index": n}}], "offset": 0}  # noqa: E731
+    tried = (client.post(f"/document/parts/{part_id}/create-plane-features", json=on_face(n)) for n in range(20))
+    plane = next(made.json() for made in tried if made.status_code == 201)
+    drawn = new_sketch(part_id, None, plane_feature_id=plane["id"])
+    ok(client.post(f"/sketch/sketches/{drawn['sketch_id']}/circles", json={"center_point_id": flat_point(drawn, 0, 0), "radius": 5}))
+    boss = ok(post_extrude(part_id, drawn))
+    assert len(mesh(part_id)) == len(frame["members"]) + 2
 
     def deleted(what: dict) -> set[str]:
         path = f"/document/parts/{part_id}/features/{what['id']}/cascade"
@@ -685,20 +738,46 @@ def test_a_frame_with_lines_of_something_else_stays_without_those_of_a_deleted_s
         assert ok(client.delete(path), 200)["deleted_feature_ids"] == said
         return set(said)
 
-    assert deleted(brace) == {brace["id"]}
+    assert deleted(brace) == {one["id"] for one in (brace, hole, plane, drawn, boss)}
     now = got(part_id, frame)
     assert now["state"] == frame["state"] and codes(now).count("line_lost") == 1 and now["has_lost_reference"]
     assert {m["id"] for m in now["members"]} == {m["id"] for m in frame["members"] if m["body_id"] != lost}
     assert joint_of(now, f"{ab}:b", f"{bc}:a")["kind"] == "through"
     assert {b["body_id"] for b in mesh(part_id)} == {base["id"]} | {m["body_id"] for m in now["members"]}
-    assert deleted(tie) == {tie["id"]} and frame["id"] not in deleted(base)
+    assert deleted(tie) == {tie["id"]} and deleted(base) == {base["id"], plate["id"]}
+    left = {f["id"] for f in ok(client.get(f"/document/parts/{part_id}/features"), 200)}
+    assert both["id"] in left  # it is in a member that stayed, too
     now = got(part_id, frame)
     assert set(members(now)) == {ab, bc, cd}
     import_native(json.loads(json.dumps(export_native(part_id))))
     assert got(part_id, frame) == now
     tidy = changed(part_id, frame, sources=frame["state"]["sources"][:1])  # what is gone can be taken out
     assert codes(tidy) == [] and tidy["state"]["joints"] == frame["state"]["joints"] and tidy["state"]["members"][cd]["turn"] == 90
-    assert {sketch["id"], frame["id"]} <= deleted(sketch)  # its last lines
+    assert deleted(sketch) == {sketch["id"], frame["id"], both["id"]}  # its last lines
+
+
+def test_what_is_made_on_a_member_along_an_edge_of_a_lost_member_goes_too():
+    part_id = new_part()
+    stays, goes = (new_sketch_3d(part_id, *steps({"a": (x, 0, 0), "b": (x, 900, 0)}, {"ab": "ab"})) for x in (0, 500))
+    first = framed(part_id, whole(stays), whole(goes, id="goes"))
+    lost = f"{first['id']}#{mid(goes, 'ab')}"
+    straight = (post(part_id, state(whole(stays), one(edge({"body_id": lost, "shape_type": "edge", "index": n}), id="edge"))) for n in range(40))
+    second = next(made.json() for made in straight if made.status_code == 201)
+    along = next(m["body_id"] for m in second["members"] if m["source_id"] == "edge")
+    hole = ok(post_extrude(part_id, cylinder(part_id, 500, 400, 5), extrude_type="cut", start_distance=-100, end_distance=100, target_body_ids=[along]))
+    gone = ok(client.delete(f"/document/parts/{part_id}/features/{goes['id']}/cascade"), 200)
+    assert set(gone["deleted_feature_ids"]) == {goes["id"], hole["id"]} and len(mesh(part_id)) == 2
+
+
+def test_two_deletes_take_no_more_than_was_said_of_each():
+    """An app that deletes several features asks what goes with each, and then deletes them one after another."""
+    part_id = new_part()
+    sketches = [chain_sketch(part_id, [(0, 0), (0, 500)]), new_sketch_3d(part_id, *steps({"a": (0, 500, 0), "b": (600, 500, 0)}, {"ab": "ab"}))]
+    frame = framed(part_id, *(whole(sketch, id=str(n)) for n, sketch in enumerate(sketches)))
+    paths = [f"/document/parts/{part_id}/features/{sketch['id']}/cascade" for sketch in sketches]
+    said = [ok(client.get(f"{path}-preview"), 200)["feature_ids"] for path in paths]
+    assert [ok(client.delete(path), 200)["deleted_feature_ids"] for path in paths] == said == [[sketch["id"]] for sketch in sketches]
+    assert got(part_id, frame)["members"] == [] and got(part_id, frame)["state"] == frame["state"]
 
 
 def test_the_flat_sketch_of_a_frame_is_used_up():
