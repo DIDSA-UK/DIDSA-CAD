@@ -3587,7 +3587,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // A tap that opened a 3D sketch, or was told no, selected nothing.
     final nothing3D = undoToggle != null && undoToggle == _notSelected3D;
     final before3D = _before3DTap;
-    if (undoToggle != null && !_selectOtherSheetOpen && before3D != null && before3D.tapped == undoToggle) {
+    if (_fabrication.active) {
+      final before = _beforeFabricationTap;
+      _beforeFabricationTap = null;
+      if (undoToggle != null && !_selectOtherSheetOpen && before?.tapped == undoToggle) before!.putBack();
+    } else if (undoToggle != null && !_selectOtherSheetOpen && before3D != null && before3D.tapped == undoToggle) {
       before3D.putBack();
     } else if (undoToggle != null && !_selectOtherSheetOpen && !closedPick && !nothing3D) {
       // Desktop input D2: undone as a toggle whatever the first click was.
@@ -4611,13 +4615,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// focused when a guarded action ran), [_neverWrittenPartIds] are
   /// components given a path (Create Component) that has no file behind it
   /// yet. Both are shown as a dot in the Assembly Tree and both are written
-  /// by Save. [_isDirty] is true while either is non-empty; setting it to
+  /// by Save. [_isDirty] is true while [_unsavedPartIds] has any; setting it to
   /// `true` marks the focused Part, to `false` clears everything (a save of
   /// the whole session).
   final Set<String> _dirtyPartIds = {};
   final Set<String> _neverWrittenPartIds = {};
 
-  bool get _isDirty => _dirtyPartIds.isNotEmpty || _neverWrittenPartIds.isNotEmpty;
+  bool get _isDirty => _unsavedPartIds.isNotEmpty;
 
   set _isDirty(bool value) {
     if (value) {
@@ -4655,7 +4659,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// Every Part with changes or no file yet - what Save writes, and what the
   /// Assembly Tree marks.
-  Set<String> get _unsavedPartIds => {..._dirtyPartIds, ..._neverWrittenPartIds};
+  Set<String> get _unsavedPartIds => {
+        ..._dirtyPartIds,
+        ..._neverWrittenPartIds,
+        // A frame change that is not in the part yet, or that the server never got: a save cannot have it.
+        if (_fabrication.unsent) _fabrication.partId!,
+      };
 
   /// Display names for [_unsavedPartIds] where this screen knows them (the
   /// current Part, and the Occurrences of the Part in focus).
@@ -23010,8 +23019,30 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     setState(() => _fabricationBodies = members);
   }
 
+  /// What the last tap in the tool changed, for Select Other, which takes its first tap back.
+  ({SelectionEntityRef tapped, VoidCallback putBack})? _beforeFabricationTap;
+
   void _onFabricationTap(SelectionEntityRef entity) {
+    _beforeFabricationTap = null;
     if (_fabrication.closing) return;
+    final state = _fabrication.state, focus = _fabrication.focus, picking = _fabrication.pickingSketch, row = _cutList.chosen;
+    _takeFabricationTap(entity);
+    final after = _fabrication.state;
+    _beforeFabricationTap = (
+      tapped: entity,
+      putBack: () {
+        if (!_fabrication.active || _fabrication.closing) return;
+        // The server may have filled in how a new member stands: only what the tap changed goes back.
+        if (after != state) _changeFabrication(_fabrication.state.withChanges(after, state));
+        _fabrication
+          ..setPickingSketch(picking)
+          ..setFocus(focus);
+        if (_cutList.isOpen) _cutList.choose(row);
+      },
+    );
+  }
+
+  void _takeFabricationTap(SelectionEntityRef entity) {
     final line = _frameLineOf(entity);
     if (line == null) {
       final why = switch (entity.kind) {

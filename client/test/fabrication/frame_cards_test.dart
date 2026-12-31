@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:didsa_cad_client/api/fabrication_api.dart';
+import 'package:didsa_cad_client/fabrication/corner_picture.dart';
 import 'package:didsa_cad_client/fabrication/fabrication_state.dart';
 import 'package:didsa_cad_client/fabrication/fabrication_tool.dart';
 import 'package:didsa_cad_client/fabrication/frame_card.dart';
@@ -351,6 +352,54 @@ void main() {
     expect(stored().joints.single.radius, 80);
     await type(tester, 'joint-radius', '');
     expect(stored().joints.single.radius, isNull);
+  });
+
+  testWidgets('a bent piece of two sources keeps one section, a size up and down again', (tester) async {
+    server.bent = [[_id('a'), _id('b')]];
+    await show(tester, lines: const ['a']);
+    // b has a source of its own with another section, and was made like a to be bent with it.
+    tool.change(tool.state.withLines([const FrameLine.ofSketch(sketchFeatureId: 's1', lineId: 'b')], angle, tool.newId).withMemberSections({_id('b'): tube}, (_) => null));
+    await tester.pumpAndSettle();
+    await focus(tester, MemberFocus({_id('a'), _id('b')}));
+    keys.next!();
+    await tester.pumpAndSettle();
+    keys.previous!();
+    await tester.pumpAndSettle();
+    expect(find.text(tube.section.name), findsOneWidget);
+    expect(stored().sectionByKey(choice('b').section!)!.choice.section.name, tube.section.name);
+  });
+
+  testWidgets('who runs through first: without one that was taken out since', (tester) async {
+    final ends = [for (final l in ['a', 'b', 'c', 'd']) '${_id(l)}:a'];
+    server
+      ..kinds = ['mitre', 'through']
+      ..corners = [
+        {'ends': ends, 'at': [0, 0, 0], 'kind': 'through', 'order': [for (final l in ['a', 'b', 'c', 'd']) _id(l)]},
+      ];
+    await show(tester);
+    tool.change(tool.state
+        .withJoint(JointChoice.of(ends: ends, kind: 'through', order: [for (final l in ['d', 'c', 'b', 'a']) _id(l)]))
+        .withoutLine(const FrameLine.ofSketch(sketchFeatureId: 's1', lineId: 'd')));
+    await tester.pumpAndSettle();
+    await focus(tester, JointFocus(ends.sublist(0, 3)));
+    expect(find.text('Joint of 3 members'), findsOneWidget);
+    final rows = [for (final l in ['c', 'b', 'a']) tester.getTopLeft(_key('joint-order-${_id(l)}')).dy];
+    expect(rows, orderedEquals([...rows]..sort()));
+    expect(_key('joint-order-${_id('d')}'), findsNothing);
+  });
+
+  testWidgets('a bent piece has the colour of its line at the corner', (tester) async {
+    server
+      ..kinds = ['mitre', 'open']
+      ..bent = [[_id('a'), _id('b')]]
+      ..corners = [
+        {'ends': ['${_id('c')}:a', '${_id('b')}:b', '${_id('d')}:a'], 'at': [0, 0, 0], 'kind': 'mitre', 'order': null},
+      ];
+    await show(tester);
+    await focus(tester, corner(0));
+    final colourOf = tester.widgetList<CornerPicture>(find.byType(CornerPicture)).first.colourOf;
+    expect({for (final piece in ['c', 'a', 'd']) colourOf(_id(piece))}, hasLength(3));
+    expect(colourOf(_id('a')), colourOf(_id('b')));
   });
 
   testWidgets('a member that goes takes its card with it', (tester) async {

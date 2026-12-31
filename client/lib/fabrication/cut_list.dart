@@ -165,6 +165,9 @@ class BuyingSettings {
   /// The most lengths of one section that the server takes.
   static const int mostLengths = 20;
 
+  /// The most the server takes; a bar and its lengths have [mostStockMm].
+  static const double mostStockMm = 1e6, mostKerfMm = 100, mostTrimMm = 1e4;
+
   /// The length of a bar of any section that has none of its own in [bySection].
   final double stockMm;
   final Map<String, List<double>> bySection;
@@ -177,16 +180,18 @@ class BuyingSettings {
 
   static Future<BuyingSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
+    // One the server refuses would keep the whole list away.
+    double? within(Object? stored, double most) => stored is num && stored >= 0 && stored <= most ? stored.toDouble() : null;
     try {
       final json = jsonDecode(prefs.getString(key) ?? '{}') as Map<String, dynamic>;
       return BuyingSettings(
-        stockMm: (json['stock_mm'] as num?)?.toDouble() ?? 6000,
+        stockMm: within(json['stock_mm'], mostStockMm) ?? 6000,
         bySection: {
           for (final e in ((json['by_section'] as Map?) ?? const {}).entries)
             e.key as String: [for (final l in e.value as List) (l as num).toDouble()],
         },
-        kerfMm: (json['kerf_mm'] as num?)?.toDouble() ?? 3,
-        trimMm: (json['trim_mm'] as num?)?.toDouble() ?? 0,
+        kerfMm: within(json['kerf_mm'], mostKerfMm) ?? 3,
+        trimMm: within(json['trim_mm'], mostTrimMm) ?? 0,
       );
     } catch (_) {
       return const BuyingSettings(); // Damaged, or of another version.
@@ -219,7 +224,7 @@ class BuyingSettings {
     final lengths = <double>{};
     for (final w in words) {
       final v = double.tryParse(w.replaceAll(',', '.'));
-      if (v == null || !v.isFinite || v <= 0 || v > 1e6) return null;
+      if (v == null || !v.isFinite || v <= 0 || v > mostStockMm) return null;
       lengths.add(v);
     }
     return lengths.length > mostLengths ? null : (lengths.toList()..sort());

@@ -192,6 +192,33 @@ void main() {
       expect(_key('cut-list-error'), findsNothing);
     });
 
+    testWidgets('a number the server would refuse is not taken, and one it did refuse can be put right', (tester) async {
+      await show(tester);
+      await tester.tap(find.text('Bars to buy'));
+      await tester.pumpAndSettle();
+      Finder field(String key) => find.descendant(of: _key(key), matching: find.byType(TextField));
+      await tester.enterText(field('bars-kerf'), '300');
+      await tester.enterText(field('bars-trim'), '20000');
+      await tester.enterText(field('bars-stock'), '2000000');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect((await BuyingSettings.load()).toJson(), const BuyingSettings().toJson());
+      server = (_) async => json({'detail': 'no'}, 422);
+      model.open('p');
+      await tester.pumpAndSettle();
+      expect(_key('cut-list-error'), findsOneWidget);
+      server = (_) async => json(realFrames['cut_list']);
+      await tester.enterText(field('bars-kerf'), '2');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(_key('cut-list-error'), findsNothing);
+      expect(_key('bars-count'), findsOneWidget);
+    });
+
+    test('settings out of range, as an earlier version could keep them, are the usual ones', () async {
+      SharedPreferences.setMockInitialValues({BuyingSettings.key: '{"stock_mm": 5e9, "kerf_mm": 300, "trim_mm": -1, "by_section": {}}'});
+      expect((await BuyingSettings.load()).toJson(), const BuyingSettings().toJson());
+    });
+
     testWidgets('copies that are not counted are said; no pieces, no file', (tester) async {
       server = (_) async => json({
             ...realFrames['cut_list'] as Map<String, dynamic>,

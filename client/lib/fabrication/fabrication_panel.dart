@@ -165,19 +165,28 @@ class FabricationPanel extends StatelessWidget {
   }
 
   Future<void> _askGap(BuildContext context) async {
-    double? gap = tool.state.gap;
+    var gap = tool.state.gap;
     final done = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Gap at the joints'),
-        content: NumberBox(key: const ValueKey('fabrication-gap-box'), label: 'Gap', value: gap, empty: '0', least: 0, onChanged: (v) => gap = v ?? 0),
+        content: StatefulBuilder(
+          builder: (context, setState) => NumberBox(
+            key: const ValueKey('fabrication-gap-box'),
+            label: 'Gap',
+            value: gap,
+            empty: '0',
+            least: 0,
+            onChanged: (v) => setState(() => gap = v ?? 0),
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
           FilledButton(key: const ValueKey('fabrication-gap-ok'), onPressed: () => Navigator.of(context).pop(true), child: const Text('OK')),
         ],
       ),
     );
-    if (done ?? false) tool.change(tool.state.withGap(gap!));
+    if (done ?? false) tool.change(tool.state.withGap(gap));
   }
 
   /// The lines that are gone, each with a way to take it out.

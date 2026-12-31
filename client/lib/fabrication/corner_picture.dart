@@ -55,7 +55,7 @@ Color cornerColour(List<String> members, String member) => _colours[math.max(0, 
 
 /// One way to make a corner, drawn by the renderer of the 3D view, from the side the user looks from.
 class CornerPicture extends StatefulWidget {
-  const CornerPicture({super.key, required this.option, required this.extent, required this.view, required this.members});
+  const CornerPicture({super.key, required this.option, required this.extent, required this.view, required this.colourOf});
 
   final JointOption option;
   final CornerExtent? extent;
@@ -63,8 +63,8 @@ class CornerPicture extends StatefulWidget {
   /// Null: from the usual corner.
   final ViewCubeBasis? view;
 
-  /// The members at the corner: which has which colour, the same in every picture.
-  final List<String> members;
+  /// The colour of a member, by the id of the piece: the same in every picture.
+  final Color Function(String piece) colourOf;
 
   @override
   State<CornerPicture> createState() => _CornerPictureState();
@@ -108,7 +108,7 @@ class _CornerPictureState extends State<CornerPicture> {
     for (final body in widget.option.bodies) {
       if (body.mesh.vertices.isEmpty) continue;
       // The second piece of a member cut in two is `<id>_2`.
-      final colour = cornerColour(widget.members, body.memberId.split('_').first);
+      final colour = widget.colourOf(body.memberId.split('_').first);
       final material = PhysicallyBasedMaterial()
         ..baseColorFactor = vm.Vector4(colour.r, colour.g, colour.b, 1)
         ..roughnessFactor = 0.6

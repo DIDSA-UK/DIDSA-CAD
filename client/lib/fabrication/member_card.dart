@@ -118,11 +118,13 @@ class _MemberCardState extends State<MemberCard> {
     return firsts;
   }
 
-  String? _sourceOf(String id) => layout.piecesOf(id).firstOrNull?.sourceId;
+  /// Null for the other lines of a bent piece: that has the source of the line it is named after.
+  String? _sourceOf(String id) => layout.piecesOf(id).where((m) => m.id == id).firstOrNull?.sourceId;
 
   SectionChoice? _sectionOf(String id) {
     final state = tool.state, own = state.choiceOf(id).section;
-    final key = own ?? state.sources.where((s) => s.id == _sourceOf(id)).firstOrNull?.section;
+    final source = _sourceOf(id);
+    final key = own ?? state.sources.where((s) => s.id == source).firstOrNull?.section ?? layout.piecesOf(id).firstOrNull?.section;
     return key == null ? null : state.sectionByKey(key)?.choice;
   }
 

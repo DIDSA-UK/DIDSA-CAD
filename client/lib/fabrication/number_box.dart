@@ -13,6 +13,7 @@ class NumberBox extends StatefulWidget {
     this.empty,
     this.least,
     this.above,
+    this.most = 1e6,
     this.width = 104,
   });
 
@@ -31,6 +32,9 @@ class NumberBox extends StatefulWidget {
   /// The least that is taken, and what it must be more than.
   final double? least;
   final double? above;
+
+  /// The most that is taken: the server's limit.
+  final double most;
   final double width;
 
   @override
@@ -80,7 +84,7 @@ class _NumberBoxState extends State<NumberBox> {
     final empty = text.trim().isEmpty, value = _read(text);
     final ok = empty
         ? widget.empty != null
-        : value != null && value.isFinite && (widget.least == null || value >= widget.least!) && (widget.above == null || value > widget.above!);
+        : value != null && value.abs() <= widget.most && (widget.least == null || value >= widget.least!) && (widget.above == null || value > widget.above!);
     if (_wrong == ok) setState(() => _wrong = !ok);
     if (!ok || value == widget.value) return;
     _typing = true;

@@ -219,6 +219,9 @@ class FabricationTool extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The server does not have, or may not have, all that was asked for.
+  bool get unsent => active && (_run != null || canRetry || _behind);
+
   bool get _behind => featureId == null ? !_state.isEmpty : _state != _accepted;
 
   void _start() {
@@ -319,6 +322,7 @@ class FabricationTool extends ChangeNotifier {
   /// Leaves out what the server will not have of [sent], here and in the history. What was tapped since then stays, and is sent next.
   void _takeRefusal(FabricationRefused refused, FabricationState sent) {
     error = refused.message;
+    _step = null; // Its step goes: what is typed next is one of its own.
     final taken = {for (final s in _accepted.sources) s.id};
     final named = sent.sources.where((s) => s.id == refused.sourceId).toList();
     final bad = named.isNotEmpty ? named : [for (final s in sent.sources) if (!taken.contains(s.id)) s];

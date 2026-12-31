@@ -218,6 +218,7 @@ class _CutListPanelState extends State<CutListPanel> {
             Expanded(child: Text(model.error!, key: const ValueKey('cut-list-error'), style: small?.copyWith(color: theme.colorScheme.error))),
             TextButton(key: const ValueKey('cut-list-retry'), onPressed: () => unawaited(model.refresh()), child: const Text('Try again')),
           ]),
+        if (_bars && (list != null || model.error != null)) ..._settings(),
         if (list != null) ...[
           if (list.items.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('No members yet', textAlign: TextAlign.center)),
           if (!_bars) ..._pieces(list) else ..._buying(list),
@@ -276,6 +277,41 @@ class _CutListPanelState extends State<CutListPanel> {
     ];
   }
 
+  /// Also there without a list, so that a number the server refused can be put right.
+  List<Widget> _settings() {
+    final buying = model.buying;
+    return [
+      const SizedBox(height: 6),
+      Wrap(spacing: 10, runSpacing: 10, children: [
+        NumberBox(
+          key: const ValueKey('bars-stock'),
+          label: 'Bar length',
+          value: buying.stockMm,
+          above: 0,
+          most: BuyingSettings.mostStockMm,
+          onChanged: (v) => model.setBuying(buying.copyWith(stockMm: v)),
+        ),
+        NumberBox(
+          key: const ValueKey('bars-kerf'),
+          label: 'Saw cut',
+          value: buying.kerfMm,
+          least: 0,
+          most: BuyingSettings.mostKerfMm,
+          width: 92,
+          onChanged: (v) => model.setBuying(buying.copyWith(kerfMm: v)),
+        ),
+        NumberBox(
+          key: const ValueKey('bars-trim'),
+          label: 'End trim',
+          value: buying.trimMm,
+          least: 0,
+          most: BuyingSettings.mostTrimMm,
+          onChanged: (v) => model.setBuying(buying.copyWith(trimMm: v)),
+        ),
+      ]),
+    ];
+  }
+
   List<Widget> _buying(CutList list) {
     final theme = Theme.of(context), small = theme.textTheme.bodySmall, buying = model.buying;
     final sections = <String, List<CutBar>>{for (final i in list.items) i.of.section: []};
@@ -283,12 +319,6 @@ class _CutListPanelState extends State<CutListPanel> {
       (sections[b.of.section] ??= []).add(b);
     }
     return [
-      const SizedBox(height: 6),
-      Wrap(spacing: 10, runSpacing: 10, children: [
-        NumberBox(key: const ValueKey('bars-stock'), label: 'Bar length', value: buying.stockMm, above: 0, onChanged: (v) => model.setBuying(buying.copyWith(stockMm: v))),
-        NumberBox(key: const ValueKey('bars-kerf'), label: 'Saw cut', value: buying.kerfMm, least: 0, width: 92, onChanged: (v) => model.setBuying(buying.copyWith(kerfMm: v))),
-        NumberBox(key: const ValueKey('bars-trim'), label: 'End trim', value: buying.trimMm, least: 0, onChanged: (v) => model.setBuying(buying.copyWith(trimMm: v))),
-      ]),
       const SizedBox(height: 8),
       Text(
         '${list.barCount} ${list.barCount == 1 ? 'bar' : 'bars'}${list.leastBars < list.barCount ? ', perhaps ${list.leastBars}' : ''}',

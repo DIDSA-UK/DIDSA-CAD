@@ -147,6 +147,20 @@ class _JointCardState extends State<JointCard> {
     if (to != seen.pixels) unawaited(_across.animateTo(to, duration: const Duration(milliseconds: 150), curve: Curves.easeOut));
   }
 
+  /// Who runs through first, as chosen last. What was chosen may name members that have gone since, and not know one that came.
+  List<String>? get _orderNow {
+    final built = _now?.order ?? joint.order, chosen = _choice?.order;
+    if (chosen == null) return built;
+    final here = joint.memberIds.toSet();
+    return [...chosen.where(here.contains), ...?built?.where((id) => here.contains(id) && !chosen.contains(id))];
+  }
+
+  /// The member of the joint that [piece] is: a bent one can be named after a line that ends elsewhere.
+  String _memberOf(String piece) {
+    final lines = widget.layout.lineIdsOf(piece);
+    return joint.memberIds.firstWhere((id) => id == piece, orElse: () => joint.memberIds.firstWhere(lines.contains, orElse: () => piece));
+  }
+
   /// The joint as it is, as a choice: what a change of its order, radius or gap goes on from.
   JointChoice get _asChoice {
     final now = _now, was = _choice;
@@ -166,7 +180,7 @@ class _JointCardState extends State<JointCard> {
     final theme = Theme.of(context), small = theme.textTheme.bodySmall;
     final open = !tool.closing;
     final kind = now?.kind ?? joint.kind;
-    final order = _choice?.order ?? now?.order ?? joint.order;
+    final order = _orderNow;
     final notes = {
       for (final w in layout.answer.warnings)
         if (w.ends.any(joint.ends.contains)) w.message,
@@ -203,7 +217,7 @@ class _JointCardState extends State<JointCard> {
                         warning: o.warnings.isNotEmpty,
                         tooltip: [for (final w in o.warnings) w.message].join('\n'),
                         onTap: open ? () => _take(o) : null,
-                        picture: CornerPicture(option: o, extent: _extent, view: _view, members: members),
+                        picture: CornerPicture(option: o, extent: _extent, view: _view, colourOf: (piece) => cornerColour(members, _memberOf(piece))),
                       ),
                   ],
                 )),

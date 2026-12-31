@@ -249,6 +249,27 @@ void main() {
       await b.tool.settled();
     });
 
+    test('what is typed after a refused number is a step of its own', () async {
+      b.tool.open('p', _tube);
+      b.tap('a');
+      await b.tool.settled();
+      turn(90);
+      await b.tool.settled();
+      b.server.before = (call) async {
+        if (!call.startsWith('state')) return null;
+        b.server.before = null;
+        return json({'detail': {'type': 'fabrication_failed'}}, 422);
+      };
+      turn(1, step: 'turn');
+      expect(b.tool.unsent, isTrue);
+      await b.tool.settled();
+      expect(b.tool.unsent, isFalse);
+      turn(5, step: 'turn');
+      b.tool.undo();
+      expect(first(b.tool.state).turn, 90);
+      await b.tool.settled();
+    });
+
     test('the open card goes with its member', () async {
       b.tool.open('p', _tube);
       for (final l in ['a', 'b', 'c']) {

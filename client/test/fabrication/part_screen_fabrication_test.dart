@@ -5,6 +5,7 @@ import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
 import 'package:didsa_cad_client/viewport3d/mouse_navigation.dart' show SelectClick;
+import 'package:didsa_cad_client/viewport3d/part_toolbar.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -598,6 +599,53 @@ void main() {
     await press(h, 'fabrication-gap-ok');
     expect(FabricationState(server.frames.frames.values.single).gap, 1.5);
     expect(find.text('Gap 1.5'), findsOneWidget);
+    await press(h, 'fabrication-done');
+  });
+
+  testWidgets('Select Other takes its first tap back: the line, or the card', (tester) async {
+    final h = await begin(tester);
+    await h.tapInView('s1', 'a');
+    h.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: line('a'));
+    await h.settle();
+    expect(lit(h), isEmpty);
+    await h.tapInView('s1', 'b'); // Only closes the list of others.
+    await h.tapInView('s1', 'b');
+    await h.tapInView('s1', 'c');
+    await h.tapInView('s1', 'b');
+    await h.tapInView('s1', 'c');
+    h.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: line('c'));
+    await h.settle();
+    expect(lit(h), {'b'});
+    expect(stored(), ['b', 'c']);
+    await press(h, 'frame-card-close');
+    await press(h, 'fabrication-done');
+  });
+
+  testWidgets('a part is unsaved while the server lacks what was asked for', (tester) async {
+    final h = await begin(tester);
+    bool unsaved() => tester.widget<PartToolbar>(find.byType(PartToolbar, skipOffstage: false)).hasUnsavedChanges;
+    expect(unsaved(), isFalse);
+    server.frames.before = (call) async => http.Response('gone', 502);
+    await h.tapInView('s1', 'a');
+    expect(server.frames.frames, isEmpty);
+    expect(unsaved(), isTrue);
+    await press(h, 'fabrication-cancel');
+    expect(unsaved(), isFalse);
+  });
+
+  testWidgets('the gap that is in the box is the one that is taken', (tester) async {
+    final h = await begin(tester);
+    await press(h, 'fabrication-whole-sketch');
+    final box = find.descendant(of: _key('fabrication-gap-box'), matching: find.byType(TextField));
+    for (final (typed, gap) in [(['2'], 2.0), (['', '2'], 2.0), (['5', '2'], 2.0), (['5', ''], 0.0)]) {
+      await press(h, 'fabrication-gap');
+      for (final t in typed) {
+        await tester.enterText(box, t);
+        await tester.pump();
+      }
+      await press(h, 'fabrication-gap-ok');
+      expect(FabricationState(server.frames.frames.values.single).gap, gap, reason: '$typed');
+    }
     await press(h, 'fabrication-done');
   });
 }
