@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/document_api_client.dart' show MaterialAssignmentDto;
 import 'fabrication_state.dart';
 
 /// The sections used last and the favourites, kept in the app's preferences.
@@ -42,6 +43,23 @@ class SectionPreferences {
   }
 
   bool isFavourite(SectionChoice choice) => favourites.contains(choice);
+
+  /// Every one kept under [key] of a section the user drew: given [section] in its place, or taken out when that is null. Those in the
+  /// material [was] that it had in the library take the new one, [now].
+  Future<void> replaceOwn(String key, SteelSection? section, {MaterialAssignmentDto? was, MaterialAssignmentDto? now}) async {
+    List<SectionChoice> replaced(List<SectionChoice> choices) => [
+          for (final c in choices)
+            if (c.section.source != 'own' || c.section.key != key)
+              c
+            else if (section != null)
+              SectionChoice(section, now != null && c.material?.materialId == was?.materialId ? now : c.material),
+        ];
+    // Two that have become the same are one.
+    recent = replaced(recent).toSet().toList();
+    favourites = replaced(favourites).toSet().toList();
+    await _write(recentKey, recent);
+    await _write(favouritesKey, favourites);
+  }
 
   Future<void> setFavourite(SectionChoice choice, bool on) {
     favourites = [...favourites.where((c) => c != choice), if (on) choice];

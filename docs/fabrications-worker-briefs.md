@@ -22,7 +22,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
 | **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | | Merged 31 Dec, #626 |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | | Merged 31 Dec, #628 |
-| **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged; beside H1 | Checked against E; started |
+| **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged; beside H1 | PR #630 |
 | **H1** | VR: the design table | Strongest, high | | DIDSA-VR | E merged | Started |
 | **H2** | VR: at true size in the room, and guests | Strongest, high | | DIDSA-VR | H1 merged | |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |

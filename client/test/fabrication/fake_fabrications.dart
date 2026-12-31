@@ -16,6 +16,9 @@ final Map<String, dynamic> sections = _fixture('sections');
 /// frame after that corner was changed, its cut list, and that with bars that are too short.
 final Map<String, dynamic> realFrames = _fixture('frames');
 
+/// From a real server too: what `from-plan` and `outline` answer for the plan in `section_answer.md`.
+final Map<String, dynamic> ownSection = _fixture('own_section');
+
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('test/fabrication/fixtures/$name.json').readAsStringSync()) as Map<String, dynamic>;
 
@@ -56,6 +59,15 @@ class FakeFabrications {
 
   /// Members that are one piece with others.
   List<List<String>> bent = [];
+
+  /// The bodies of the calls about sections of the user's own, by the last part of their path.
+  final List<(String, Map<String, dynamic>)> drawn = [];
+
+  /// Why `from-sketch` and `from-plan` refuse, when they do.
+  String? noSection;
+
+  /// The drawing of a section of the user's own.
+  Map<String, dynamic> ownOutline = ownSection['outline'] as Map<String, dynamic>;
 
   /// What the cut list was asked for.
   final List<Map<String, dynamic>> listed = [];
@@ -213,7 +225,16 @@ class FakeFabrications {
   Future<http.Response?> handle(http.Request request) async {
     final path = request.url.path;
     if (path == '/document/sections') return json(sections);
+    if (path == '/document/sections/from-sketch' || path == '/document/sections/from-plan') {
+      drawn.add((path.split('/').last, jsonDecode(request.body) as Map<String, dynamic>));
+      if (noSection case final reason?) return json({'detail': {'type': 'invalid_section', 'reason': reason}}, 422);
+      return json(ownSection['from_plan']);
+    }
     if (path == '/document/sections/outline') {
+      if ((jsonDecode(request.body) as Map<String, dynamic>)['shape'] == 'own') {
+        drawn.add(('outline', jsonDecode(request.body) as Map<String, dynamic>));
+        return json(ownOutline);
+      }
       if ((jsonDecode(request.body) as Map<String, dynamic>)['shape'] == 'angle') return json(realFrames['angle_outline']);
       final dims = (jsonDecode(request.body) as Map<String, dynamic>)['dims'] as Map<String, dynamic>;
       if (dims['t'] is num && dims['h'] is num && (dims['t'] as num) * 2 >= (dims['h'] as num)) {

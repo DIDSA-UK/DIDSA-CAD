@@ -54,6 +54,7 @@ reserved (`reserved_local_id_prefix`, checked in `_run_step`).
 import dataclasses
 import math
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from fastapi import HTTPException
@@ -407,9 +408,11 @@ class _PlanValidator:
             if isinstance(f, SketchFeature)  # not `produces`: a 3D sketch is one too, and has no Sketch
         }
 
-    def run(self, steps: list[PlanStep]) -> list[StepResult]:
+    def run(self, steps: list[PlanStep], read: Callable[["_PlanValidator", list[StepResult]], object] | None = None):
+        """The result of each step. `read` is called, and its answer given instead, while the sketches the plan made are still there."""
         try:
-            return [self._run_step(step) for step in steps]
+            results = [self._run_step(step) for step in steps]
+            return results if read is None else read(self, results)
         finally:
             for sketch_id in self._scratch_sketch_ids:
                 delete_sketch(sketch_id)
@@ -701,6 +704,11 @@ class _PlanValidator:
         if not matches:
             raise _StepError({"type": "missing_body", "body_id": base_id})
         raise _StepError({"type": "ambiguous_body", "body_id": base_id, "candidates": matches})
+
+
+def read_sketch_plan(steps: list[PlanStep], read: Callable[[_PlanValidator, list[StepResult]], object]):
+    """Runs a plan of sketch steps on an empty Part and gives what `read` makes of the sketches (`app.sections.from_sketch`)."""
+    return _PlanValidator(Part(id="section", name="section", features=[])).run(steps, read)
 
 
 def validate_ai_plan(

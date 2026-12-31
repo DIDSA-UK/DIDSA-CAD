@@ -34,6 +34,7 @@ class AnthropicProvider implements AiProvider {
   AiProviderCapabilities get capabilities => const AiProviderCapabilities(
         supportsStructuredOutput: true, // Anthropic's own structured-output support
         supportsVision: true, // every current Claude model (3+) is multimodal
+        supportsPdf: true,
       );
 
   /// The wire `content` value for one transcript turn - a plain string for
@@ -51,7 +52,8 @@ class AnthropicProvider implements AiProvider {
     return [
       for (final image in turn.images)
         {
-          'type': 'image',
+          // A PDF goes in a `document` block, which is otherwise the same.
+          'type': image.mimeType == 'application/pdf' ? 'document' : 'image',
           'source': {'type': 'base64', 'media_type': image.mimeType, 'data': base64Encode(image.bytes)},
         },
       {'type': 'text', 'text': turn.text},

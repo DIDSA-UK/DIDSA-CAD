@@ -85,13 +85,9 @@ class _MemberCardState extends State<MemberCard> {
     final section = _sectionOf(widget.ids.first)?.section;
     if (section == null || section == _drawn) return;
     _drawn = section;
-    if (section.shape == 'own') {
-      _outline = null;
-      return;
-    }
     unawaited(() async {
       try {
-        final outline = await tool.api.outline(section.shape, section.dims);
+        final outline = await tool.api.outline(section.shape, section.dims, own: section.outline);
         if (mounted && _drawn == section) setState(() => _setOutline(outline));
       } on ApiException {
         if (mounted && _drawn == section) setState(() => _drawn = _outline = null); // Asked for again with the next change.
@@ -259,6 +255,16 @@ class _MemberCardState extends State<MemberCard> {
                   choice: choice,
                   places: _places,
                   onPlace: open ? (p) => _place(p.anchor, p.shift) : null,
+                ),
+              // The origin of the sketch can lie too far from the section to be a dot in its drawing.
+              if (outline != null && _places.any((p) => p.anchor == 'origin' && !nearSection(outline, p.at)))
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    key: const ValueKey('member-origin'),
+                    onPressed: open ? () => _place('origin', vm.Vector2.zero()) : null,
+                    child: const Text("Put it on the sketch's origin"),
+                  ),
                 ),
             ]),
           ),

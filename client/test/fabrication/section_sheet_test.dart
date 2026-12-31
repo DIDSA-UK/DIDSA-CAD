@@ -144,6 +144,9 @@ void main() {
   testWidgets('a phone held sideways, with the keyboard up: the field and what it finds', (tester) async {
     await open(tester, size: const Size(800, 360));
     expect(tester.takeException(), isNull);
+    // "My sections" comes first, so so low a screen has to be scrolled to the families.
+    await tester.scrollUntilVisible(_key('section-family-shs_cold'), 60,
+        scrollable: find.descendant(of: _key('section-families'), matching: find.byType(Scrollable)));
     await tap(tester, 'section-family-shs_cold');
     await tap(tester, 'section-back');
     await tap(tester, 'section-search');

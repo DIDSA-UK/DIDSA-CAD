@@ -33,6 +33,9 @@ class OpenAiCompatibleProvider implements AiProvider {
   /// endpoint).
   final bool supportsVision;
 
+  /// It takes a PDF as a `file` part: OpenAI's own does; a local endpoint is not known to.
+  final bool supportsPdf;
+
   /// Overridable for tests, so a real call never hits the network.
   final http.Client? httpClient;
 
@@ -42,12 +45,13 @@ class OpenAiCompatibleProvider implements AiProvider {
     required this.model,
     this.supportsStructuredOutput = false,
     this.supportsVision = false,
+    this.supportsPdf = false,
     this.httpClient,
   });
 
   @override
-  AiProviderCapabilities get capabilities =>
-      AiProviderCapabilities(supportsStructuredOutput: supportsStructuredOutput, supportsVision: supportsVision);
+  AiProviderCapabilities get capabilities => AiProviderCapabilities(
+      supportsStructuredOutput: supportsStructuredOutput, supportsVision: supportsVision, supportsPdf: supportsPdf);
 
   static String _trimTrailingSlash(String url) => url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 
@@ -66,10 +70,16 @@ class OpenAiCompatibleProvider implements AiProvider {
     return [
       {'type': 'text', 'text': turn.text},
       for (final image in turn.images)
-        {
-          'type': 'image_url',
-          'image_url': {'url': 'data:${image.mimeType};base64,${base64Encode(image.bytes)}'},
-        },
+        if (image.mimeType == 'application/pdf')
+          {
+            'type': 'file',
+            'file': {'filename': 'data-sheet.pdf', 'file_data': 'data:${image.mimeType};base64,${base64Encode(image.bytes)}'},
+          }
+        else
+          {
+            'type': 'image_url',
+            'image_url': {'url': 'data:${image.mimeType};base64,${base64Encode(image.bytes)}'},
+          },
     ];
   }
 

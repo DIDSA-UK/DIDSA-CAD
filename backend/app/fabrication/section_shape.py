@@ -32,6 +32,9 @@ _TINY = 1e-6
 _INSIDE = 0.05  # mm
 _TOUCH = 0.01  # mm: a line no deeper than this in an arc only touches it, and whether rounding calls that a crossing must not matter
 _JOINED = 0.01  # a drawn outline whose ends are this near each other is closed
+# The most a section the user drew may have: far more than any section, and little enough to be worked on at once.
+_MOST_LOOPS, _MOST_SIDES = 100, 1000
+_FARTHEST = 1e6  # mm
 
 DIMS = {
     "tube_rect": ("h", "b", "t", "ro", "ri"),
@@ -48,7 +51,7 @@ _MAY_BE_ZERO = {"ro", "ri", "r1", "r2", "r", "slope"}
 
 class InvalidSection(ValueError):
     """`reason`: `unknown_shape`, `missing_size`, `size_not_positive`, `wall_too_thick`, `radius_too_large`, `no_outline`, `not_closed`,
-    `crosses_itself`, `hole_outside`, `unknown_anchor`."""
+    `crosses_itself`, `hole_outside`, `too_complex`, `unknown_anchor`."""
 
     def __init__(self, reason: str):
         super().__init__(reason)
@@ -525,16 +528,42 @@ def _rounded(corners: Sequence[Corner]) -> tuple[Seg, ...]:
 
 
 def _own(given: Mapping | None) -> Outline:
+    """A section the user drew, from its `loops` and `origin`. The same ones give the same Outline, so that what is worked out from it (which
+    ways it can be laid on itself, say) is worked out once."""
+
+    def pair(p) -> Point:
+        found = float(p[0]), float(p[1])
+        if not all(abs(c) <= _FARTHEST for c in found):  # a NaN fails the comparison
+            raise InvalidSection("no_outline")
+        return found
+
+    def side(s) -> tuple:
+        return pair(s["start"]), pair(s["end"]), pair(s["mid"]) if s.get("mid") is not None else None
+
     try:
-        assert given is not None
-        loops = [_loop_from_json(loop) for loop in given["loops"]]
+        if given is None or len(given["loops"]) > _MOST_LOOPS:
+            raise InvalidSection("no_outline" if given is None else "too_complex")
+        if sum(len(loop) for loop in given["loops"]) > _MOST_SIDES:
+            raise InvalidSection("too_complex")
+        loops = tuple(tuple(side(s) for s in loop) for loop in given["loops"])
         origin = given.get("origin")
-        origin = (0.0, 0.0) if origin is None else (float(origin[0]), float(origin[1]))
+        origin = (0.0, 0.0) if origin is None else pair(origin)
+    except InvalidSection:
+        raise
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise InvalidSection("no_outline") from exc
+    return _from_loops(loops, origin)
+
+
+@lru_cache(maxsize=64)
+def _from_loops(given: tuple, origin: Point) -> Outline:
+    try:
+        loops = [_loop_from_json([{"start": start, "end": end, "mid": mid} for start, end, mid in loop]) for loop in given]
         loops.sort(key=lambda loop: -_moments(loop)[0])
         x0, y0, x1, y1 = _box(loops[0])
     except InvalidSection:
         raise
-    except (AssertionError, AttributeError, IndexError, KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+    except (IndexError, ValueError, ZeroDivisionError) as exc:
         raise InvalidSection("no_outline") from exc
     move = lambda p: (p[0] - (x0 + x1) / 2, p[1] - (y0 + y1) / 2)
     moved = Outline(

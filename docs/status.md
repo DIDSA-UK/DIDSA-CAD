@@ -5167,3 +5167,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Search in Add and in the Features tab of Start, also by other programs' words (`also` in `kFeatureGroups`). `PUT .../state` takes `numbered: false`.
 - What differs from the brief: `docs/fabrications-scope.md`, section 4, "As built (E)". Pictures: `docs/fabrications-screenshots/e-*.png` (the real app on a software renderer).
 - Tests: `client/test/fabrication/`, `viewport_dots_test.dart`, `test/live/fabrication_live_test.dart`. Open: a phone (finger on a dot, dragging the order), a real graphics card, the Pi.
+
+## 2026-12-31 — Fabrications: your own sections (`docs/fabrications-worker-briefs.md`, brief F)
+
+- A closed 2D sketch: long press, "Use as a section". Kept under "My sections" in the section sheet, exported and imported as a file; a fabrication keeps its own copy.
+- "Describe or show a section": words, a picture or a data sheet, to the set-up AI or by copy and paste. Shown with its sizes, kept only on yes, marked "Drawn by AI" until checked.
+- What differs from the brief: `docs/fabrications-scope.md`, "As built (F)". Open: no real AI provider called, a phone, a data sheet sent for real.
+- Tests: `backend/tests/test_own_sections.py`, `client/test/fabrication/own_sections_test.dart`.

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:didsa_cad_client/fabrication/fabrication_state.dart';
+import 'package:didsa_cad_client/fabrication/own_sections.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
@@ -38,6 +39,13 @@ class _Backend {
   List<String> apiFeatures = ['sketch_3d', 'fabrications'];
   bool box = false;
 
+  /// What every 2D sketch of the part has in it.
+  Map<String, dynamic> profile = {
+    'status': 'closed_loop',
+    'detail': '',
+    'profile': {'point_ids': <String>[], 'line_ids': <String>[], 'inner_loops': <Object>[]},
+  };
+
   /// Features after the frames, and what goes with a feature.
   final List<Map<String, dynamic>> others = [];
   final Map<String, List<String>> going = {};
@@ -60,6 +68,7 @@ class _Backend {
     final path = r.url.path;
     if (r.method != 'GET') writes.add('${r.method} $path');
     if (await sketches.handle(r) ?? await frames.handle(r) case final answer?) return answer;
+    if (path.startsWith('/sketch/sketches/') && path.endsWith('/profile')) return json(profile);
     if (path == '/health') return json({'status': 'ok', 'api_features': apiFeatures});
     if (path == '/document/new') return json({'document_id': 'd', 'part_ids': <String>[]}, 201);
     if (path == '/document/parts' || path == '/document/parts/part-1') {
@@ -97,8 +106,9 @@ void main() {
   late _Backend server;
 
   setUpAll(findThereIsNoGpu);
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    await OwnSectionStore.load(); // nothing left over from the test before
     server = _Backend()..sketches.add(_u());
   });
 
@@ -656,5 +666,81 @@ void main() {
       expect(FabricationState(server.frames.frames.values.single).gap, gap, reason: '$typed');
     }
     await press(h, 'fabrication-done');
+  });
+
+  // --- Sections of the user's own (brief F) ---
+
+  /// The menu of a closed 2D sketch in the tree.
+  Future<PartHand> sketchMenu(WidgetTester tester) async {
+    server.others.add({'type': 'sketch', 'id': 'sk1', 'sketch_id': 'k1', 'locked': false, 'produces': 'none'});
+    final h = await open(tester);
+    await h.showTree();
+    await tester.tap(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Sketch 1')));
+    await h.settle();
+    await press(h, 'tree-bar-more');
+    return h;
+  }
+
+  testWidgets('use as a section: the closed sketch is shown, named and kept, and the part is not changed', (tester) async {
+    server.apiFeatures = ['sketch_3d', 'fabrications', 'sections.own'];
+    final h = await sketchMenu(tester);
+    await tester.ensureVisible(find.text('Use as a section'));
+    await h.settle();
+    await tester.tap(find.text('Use as a section'));
+    await h.until(() => _key('keep-sizes').evaluate().isNotEmpty);
+    expect(server.frames.drawn.single.$2, {'part_id': 'part-1', 'sketch_feature_id': 'sk1'});
+    expect(tester.widget<Text>(_key('keep-sizes')).data, contains('Overall 30 wide, 20 high'));
+    expect(_key('keep-checked'), findsNothing, reason: 'no AI drew it');
+    await tester.enterText(_key('keep-name'), 'Cover strip');
+    await h.settle();
+    await press(h, 'keep-yes');
+    expect(find.text('"Cover strip" is kept in My sections'), findsOneWidget);
+    final kept = OwnSectionStore.all.single;
+    expect([kept.name, kept.material!.name, kept.aiUnchecked], ['Cover strip', 'S235JRH Steel', false]);
+    expect(server.writes.where((w) => !w.contains('/document/sections/') && !w.endsWith('/document/new')), everyElement(endsWith('/document/parts')));
+    // And a fabrication takes it like any other: a copy, with its outline.
+    await h.start();
+    await press(h, 'ribbon-tab-features');
+    await tester.ensureVisible(_key('start-tile-Fabrication'));
+    await h.settle();
+    await press(h, 'start-tile-Fabrication');
+    await h.until(() => _key('section-own-${kept.id}').evaluate().isNotEmpty);
+    await press(h, 'section-own-${kept.id}');
+    await h.until(() => _key('section-drawing').evaluate().isNotEmpty);
+    await press(h, 'section-use');
+    await h.tapInView('s1', 'a');
+    final section = FabricationState(server.frames.frames.values.single).sections.single.choice.section;
+    expect([section.source, section.name, section.family], ['own', 'Cover strip', 'My sections']);
+    expect(section.outline, kept.outline);
+  });
+
+  testWidgets('a sketch the server can not make a section of says why', (tester) async {
+    server.apiFeatures = ['sketch_3d', 'fabrications', 'sections.own'];
+    server.frames.noSection = 'The sketch has several separate shapes. A section is one shape, with holes in it or none.';
+    final h = await sketchMenu(tester);
+    await tester.ensureVisible(find.text('Use as a section'));
+    await h.settle();
+    await tester.tap(find.text('Use as a section'));
+    await h.until(() => find.text(server.frames.noSection!).evaluate().isNotEmpty);
+    expect(_key('keep-yes'), findsNothing);
+    expect(OwnSectionStore.all, isEmpty);
+  });
+
+  testWidgets('an open sketch can not be used as a section, and an old server is not offered it', (tester) async {
+    server.apiFeatures = ['sketch_3d', 'fabrications', 'sections.own'];
+    server.profile = {'status': 'open', 'detail': 'open'};
+    final h = await sketchMenu(tester);
+    await tester.ensureVisible(find.text('Use as a section'));
+    await h.settle();
+    await tester.tap(find.text('Use as a section'), warnIfMissed: false);
+    await h.settle();
+    expect(server.frames.drawn, isEmpty);
+    expect(find.text('Use as a section'), findsOneWidget, reason: 'the menu is still there');
+  });
+
+  testWidgets('an old server: a sketch has no "Use as a section"', (tester) async {
+    await sketchMenu(tester);
+    expect(find.text('Sketch Orientation'), findsOneWidget);
+    expect(find.text('Use as a section'), findsNothing);
   });
 }

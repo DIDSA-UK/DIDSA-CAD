@@ -240,6 +240,7 @@ _REASONS = {
     "not_closed": "Its outline is not closed.",
     "crosses_itself": "Its outline crosses itself.",
     "hole_outside": "A hole of it is not inside its outline.",
+    "too_complex": "Its outline has too many sides or holes.",
 }
 
 

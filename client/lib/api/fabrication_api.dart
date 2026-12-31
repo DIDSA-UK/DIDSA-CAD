@@ -13,7 +13,7 @@ import 'sketch_api_client.dart' show ApiException, decodeOrUnreadable;
 
 /// The outline of a section, for its drawing: closed loops of lines and arcs in mm, the middle of its box at 0,0, y up.
 class SectionOutline {
-  const SectionOutline({required this.loops, required this.kgPerMSteel, required this.centroid, required this.anchors});
+  const SectionOutline({required this.loops, required this.kgPerMSteel, required this.centroid, required this.anchors, this.own});
 
   factory SectionOutline.fromJson(Map<String, dynamic> json) {
     vm.Vector2 point(Object? v) => vm.Vector2(((v as List)[0] as num).toDouble(), (v[1] as num).toDouble());
@@ -28,6 +28,7 @@ class SectionOutline {
       kgPerMSteel: (json['kg_m_steel'] as num).toDouble(),
       centroid: point(json['centroid']),
       anchors: {for (final e in (json['anchors'] as Map).entries) e.key as String: point(e.value)},
+      own: json['origin'] == null ? null : {'loops': json['loops'], 'origin': json['origin']},
     );
   }
 
@@ -38,8 +39,11 @@ class SectionOutline {
   final double kgPerMSteel;
   final vm.Vector2 centroid;
 
-  /// Where the line can run: `1` to `9`, `centroid`.
+  /// Where the line can run: `1` to `9`, `centroid`, and `origin` of a section the user drew.
   final Map<String, vm.Vector2> anchors;
+
+  /// What to keep of a section made from a sketch or a plan (`SteelSection.outline`); null for any other answer.
+  final Map<String, dynamic>? own;
 }
 
 /// The server refused a fabrication or a section (422). Nothing was saved.
@@ -145,10 +149,21 @@ class FabricationApi {
     return _catalogue = catalogue;
   }
 
-  /// Throws a [FabricationRefused] with the reason when no section has these [dims].
-  Future<SectionOutline> outline(String shape, Map<String, double> dims) => _send(
-      () => _http.post(Uri.parse('${ApiConfig.baseUrl}/document/sections/outline'),
-          headers: _headers, body: jsonEncode({'shape': shape, 'dims': dims})),
+  /// Throws a [FabricationRefused] with the reason when no section has these [dims]. [own]: the outline of a section that was drawn, of
+  /// shape `own`, which has no dims.
+  Future<SectionOutline> outline(String shape, Map<String, double> dims, {Map<String, dynamic>? own}) =>
+      _section('outline', {'shape': shape, 'dims': dims, if (own != null) 'outline': own});
+
+  /// A closed sketch of the part as a section ([SectionOutline.own] is what to keep of it). The part is not changed. Throws a
+  /// [FabricationRefused] that says why a sketch is no section.
+  Future<SectionOutline> outlineFromSketch(String partId, String sketchFeatureId) =>
+      _section('from-sketch', {'part_id': partId, 'sketch_feature_id': sketchFeatureId});
+
+  /// The same for the one sketch of an AI's plan.
+  Future<SectionOutline> outlineFromPlan(Map<String, dynamic> plan) => _section('from-plan', plan);
+
+  Future<SectionOutline> _section(String path, Map<String, dynamic> body) => _send(
+      () => _http.post(Uri.parse('${ApiConfig.baseUrl}/document/sections/$path'), headers: _headers, body: jsonEncode(body)),
       (body) => SectionOutline.fromJson(body as Map<String, dynamic>));
 
   void close() => _http.close();

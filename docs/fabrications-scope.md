@@ -143,6 +143,16 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **The step's route** is `POST /parts/{id}/ai-fabrication-features`; its `sketch` is the real 3D sketch there, and the answer adds `member_bodies`.
 - **The prompt** has the step and the sizes for any backend with `ai_plan.fabrication`, unless the Fabrications or 3D Sketch tool group is off: tool groups are on by default.
 
+**As built (F),** the user's own sections (`backend/app/sections/`, `client/lib/fabrication/own_sections.dart`, `keep_section.dart`, `describe_section.dart`). What the brief left open, or is not as in it:
+
+- **Server:** besides `from-sketch`, `POST /document/sections/from-plan {version, steps}` answers the same for the one sketch of an AI's plan, without touching the part; `/sections/outline` takes `shape: "own"` with `outline`. The feature name is `sections.own`.
+- **A sketch must be one shape:** one outline with holes. Construction and stray lines are left out. A spline or ellipse becomes arcs within 0.01 mm.
+- **"Use as a section"** is in the long-press (right-click) menu of a 2D sketch. **"My sections"** is at the top of the section sheet, with Name and material, Export and Delete for each, and Import, Export all, and "Describe or show a section". The library is this device's; a file carries it to another.
+- **The "drawn by AI" mark is the library's only:** it shows in the section sheet, not on a member's card, in the part file or in the cut list.
+- **The AI** gets its own short prompt, not the AI screen's. A PDF goes to Anthropic or OpenAI as it is; a local provider is asked for a picture instead. By hand, the request is copied or shared and the answer pasted or opened.
+- **An AI plan's `fabrication` step can not name an own section:** the server does not have the library.
+- **The origin of the sketch** is one more point on a member's card (`anchor: "origin"`).
+
 ## 5. What could go wrong
 
 | Risk | Answer |

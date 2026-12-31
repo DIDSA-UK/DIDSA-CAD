@@ -42,7 +42,26 @@ typedef SectionPlace = ({Object anchor, vm.Vector2 shift, vm.Vector2 at});
 
 vm.Vector2 anchorAt(SectionOutline outline, Object anchor) => outline.anchors['$anchor'] ?? vm.Vector2.zero();
 
-/// Every place that can be tapped: the nine points, the centroid when it is not the middle, and the corners that are not one of the nine.
+/// Whether [p] is near enough to the section for the drawing to take it in and leave the section readable: the origin of a sketch can be
+/// anywhere.
+bool nearSection(SectionOutline outline, vm.Vector2 p) {
+  var low = vm.Vector2.zero(), high = vm.Vector2.zero(); // 0,0 is the middle of its box
+  for (final loop in outline.loops) {
+    for (final side in loop) {
+      vm.Vector2.min(low, side.start, low);
+      vm.Vector2.max(high, side.start, high);
+      if (side.mid case final mid?) {
+        vm.Vector2.min(low, mid, low);
+        vm.Vector2.max(high, mid, high);
+      }
+    }
+  }
+  final spare = math.max(high.x - low.x, high.y - low.y) / 2;
+  return p.x >= low.x - spare && p.x <= high.x + spare && p.y >= low.y - spare && p.y <= high.y + spare;
+}
+
+/// Every place that can be tapped: the nine points, the centroid when it is not the middle, the origin of a drawn section, and the corners
+/// that are none of these.
 /// [corners]: false for several members of different sections, for which a corner of one means nothing.
 List<SectionPlace> sectionPlaces(SectionOutline outline, {bool corners = true}) {
   final places = <SectionPlace>[
@@ -51,6 +70,10 @@ List<SectionPlace> sectionPlaces(SectionOutline outline, {bool corners = true}) 
     if (outline.centroid.length > 0.05) (anchor: 'centroid', shift: vm.Vector2.zero(), at: outline.centroid),
   ];
   if (!corners) return places;
+  // Of a section the user drew: where the origin of their sketch is.
+  if (outline.anchors['origin'] case final at? when !places.any((p) => p.at.distanceTo(at) < 0.05)) {
+    places.add((anchor: 'origin', shift: vm.Vector2.zero(), at: at));
+  }
   return [
     ...places,
     for (final c in sectionCorners(outline))
@@ -85,7 +108,7 @@ class SectionPlaceDrawing extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
         height: height,
         child: LayoutBuilder(builder: (context, room) {
-          final view = _PlaceView.of(outline, choice, Size(room.maxWidth, height));
+          final view = _PlaceView.of(outline, choice, places, Size(room.maxWidth, height));
           final scheme = Theme.of(context).colorScheme;
           return Semantics(
             label: 'Where the line runs in the section. Tap a point to put it there',
@@ -126,7 +149,7 @@ class SectionPlaceDrawing extends StatelessWidget {
 class _PlaceView {
   const _PlaceView(this.centre, this.scale, this.cos, this.sin, this.mirror, this.line);
 
-  factory _PlaceView.of(SectionOutline outline, MemberChoice choice, Size size) {
+  factory _PlaceView.of(SectionOutline outline, MemberChoice choice, List<SectionPlace> places, Size size) {
     final turn = choice.turn * math.pi / 180, c = math.cos(turn), s = math.sin(turn);
     // The line may be put outside the section: it is to be seen, too.
     final line = anchorAt(outline, choice.anchor) - choice.shift;
@@ -134,7 +157,11 @@ class _PlaceView {
     final points = [
       for (final loop in outline.loops)
         for (final p in loop) ...[p.start, if (p.mid case final mid?) mid, p.end],
-      line,
+      // Not one on an origin too far to be drawn with the section: that would leave the section a speck. Its mark stays at the edge.
+      if (choice.anchor != 'origin' || nearSection(outline, anchorAt(outline, 'origin'))) line,
+      // A dot outside the section (the origin of a drawn one) is to be tapped, so it is to be seen.
+      for (final p in places)
+        if (nearSection(outline, p.at)) p.at,
     ].map(flat.at).toList();
     var box = Rect.fromPoints(points.first, points.first);
     for (final p in points) {
@@ -212,8 +239,9 @@ class _PlacePainter extends CustomPainter {
         ..drawCircle(at, corner ? 3 : 4.5, Paint()..color = ground)
         ..drawCircle(at, corner ? 2.2 : 3.5, Paint()..color = dot);
     }
-    // The line: a ring with a cross in it.
-    final at = view.at(view.line);
+    // The line: a ring with a cross in it. At the edge, when it is beyond the drawing.
+    final found = view.at(view.line);
+    final at = Offset(found.dx.clamp(8, math.max(8, size.width - 8)), found.dy.clamp(8, math.max(8, size.height - 8)));
     final stroke = Paint()
       ..color = mark
       ..style = PaintingStyle.stroke
