@@ -115,4 +115,50 @@ void main() {
     await tester.pump();
     expect(cleared, 1);
   });
+
+  testWidgets('the X has a row of its own on a phone: whole inside the sheet, clear of the header, and pressed anywhere', (tester) async {
+    var cleared = 0;
+    await tester.pumpWidget(
+      _hostedDrawer(
+        SelectionListDrawer(
+          selectedEntities: {const SelectionEntityRef(kind: SelectionEntityKind.face, id: 1)},
+          onRemove: (_) {},
+          onClearAll: () => cleared++,
+          header: const SizedBox(key: ValueKey('header'), height: 60),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final x = tester.getRect(find.ancestor(of: find.byTooltip('Clear selection'), matching: find.byType(IconButton)));
+    final sheet = tester.getRect(find.byType(CustomScrollView));
+    expect(x.height, greaterThanOrEqualTo(40));
+    expect(x.top, greaterThanOrEqualTo(sheet.top));
+    expect(x.right, lessThan(sheet.right));
+    expect(x.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('header'))).top));
+    for (final dy in [x.top + 4, x.center.dy, x.bottom - 4]) {
+      await tester.tapAt(Offset(x.center.dx, dy));
+    }
+    expect(cleared, 3);
+  });
+
+  testWidgets('a sheet with the X keeps within its own height in a very low window', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 90,
+            child: SelectionListDrawer(
+              selectedEntities: {const SelectionEntityRef(kind: SelectionEntityKind.face, id: 1)},
+              onRemove: (_) {},
+              onClearAll: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }

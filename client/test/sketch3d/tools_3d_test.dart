@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/viewport3d/mouse_navigation.dart' show SelectClick;
+import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -93,6 +94,9 @@ class _Server {
   }
 }
 
+/// Among the buttons for a selected 3D sketch.
+final Finder _edit = find.byKey(const ValueKey('selection-feature-Edit'));
+
 void main() {
   late _Server server;
 
@@ -169,7 +173,7 @@ void main() {
     expect(find.byType(Sketch3DScreen), findsNothing);
   });
 
-  testWidgets('after Plane is given up, a tap opens the sketch again', (tester) async {
+  testWidgets('after Plane is given up, a tap selects the sketch again', (tester) async {
     final p = await open(tester);
     await startTool(p, 'Plane');
     await p.pick(pointOf(three, 'p'));
@@ -177,10 +181,11 @@ void main() {
     p.viewport.onClearSelection!();
     await p.settle();
     await p.pick(pointOf(three, 'p'));
-    expect(find.byType(Sketch3DScreen), findsOneWidget);
+    expect(_edit, findsOneWidget, reason: 'the whole sketch is selected');
+    expect(find.byType(Sketch3DScreen), findsNothing);
   });
 
-  testWidgets('with a mouse, Ctrl and a click select it and a plain click opens it', (tester) async {
+  testWidgets('with a mouse, Ctrl and a click select it and a plain click selects its sketch', (tester) async {
     final p = await open(tester);
     p.viewport.onSelectClick!(SelectClick.toggle);
     await p.pick(pointOf(three, 'p'));
@@ -189,7 +194,8 @@ void main() {
     expect(find.text('Create Plane'), findsOneWidget, reason: 'a line and one of its ends');
     p.viewport.onSelectClick!(SelectClick.replace);
     await p.pick(lineOf(three, 'a'));
-    expect(find.byType(Sketch3DScreen), findsOneWidget);
+    expect(_edit, findsOneWidget, reason: 'the whole sketch is selected');
+    expect(find.byType(Sketch3DScreen), findsNothing);
   });
 
   testWidgets('after Plane, another tool of the menu ends the picking', (tester) async {
@@ -199,7 +205,8 @@ void main() {
     await ScreenHand(tester).press('cancel');
     await p.settle();
     await p.pick(lineOf(three, 'a'));
-    expect(find.byType(Sketch3DScreen), findsOneWidget);
+    expect(_edit, findsOneWidget, reason: 'the whole sketch is selected');
+    expect(find.byType(Sketch3DScreen), findsNothing);
   });
 
   testWidgets('Plane cancelled: one of its points is swapped for another', (tester) async {

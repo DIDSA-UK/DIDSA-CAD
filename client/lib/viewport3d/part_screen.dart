@@ -3666,6 +3666,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// reasoning as the [_extrudeActive] case just above.
   void _toggleSelectedEntity(SelectionEntityRef entity) {
     _before3DTap = null;
+    if (entity != _tapped3D && (_doubleTap3D?.isActive ?? false)) setState(_doubleTap3D!.cancel);
     // Select Other open: a viewport tap only closes it (it is not a pick). Its own row picks close first, then toggle.
     if (_selectOtherSheetOpen) {
       _closeSelectOther();
@@ -3680,11 +3681,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     if (_tryHandleSketch3DTap(entity)) return;
-    // A 3D sketch is selected as a whole: the next pick is not added to the one line of it that was tapped.
-    if (_selected3DSketch != null && !_anyToolOpen && !_ctrlClick && !_isOf3DSketch(entity)) {
-      _keepBefore3DTap(entity);
-      _selectedEntities = {};
-    }
     // The orientation step's Pick origin: a corner, a Sketch Point or a circle sets the Sketch's origin.
     if (_pickingSketchOrigin) {
       unawaited(_onSketchOriginPicked(entity));
@@ -4218,6 +4214,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _shellBodyId ??= entity.bodyId;
     }
     final collecting = _anyToolSessionActive;
+    // A 3D sketch is selected as a whole: the next pick is not added to the one line of it that was tapped.
+    final leaves3D = _selected3DSketch != null && !_anyToolOpen && !_ctrlClick && !_isOf3DSketch(entity);
+    if (leaves3D) _keepBefore3DTap(entity);
     if (_selectClick == SelectClick.replace && !collecting) {
       // Desktop input D2: a plain mouse click with no tool open replaces the
       // selection - as an empty-space click then this click would (see
@@ -4229,7 +4228,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     setState(() {
-      _selectedEntities = selectionAfterClick(_selectedEntities, entity, _selectClick, collecting: collecting);
+      _selectedEntities = selectionAfterClick(leaves3D ? const {} : _selectedEntities, entity, _selectClick, collecting: collecting);
     });
     if (_extrudeActive) _scheduleExtrudePreview();
     if (_filletActive) _scheduleFilletPreview();
@@ -18912,6 +18911,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   SelectionEntityRef? _tapped3D;
   Timer? _doubleTap3D;
 
+  /// The drawer was not there before the first of the two.
+  bool _drawerCameWith3DTap = false;
+
   /// From one tap to the next. Longer than [kDoubleTapTimeout], which is up to when the second one begins.
   static const Duration _doubleTap3DTime = Duration(milliseconds: 450);
 
@@ -19062,6 +19064,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (mounted) setState(() {}); // The drawer takes taps from now on.
       });
       _keepBefore3DTap(entity);
+      _drawerCameWith3DTap = _selectedEntities.isEmpty;
       // Tapped again it is let go, as everything else.
       if (_selectClick != SelectClick.replace && _selectedEntities.contains(entity)) return false;
       _select3DSketch(entity);
@@ -36303,7 +36306,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   Positioned.fill(
                     // It comes up at the first tap on a 3D sketch, maybe under the finger: the second one of a double tap goes through it.
                     child: IgnorePointer(
-                      ignoring: _doubleTap3D?.isActive ?? false,
+                      ignoring: _drawerCameWith3DTap && (_doubleTap3D?.isActive ?? false),
                       child: _buildSelectionDrawer(),
                     ),
                   ),

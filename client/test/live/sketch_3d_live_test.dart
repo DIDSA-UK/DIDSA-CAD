@@ -14,6 +14,7 @@ import 'package:didsa_cad_client/config.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/viewport3d/sweep_panel.dart';
+import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart' show SizedBox, TextButton;
@@ -627,6 +628,7 @@ void main() {
 
     // Opened from the view, the part is as it was before it: no bar.
     await p.tapInView(id, lines.first);
+    await tester.tap(find.byKey(const ValueKey('selection-feature-Edit')));
     await p.until(() => find.byType(Sketch3DScreen).evaluate().isNotEmpty);
     await h.ready();
     expect(tester.widget<Sketch3DScreen>(find.byType(Sketch3DScreen)).source!.bodies, isEmpty);

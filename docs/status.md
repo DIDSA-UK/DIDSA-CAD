@@ -5157,4 +5157,5 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Features are in the owner's six groups, from one table (`kFeatureGroups`): the phone's Start menu, the picker sheet, and the ribbon's short list (`kRibbonFeatures`). New Sketch is an entry of it. The last four used are a row above (`recent_features.dart`).
 - A tap on a line or point of a 3D sketch selects the sketch (all of it lit, its row marked) and offers Edit, Hide, Delete, Fabrication, Create Plane, Roll back to here; a double tap edits. With a tool open, or after Plane or Fill Surface, taps do as before.
 - Start, Fabrication with a 3D sketch selected takes the whole sketch. In the Assembly lens a tap only selects: nothing of a part is offered there.
+- The phone's selection drawer: its X has a row of its own (it was squeezed, and could be pressed only in a 16-pixel strip).
 - Pictures: `docs/fabrications-screenshots/d2-*.png`. Tests: `start_menu_test.dart`, `feature_picker_sheet_test.dart`, `part_screen_sketch_3d_test.dart`. Open: the lights in a real 3D view, and the double tap on a phone.

@@ -336,6 +336,15 @@ void main() {
     expect(p.viewport.selectedEntities, {lineA, lineB}, reason: 'the sketch is selected again');
   });
 
+  testWidgets('a tap that selects nothing leaves the sketch selected', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.tapInView('s1', 'a');
+    await p.pick(const SelectionEntityRef(kind: SelectionEntityKind.component, occurrenceId: 'x#pattern:1'));
+    expect(p.viewport.selectedEntities, {lineA, lineB});
+    expect(button('Edit'), findsOneWidget);
+  });
+
   testWidgets('its buttons are not there while New Sketch waits for a plane', (tester) async {
     server.sketches.add(_bent());
     final p = await open(tester);
@@ -356,6 +365,15 @@ void main() {
     expect(button('Hide').hitTestable(), findsNothing);
     await p.settle();
     expect(button('Hide').hitTestable(), findsOneWidget);
+    p.viewport.onSelectionToggle!(lineB);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(button('Hide').hitTestable(), findsOneWidget, reason: 'the drawer was there already');
+    p.viewport.onClearSelection!();
+    await p.settle();
+    p.viewport.onSelectionToggle!(lineA);
+    p.viewport.onSelectionToggle!(edge);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byTooltip('Remove from selection').hitTestable(), findsOneWidget, reason: 'not a double tap any more');
   });
 
   testWidgets('beside an open tree on a wide screen, the plane is offered too', (tester) async {
