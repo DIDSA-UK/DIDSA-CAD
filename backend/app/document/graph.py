@@ -1266,6 +1266,23 @@ def used_up_sketch_ids(part: Part, excluded: frozenset[str] = frozenset()) -> fr
     return frozenset(f.id for f in part.features if f.id in used and isinstance(f, (SketchFeature, Sketch3DFeature)))
 
 
+def deleted_with(part: Part, feature_id: str) -> set[str]:
+    """What goes when `feature_id` is deleted: it and its `transitive_dependents`, but for a fabrication that also has lines of something that
+    stays. That one keeps its other members, their joints and all that was chosen for them, and reports what it has lost, as when a line is
+    deleted; there is no Undo for a deleted Feature. What only depends on it through such a fabrication stays, too."""
+    nodes = build_feature_graph(part)
+    known = {node.id for node in nodes}
+    frames = {feature.id for feature in part.features if isinstance(feature, FabricationFeature)}
+    gone = {feature_id} & known
+    while more := {node.id for node in nodes if node.id not in gone and _goes_with(known.intersection(node.depends_on), gone, node.id in frames)}:
+        gone |= more
+    return gone
+
+
+def _goes_with(needs: set[str], gone: set[str], is_frame: bool) -> bool:
+    return bool(needs) and needs <= gone if is_frame else not needs.isdisjoint(gone)
+
+
 def transitive_dependents(nodes: list[GraphNode], feature_id: str) -> set[str]:
     """B2: every node that transitively depends on `feature_id` - directly,
     or via a chain of `depends_on` edges - plus `feature_id` itself. This is

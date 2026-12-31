@@ -106,11 +106,14 @@ def _as_it_was_named(feature: FabricationFeature, state: FabricationState) -> Fa
 
 
 def _with_stored_ups(state: FabricationState, stored: FabricationState) -> FabricationState:
-    """The one thing that is filled in when a state leaves it out: which way up a member is, from the stored state. The rest is as sent."""
+    """All that is filled in when a state leaves it out: which way up a member is and which way an edge runs, from the stored state. The rest is
+    as sent."""
+    ways = {source.id: source.way for source in stored.sources}
+    sources = tuple(dataclasses.replace(s, way=ways.get(s.id)) if s.way is None and s.line is not None and s.line.edge_ref is not None else s for s in state.sources)
     stored_ups = {member: choice.up for member, choice in stored.members.items() if choice.up is not None}
     missing = {member: up for member, up in stored_ups.items() if state.members.get(member, _NO_CHOICE).up is None}
     members = {member: dataclasses.replace(state.members.get(member, _NO_CHOICE), up=up) for member, up in missing.items()}
-    return dataclasses.replace(state, members={**state.members, **members})
+    return dataclasses.replace(state, sources=sources, members={**state.members, **members})
 
 
 def _without_strangers(part: Part, state: FabricationState, sent: FabricationState, read: Read) -> FabricationState:

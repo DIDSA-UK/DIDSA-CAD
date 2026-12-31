@@ -1,10 +1,12 @@
 """Fabrications through the API: the feature, its choices and its file (docs/fabrications-worker-briefs.md, brief C). The shapes themselves are
 tested in `test_fabrication_shapes.py` and `test_fabrication_joints.py`. Y is up. A flat sketch on XZ has its x along -X."""
 
+import base64
 import copy
 import hashlib
 import json
 import math
+import re
 import time
 import types
 from urllib.parse import quote
@@ -229,6 +231,32 @@ def test_a_2d_sketch_with_a_pattern_and_a_mirror():
     assert {round(m["start"][1]) for m in frame["members"] if m["start"][1] == pytest.approx(m["end"][1])} == {300, 600, 900}
 
 
+def half_portal(part_id: str) -> tuple[dict, str, str, str]:
+    """A post on the mirror line and a beam to the left of its top, both mirrored."""
+    sketch = new_sketch(part_id)
+    points = [flat_point(sketch, x, y) for x, y in ((0, 0), (0, 1000), (-800, 1000), (0, -100), (0, 1600))]
+    post, beam, axis = (flat_line(sketch, points[a], points[b])["entity_id"] for a, b in ((0, 1), (1, 2), (3, 4)))
+    ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/lines/{axis}", json={"construction": True}), 200)
+    body = {"source_entity_ids": [post, beam], "mirror_line_id": axis}
+    return sketch, post, beam, ok(client.post(f"/sketch/sketches/{sketch['sketch_id']}/mirror-instances", json=body))["id"]
+
+
+def test_a_line_on_the_mirror_line_is_one_member():
+    part_id = new_part()
+    sketch, post, beam, mirror = half_portal(part_id)
+    copy_of = lambda line_id: f"{mirror}#m#{line_id}"  # noqa: E731
+    frame = sound(part_id, framed(part_id, whole(sketch)))
+    three = {mid(sketch, post), mid(sketch, beam), mid(sketch, copy_of(beam))}
+    assert set(members(frame)) == three and codes(frame) == []
+    # Whichever of the two an app names, it is that one member.
+    for named in (post, copy_of(post)):
+        assert set(members(changed(part_id, frame, sources=[whole(sketch, named)]))) == three - {mid(sketch, post)}
+        one_line = {"sketch_id": sketch["sketch_id"], "entity_type": "line", "entity_id": named}
+        now = changed(part_id, frame, sources=[whole(sketch), one(one_line, section="s2")], sections=frame["state"]["sections"] + state(sections=(SHS50, RHS))["sections"][1:])
+        assert {m["section"]: 1 for m in now["members"]} == {"s1": 1, "s2": 1} and members(now)[mid(sketch, named)]["section"] == "s2"
+        assert len(now["members"]) == 3
+
+
 def test_a_pattern_copy_stays_itself_when_the_second_count_changes():
     part_id = new_part()
     sketch, pattern, post, rung, _ = rack(part_id)
@@ -269,6 +297,26 @@ def test_a_2d_and_a_3d_sketch_and_a_body_edge_in_one_frame():
     assert codes(longer) == [] and members(longer)[foot]["end"] == pytest.approx([900, 0, 0])
     # And its state can be sent back as it is, with the edge named by its number only.
     assert ok(put(part_id, frame, longer["state"]), 200) == longer
+
+
+def test_an_edge_that_comes_to_lean_the_other_way_more_keeps_its_ends():
+    part_id = new_part()
+    profile = chain_sketch(part_id, [(0, 0), (500, -480), (0, -900)], closed=True)
+    solid = ok(post_extrude(part_id, profile, start_distance=0, end_distance=50))
+    ref = one(edge(edge_ref(part_id, solid["id"], (0, 0, 0), (500, -480, 0))))
+    frame = framed(part_id, ref)
+    source = frame["state"]["sources"][0]
+    assert source["way"] == pytest.approx([500 / math.hypot(500, 480), -480 / math.hypot(500, 480), 0])
+    corner_point = next(p for p in ok(client.get(f"/sketch/sketches/{profile['sketch_id']}/points"), 200) if p["x"] == 500)
+    ok(client.patch(f"/sketch/sketches/{profile['sketch_id']}/points/{corner_point['id']}", json={"x": 500, "y": -505}), 200)
+    leaned = got(part_id, frame)
+    assert (leaned["members"][0]["start"], leaned["members"][0]["end"]) == (pytest.approx([0, 0, 0]), pytest.approx([500, -505, 0]))
+    assert leaned["state"] == frame["state"]
+    # The way is kept when it is not sent, and is in the file.
+    without = {**leaned["state"], "sources": [{k: v for k, v in source.items() if k != "way"}]}
+    assert ok(put(part_id, frame, without), 200) == leaned
+    import_native(json.loads(json.dumps(export_native(part_id))))
+    assert got(part_id, frame) == leaned
 
 
 def test_an_edge_in_two_sources_is_one_member():
@@ -615,6 +663,44 @@ def test_deleting_the_sketch_takes_the_frame_with_it():
     assert set(gone["deleted_feature_ids"]) == {sketch["id"], frame["id"]} and bodies(part_id) == {}
 
 
+def test_a_frame_with_lines_of_something_else_stays_without_those_of_a_deleted_sketch():
+    """There is no Undo for a deleted feature: the joints and turns chosen for all the other members would be lost for good."""
+    part_id = new_part()
+    sketch = new_sketch_3d(part_id, *steps(*PORTAL))
+    brace = chain_sketch(part_id, [(0, 1500), (500, 2000)])
+    tie = new_sketch_3d(part_id, *steps({"a": (0, 0, 0), "b": (3000, 0, 0)}, {"ab": "ab"}))
+    base = block(part_id, 0, 3000, -40, 0, -100, -50)
+    on_edge = one(edge(edge_ref(part_id, base["id"], (0, 0, -50), (3000, 0, -50))), id="edge")
+    frame = framed(part_id, whole(sketch), whole(brace, id="brace"), one(line_3d(tie, "ab"), id="tie"), on_edge)
+    ab, bc, cd = (mid(sketch, i) for i in ("ab", "bc", "cd"))
+    joint = {"ends": [f"{ab}:b", f"{bc}:a"], "kind": "through", "order": [bc, ab]}
+    frame = changed(part_id, frame, joints=[joint], members={cd: {"turn": 90}})
+    lost = next(m["body_id"] for m in frame["members"] if m["source_id"] == "brace")
+    hole = cylinder(part_id, 250, 1750, 5)
+    hole = ok(post_extrude(part_id, hole, extrude_type="cut", start_distance=-100, end_distance=100, target_body_ids=[lost]))
+
+    def deleted(what: dict) -> set[str]:
+        path = f"/document/parts/{part_id}/features/{what['id']}/cascade"
+        said = ok(client.get(f"{path}-preview"), 200)["feature_ids"]
+        assert ok(client.delete(path), 200)["deleted_feature_ids"] == said
+        return set(said)
+
+    assert deleted(brace) == {brace["id"]}
+    now = got(part_id, frame)
+    assert now["state"] == frame["state"] and codes(now).count("line_lost") == 1 and now["has_lost_reference"]
+    assert {m["id"] for m in now["members"]} == {m["id"] for m in frame["members"] if m["body_id"] != lost}
+    assert joint_of(now, f"{ab}:b", f"{bc}:a")["kind"] == "through"
+    assert {b["body_id"] for b in mesh(part_id)} == {base["id"]} | {m["body_id"] for m in now["members"]}
+    assert deleted(tie) == {tie["id"]} and frame["id"] not in deleted(base)
+    now = got(part_id, frame)
+    assert set(members(now)) == {ab, bc, cd}
+    import_native(json.loads(json.dumps(export_native(part_id))))
+    assert got(part_id, frame) == now
+    tidy = changed(part_id, frame, sources=frame["state"]["sources"][:1])  # what is gone can be taken out
+    assert codes(tidy) == [] and tidy["state"]["joints"] == frame["state"]["joints"] and tidy["state"]["members"][cd]["turn"] == 90
+    assert {sketch["id"], frame["id"]} <= deleted(sketch)  # its last lines
+
+
 def test_the_flat_sketch_of_a_frame_is_used_up():
     part_id = new_part()
     sketch = chain_sketch(part_id, [(0, 0), (0, 500), (500, 500)])
@@ -669,6 +755,26 @@ def test_names_in_the_mesh_and_in_a_step_file():
     assert {b["body_id"]: b["name"] for b in by_key} == names and all(b["mesh"] is None for b in by_key)
     step = client.get(f"/document/parts/{part_id}/export/step")
     assert step.status_code == 200 and step.text.count("PRODUCT('CHS 48.3x3.2'") >= 1
+
+
+def test_equal_members_are_solids_of_their_own_in_a_step_file():
+    """They are one shape in several places, and one of them is of another material."""
+    part_id = new_part()
+    sketch = new_sketch_3d(part_id, *steps({n: (x, y, 0) for n, x, y in (("a", 0, 0), ("b", 0, 1000), ("c", 500, 0), ("d", 500, 1000))}, {"ab": "ab", "cd": "cd"}))
+    frame = framed(part_id, whole(sketch))
+    body_id = frame["members"][0]["body_id"]
+    ok(client.put(f"/document/parts/{part_id}/bodies/{quote(body_id, safe='')}/material", json={"material": ALUMINIUM}), 200)
+    text = "".join(client.get(f"/document/parts/{part_id}/export/step").text.split())
+    products = re.findall(r"PRODUCT\('([^']*)'", text)
+    assert products == ["SHS50x50x3"] * 2
+    of_material = re.findall(r"PROPERTY_DEFINITION\('materialproperty','materialname',(#\d+)\)", text)
+    assert len(of_material) == len(set(of_material)) == 2
+    # And each is still in its place.
+    data = base64.b64encode(client.get(f"/document/parts/{part_id}/export/step").content).decode()
+    read = new_part()
+    ok(client.post(f"/document/parts/{read}/import-features", json={"source_format": "step", "data_base64": data}))
+    corners = lambda part: [tuple(round(f(c), 2) for c in zip(*(v for b in mesh(part) for v in b["mesh"]["vertices"]))) for f in (min, max)]  # noqa: E731
+    assert corners(read) == corners(part_id) == [(-25, 0, -25), (525, 1000, 25)]
 
 
 def test_a_bent_piece_and_a_member_cut_in_two():

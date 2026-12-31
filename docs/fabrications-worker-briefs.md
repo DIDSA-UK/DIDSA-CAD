@@ -117,14 +117,14 @@ Each has `gap` (mm, null = the frame's).
 
 ```
 {sections: [{key: "s1", section: <a section, above>, material: MaterialAssignment | null}],
- sources:  [{id, section: "s1", line: <SketchOrEdgeRef>} |                              # id: a UUID, made by whoever adds it
+ sources:  [{id, section: "s1", line: <SketchOrEdgeRef>} |                              # id: a UUID, made by whoever adds it; a body edge also has `way: [x, y, z]`, filled in like `up`
             {id, section: "s1", sketch_feature_id, except: [<line id>, ...]}],      # a whole sketch, 2D or 3D
  members:  {"m...": {section: null | "s2", up: [x, y, z], turn: 0, mirror: false, anchor: 5 | "centroid" | "origin", shift: [0, 0]}},
  joints:   [{ends: ["m...:a", "m...:b"], kind, order, radius, gap}],
  gap: 0}
 ```
 
-In every answer `members` has an entry with `up` for each member. **Only `up` is filled in when a sent state leaves it out:** from the stored one, else the default. Everything else is as sent: a joint, a turn or a section that is not there any more goes back to its default, which is how Undo takes a choice away. `unsaved_up: true` in the answer says that some `up` is a default not stored yet (a line added to a sketch that is taken whole); the app then sends the state back once, so that leaning such a line over later does not turn it. Construction lines and reference lines are never members. `turn` in degrees, `shift` in mm along the section's own axes.
+In every answer `members` has an entry with `up` for each member. **Only `up` (and `way` of a body edge) is filled in when a sent state leaves it out:** from the stored one, else the default. Everything else is as sent: a joint, a turn or a section that is not there any more goes back to its default, which is how Undo takes a choice away. `unsaved_up: true` in the answer says that some `up` is a default not stored yet (a line added to a sketch that is taken whole); the app then sends the state back once, so that leaning such a line over later does not turn it. Construction lines and reference lines are never members. `turn` in degrees, `shift` in mm along the section's own axes.
 
 **The API** (`/document/parts/{part_id}/...`)
 

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 _LARGEST = 1e6  # mm, and turns in degrees: past this, numbers lose their thousandths
 _SIDES = ("a", "b", "on")
 _SOURCES = ("catalogue", "typed", "own")
-_NO_WAY = 1e-9  # shorter than this, `up` says nothing
+_NO_WAY = 1e-9  # shorter than this, a direction says nothing
 
 
 class InvalidState(ValueError):
@@ -64,13 +64,15 @@ class UsedSection:
 
 @dataclass(frozen=True)
 class Source:
-    """Where members come from: one line (`line`), or every line of a sketch (`sketch_feature_id`) but those in `excepted`."""
+    """Where members come from: one line (`line`), or every line of a sketch (`sketch_feature_id`) but those in `excepted`. `way`: for the edge
+    of a body, from its start to its end when it was taken, since an edge itself has neither."""
 
     id: str
     section: str
     line: SketchOrEdgeRef | None = None
     sketch_feature_id: str | None = None
     excepted: tuple[str, ...] = ()
+    way: Vec | None = None
 
 
 @dataclass(frozen=True)
@@ -103,7 +105,8 @@ class FabricationState:
 def state_to_dict(state: FabricationState, write_line: Callable[[SketchOrEdgeRef], Any]) -> dict:
     def source(one: Source) -> dict:
         if one.line is not None:
-            return {"id": one.id, "section": one.section, "line": write_line(one.line)}
+            way = {"way": list(one.way) if one.way is not None else None} if one.line.edge_ref is not None else {}
+            return {"id": one.id, "section": one.section, "line": write_line(one.line), **way}
         return {"id": one.id, "section": one.section, "sketch_feature_id": one.sketch_feature_id, "except": list(one.excepted)}
 
     def material(one: MaterialAssignment | None) -> dict | None:
@@ -246,18 +249,22 @@ def _source(data: Mapping, keys: set[str], read_line) -> Source:
     line, sketch = data.get("line"), data.get("sketch_feature_id")
     _need((line is None) != (sketch is None), "invalid_state", "A source is one line or one sketch.")
     if line is not None:
-        return Source(source_id, section, line=read_line(line))
+        ref = read_line(line)
+        return Source(source_id, section, line=ref, way=_direction(data.get("way")) if ref.edge_ref is not None else None)
     return Source(source_id, section, sketch_feature_id=_text(sketch), excepted=tuple(_text(one) for one in data.get("except") or ()))
 
 
+def _direction(value) -> Vec | None:
+    if value is None:
+        return None
+    x, y, z = value
+    way = (_number(x), _number(y), _number(z))
+    return way if math.hypot(*way) >= _NO_WAY else None
+
+
 def _member(data: Mapping, keys: set[str]) -> MemberChoice:
-    section, up, anchor = data.get("section"), data.get("up"), data.get("anchor", 5)
+    section, up, anchor = data.get("section"), _direction(data.get("up")), data.get("anchor", 5)
     _need(section is None or section in keys, "invalid_section", f"There is no section {section!r}.")
-    if up is not None:
-        x, y, z = up
-        up = (_number(x), _number(y), _number(z))
-        if math.hypot(*up) < _NO_WAY:
-            up = None
     known = anchor in ("centroid", "origin") if isinstance(anchor, str) else type(anchor) is int and 1 <= anchor <= 9
     _need(known, "invalid_state", f"{anchor!r} is no place in a section.")
     x, y = data.get("shift") or (0.0, 0.0)

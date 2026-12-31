@@ -180,6 +180,7 @@ from app.document.gear_chain import resolve_gear_chain
 from app.document.graph import (
     base_feature_id,
     build_feature_graph,
+    deleted_with,
     excluded_feature_ids_after,
     resolve_feature_produces,
     sketch_feature_id_for_sketch,
@@ -10325,7 +10326,7 @@ def delete_feature_cascade(part_id: str, feature_id: str) -> CascadeDeleteRespon
     deleted one. Deleting the Sketch itself takes both Extrudes (and
     anything downstream of either) with it, since each names the Sketch in
     its own dependency edge (see `app.document.graph.build_feature_graph`/
-    `transitive_dependents`).
+    `deleted_with`, which spares a fabrication that also has lines of something else).
 
     Each deleted SketchFeature's underlying Sketch is deleted too, since
     a Sketch created via this Document/Part/Feature flow is owned solely
@@ -10337,7 +10338,7 @@ def delete_feature_cascade(part_id: str, feature_id: str) -> CascadeDeleteRespon
     """
     part = get_part_or_404(part_id)
     _get_feature_or_404(part, feature_id)
-    to_delete = transitive_dependents(build_feature_graph(part), feature_id)
+    to_delete = deleted_with(part, feature_id)
     deleted_features = part.delete_features(to_delete)
 
     deleted_sketch_ids = []
@@ -10358,14 +10359,14 @@ def delete_feature_cascade(part_id: str, feature_id: str) -> CascadeDeleteRespon
 )
 def preview_cascade_delete(part_id: str, feature_id: str) -> CascadeDeletePreviewResponse:
     """On-device feedback: read-only preview of exactly what `DELETE .../
-    cascade` above would remove - the same `transitive_dependents` call,
+    cascade` above would remove - the same `deleted_with` call,
     mutating nothing - so a confirmation dialog can name the real Features
     at risk instead of the stale "everything after this one in the list"
     assumption the client used to make on its own (see `CascadeDeletePreviewResponse`'s
     own docstring)."""
     part = get_part_or_404(part_id)
     _get_feature_or_404(part, feature_id)
-    to_delete = transitive_dependents(build_feature_graph(part), feature_id)
+    to_delete = deleted_with(part, feature_id)
     return CascadeDeletePreviewResponse(feature_ids=[f.id for f in part.features if f.id in to_delete])
 
 

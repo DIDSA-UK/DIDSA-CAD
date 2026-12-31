@@ -28,11 +28,11 @@ from app.document.sketch_3d import resolved_sketch_3d
 from app.fabrication.build import BUILD_ERRORS, Fabrication, build_frame
 from app.fabrication.cache import Cache
 from app.fabrication.layout import JointChoice, Note
-from app.fabrication.placement import NEAR, MemberLine, default_up, resolve_up
+from app.fabrication.placement import NEAR, MemberLine, default_up, resolve_up, unit
 from app.fabrication.state import FabricationState, MemberChoice, Source, UsedSection
 from app.sketch.models import Line, Sketch
 from app.sketch.store import all_sketches
-from app.sketch3d.models import Vec
+from app.sketch3d.models import Vec, dot, sub
 
 logger = logging.getLogger(__name__)
 
@@ -105,11 +105,13 @@ def _drawn_lines(sketch: Sketch) -> Iterator[tuple[str, Line, bool]]:
 
 @dataclass(frozen=True)
 class _SketchLines:
-    """`ends` of the lines that can be members. `bends`: the radius at each end."""
+    """`ends` of the lines that can be members. `bends`: the radius at each end. `twins`: of a pattern or mirror copy that lies on another line
+    (a post on the mirror line), that other one: the two are one member."""
 
     ends: dict[str, tuple[Vec, Vec]]
     construction: frozenset[str]
     bends: dict[str, tuple[float | None, float | None]] = field(default_factory=dict)
+    twins: dict[str, str] = field(default_factory=dict)
 
     @property
     def everyone(self) -> tuple[tuple[Vec, Vec], ...]:
@@ -144,10 +146,22 @@ def _read_sketch(part: Part, feature_id: str | None, bodies: Bodies, excluded: f
 
     lines = list(_drawn_lines(expanded))
     ends = {line_id: (at(line.start_point_id), at(line.end_point_id)) for line_id, line, construction in lines if not construction}
-    return _SketchLines(ends, frozenset(line_id for line_id, _, construction in lines if construction))
+    return _SketchLines(ends, frozenset(line_id for line_id, _, construction in lines if construction), twins=_twins(ends))
 
 
-def _edge_ends(bodies: Bodies, ref: SubShapeRef) -> tuple[Vec, Vec] | str:
+def _twins(ends: dict[str, tuple[Vec, Vec]]) -> dict[str, str]:
+    first: dict[tuple, str] = {}
+    twins = {}
+    for line_id, places in ends.items():
+        place = tuple(sorted(tuple(round(c, 3) + 0.0 for c in p) for p in places))
+        other = first.setdefault(place, line_id)
+        if other != line_id and "#" in line_id:  # two lines that were drawn on each other are two
+            twins[line_id] = other
+    return twins
+
+
+def _edge_ends(bodies: Bodies, ref: SubShapeRef, stored: Vec | None) -> tuple[Vec, Vec] | str:
+    """`stored`: which way it ran when it was taken."""
     try:
         curve = BRepAdaptor_Curve(topods.Edge(resolve_subshape_from_bodies(bodies, ref)))
         if curve.GetType() != GeomAbs_Line:
@@ -155,10 +169,13 @@ def _edge_ends(bodies: Bodies, ref: SubShapeRef) -> tuple[Vec, Vec] | str:
         ends = [(p.X(), p.Y(), p.Z()) for p in (curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter()))]
     except (HTTPException, RuntimeError):
         return EDGE_LOST
-    # Which end is the start is told by where they are: the kernel may turn an edge round when the body is built another way.
-    way = [q - p for p, q in zip(*ends)]
-    longest = max(range(3), key=lambda k: round(abs(way[k]), 6))
-    return (ends[0], ends[1]) if way[longest] > 0 else (ends[1], ends[0])
+    # Which end is the start is told by where they are: the kernel may turn an edge round when the body is built another way. By the longest side
+    # alone, an edge that comes to lean the other way more would turn round, and with it its section and the joints chosen for its ends.
+    way = sub(ends[1], ends[0])
+    along = dot(way, stored) if stored is not None else 0.0
+    if along == 0.0:
+        along = way[max(range(3), key=lambda k: round(abs(way[k]), 6))]
+    return (ends[0], ends[1]) if along > 0 else (ends[1], ends[0])
 
 
 # --- All the lines of a fabrication ----------------------------------------------------------------------------------------------------------
@@ -167,16 +184,20 @@ def _edge_ends(bodies: Bodies, ref: SubShapeRef) -> tuple[Vec, Vec] | str:
 @dataclass(frozen=True)
 class Read:
     """`lines` in the order `build_frame` wants: by source, then as in the sketch. `source_of`, `section_of` by member id. `lost`: (place of the
-    source, the member if it is one line, why)."""
+    source, the member if it is one line, why). `unsaved_way`: by id of the source, the way of an edge that the state has none for."""
 
     lines: list[MemberLine]
     source_of: dict[str, Source]
     section_of: dict[str, UsedSection]
     lost: list[tuple[int, str | None, str]]
     unsaved_up: frozenset[str]  # members whose `up` is the default, worked out now: the state has none
+    unsaved_way: dict[str, Vec] = field(default_factory=dict)
 
     def with_ups(self, state: FabricationState) -> FabricationState:
-        """`state` with the `up` of every member that is here."""
+        """`state` with the `up` of every member that is here, and the way of every edge."""
+        if self.unsaved_way:
+            sources = tuple(dataclasses.replace(s, way=self.unsaved_way.get(s.id, s.way)) for s in state.sources)
+            state = dataclasses.replace(state, sources=sources)
         ups = {line.id: line.up for line in self.lines if line.id in self.unsaved_up}
         added = {member: dataclasses.replace(state.members.get(member) or MemberChoice(), up=up) for member, up in ups.items()}
         return dataclasses.replace(state, members={**state.members, **added}) if added else state
@@ -199,7 +220,8 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
     """`bodies`: those before the fabrication."""
     sketches: dict[str | None, _SketchLines | str] = {}
     found: dict[str, tuple[int, tuple[Vec, Vec], tuple, _SketchLines | None]] = {}
-    of_edge: dict[SubShapeRef, str] = {}
+    at_place: dict[SubShapeRef | tuple[str | None, str], str] = {}  # the member on an edge or a line, whatever named it
+    ways: dict[str, Vec] = {}
     lost: list[tuple[int, str | None, str]] = []
 
     def sketch(feature_id: str | None) -> _SketchLines | str:
@@ -207,11 +229,12 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
             sketches[feature_id] = _read_sketch(part, feature_id, bodies, excluded)
         return sketches[feature_id]
 
-    def take(index: int, member: str, ends: tuple[Vec, Vec], bends=(None, None), of: _SketchLines | None = None) -> None:
+    def take(index: int, member: str, place, ends: tuple[Vec, Vec], bends=(None, None), of: _SketchLines | None = None) -> None:
         if math.dist(*ends) <= NEAR:
             lost.append((index, member, NO_LENGTH))
             return
-        found.pop(member, None)  # taken twice, the later source wins, and gives it its place
+        found.pop(at_place.get(place), None)  # taken twice, the later source wins, and gives it its place
+        at_place[place] = member
         found[member] = (index, ends, bends, of)
 
     for index, source in enumerate(state.sources):
@@ -220,18 +243,19 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
             if isinstance(lines, str):
                 lost.append((index, None, lines))
                 continue
-            left_out = set(source.excepted)
+            left_out = {lines.twins.get(line_id, line_id) for line_id in source.excepted}
             for line_id, ends in lines.ends.items():
-                if line_id not in left_out:
-                    take(index, member_id(f"{source.sketch_feature_id}/{line_id}"), ends, lines.bends.get(line_id, (None, None)), lines)
+                if line_id not in left_out and line_id not in lines.twins:
+                    member = member_id(f"{source.sketch_feature_id}/{line_id}")
+                    take(index, member, (source.sketch_feature_id, line_id), ends, lines.bends.get(line_id, (None, None)), lines)
         elif (edge := source.line.edge_ref) is not None:
-            member, ends = member_id(source.id), _edge_ends(bodies, edge)
+            member, ends = member_id(source.id), _edge_ends(bodies, edge, source.way)
             if isinstance(ends, str):
                 lost.append((index, member, ends))
                 continue
-            found.pop(of_edge.get(edge), None)
-            of_edge[edge] = member
-            take(index, member, ends)
+            if source.way is None and math.dist(*ends) > NEAR:
+                ways[source.id] = unit(sub(ends[1], ends[0]))
+            take(index, member, edge, ends)
         else:
             feature_id, line_id = _sketch_of_line(part, source.line)
             member, lines = member_id(f"{feature_id}/{line_id}"), sketch(feature_id)
@@ -239,7 +263,7 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
                 why = lines if isinstance(lines, str) else CONSTRUCTION if line_id in lines.construction else LINE_MISSING
                 lost.append((index, member, why))
                 continue
-            take(index, member, lines.ends[line_id], lines.bends.get(line_id, (None, None)), lines)
+            take(index, member, (feature_id, lines.twins.get(line_id, line_id)), lines.ends[line_id], lines.bends.get(line_id, (None, None)), lines)
 
     made, source_of, section_of, unsaved = [], {}, {}, set()
     for member, (index, ends, bends, of) in found.items():
@@ -270,7 +294,7 @@ def read_lines(part: Part, state: FabricationState, bodies: Bodies, excluded: fr
                 everyone,
             )
         )
-    return Read(made, source_of, section_of, lost, frozenset(unsaved))
+    return Read(made, source_of, section_of, lost, frozenset(unsaved), ways)
 
 
 # --- The frame -----------------------------------------------------------------------------------------------------------------------------

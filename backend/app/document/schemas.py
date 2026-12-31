@@ -1490,7 +1490,8 @@ class FabricationUsedSectionSchema(BaseModel):
 
 class FabricationSourceSchema(BaseModel):
     """One line (`line`), or a whole sketch, 2D or 3D (`sketch_feature_id`), but for the lines in `except`. An answer has the keys of its kind
-    only. A pattern copy of a 2D sketch is written `<pattern>#<row>,<column>#<line>` in answers; `<pattern>#<number>#<line>` is taken too."""
+    only. A pattern copy of a 2D sketch is written `<pattern>#<row>,<column>#<line>` in answers; `<pattern>#<number>#<line>` is taken too. `way`, of the edge of a body: from its
+    start to its end. Like `up` it is filled in when a sent state leaves it out, and then stays."""
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -1499,10 +1500,13 @@ class FabricationSourceSchema(BaseModel):
     line: SketchOrEdgeRefSchema | None = None
     sketch_feature_id: str | None = None
     excepted: list[str] = Field([], alias="except")
+    way: tuple[float, float, float] | None = None
 
     @model_serializer(mode="wrap")
     def _its_own_keys(self, handler):
         other = ("sketch_feature_id", "except", "excepted") if self.line is not None else ("line",)
+        if self.line is None or self.line.edge_ref is None:
+            other += ("way",)
         return {name: value for name, value in handler(self).items() if name not in other}
 
 
