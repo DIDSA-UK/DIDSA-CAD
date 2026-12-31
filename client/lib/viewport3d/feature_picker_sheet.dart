@@ -75,6 +75,8 @@ enum FeaturePickerAction {
   shell,
   // A Sketch laid on a curved face (`part_screen.dart`'s `_wrapSelectedFeature`).
   wrap,
+  // Members along the lines of sketches (`lib/fabrication`).
+  fabrication,
 }
 
 /// Shows the fly-up bottom sheet listing every feature type the "Add" FAB's
@@ -207,6 +209,7 @@ const List<FeatureGroupSpec> kFeatureGroups = [
     FeatureEntrySpec('Sweep', 'assets/icons/feature/feature_sweep.svg', FeaturePickerAction.sweep),
     FeatureEntrySpec('Wrap', 'assets/icons/feature/feature_wrap.svg', FeaturePickerAction.wrap),
     FeatureEntrySpec('Loft', 'assets/icons/feature/feature_loft.svg', FeaturePickerAction.loft),
+    FeatureEntrySpec('Fabrication', 'assets/icons/feature/feature_fabrication.svg', FeaturePickerAction.fabrication, needs: 'fabrications'),
     FeatureEntrySpec('Helix', 'assets/icons/feature/feature_helix.svg', FeaturePickerAction.helix),
     FeatureEntrySpec('Intersection Curve', 'assets/icons/feature/feature_intersection_curve.svg', FeaturePickerAction.intersectionCurve),
     FeatureEntrySpec('Spring', 'assets/icons/feature/feature_spring.svg', FeaturePickerAction.spring),

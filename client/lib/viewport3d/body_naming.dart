@@ -18,8 +18,11 @@ import '../api/document_api_client.dart';
 /// "Body 1"/"Body 2" continue counting up across every Feature that
 /// produced a Body, in that order, the same way [featureDisplayName]
 /// counts same-type Features up rather than restarting per Feature.
-Map<String, String> bodyDisplayNames(List<FeatureDto> features, List<String> bodyIds) {
-  return _displayNames(features, bodyIds, 'Body');
+///
+/// [names]: what the server calls those that have a name (the members of a fabrication, by their item number and section). They are not counted among the
+/// numbered ones, and of several with one name each gets a number after it: "1 SHS 50x50x3 (2)".
+Map<String, String> bodyDisplayNames(List<FeatureDto> features, List<String> bodyIds, {Map<String, String> names = const {}}) {
+  return _displayNames(features, bodyIds, 'Body', names: names);
 }
 
 /// [bodyDisplayNames]'s Surfaces-section counterpart - identical stable-
@@ -43,18 +46,33 @@ Map<String, String> curveDisplayNames(List<FeatureDto> features, List<String> cu
   return _displayNames(features, curveIds, 'Curve');
 }
 
-Map<String, String> _displayNames(List<FeatureDto> features, List<String> ids, String label) {
+Map<String, String> _displayNames(List<FeatureDto> features, List<String> ids, String label, {Map<String, String> names = const {}}) {
   final featureIndex = <String, int>{for (var i = 0; i < features.length; i++) features[i].id: i};
 
+  final place = <String, int>{for (final (i, id) in ids.indexed) id: i};
   final sorted = [...ids]
     ..sort((a, b) {
       final indexA = featureIndex[baseFeatureId(a)] ?? features.length;
       final indexB = featureIndex[baseFeatureId(b)] ?? features.length;
       if (indexA != indexB) return indexA.compareTo(indexB);
-      return _splitIndex(a).compareTo(_splitIndex(b));
+      final bySplit = _splitIndex(a).compareTo(_splitIndex(b));
+      return bySplit != 0 ? bySplit : place[a]!.compareTo(place[b]!);
     });
 
-  return {for (var i = 0; i < sorted.length; i++) sorted[i]: '$label ${i + 1}'};
+  final sharing = <String, int>{};
+  for (final id in sorted) {
+    if (names[id] case final name?) sharing.update(name, (n) => n + 1, ifAbsent: () => 1);
+  }
+  final given = <String, int>{};
+  var number = 0;
+  return {
+    for (final id in sorted)
+      id: switch (names[id]) {
+        null => '$label ${++number}',
+        final name when sharing[name] == 1 => name,
+        final name => '$name (${given.update(name, (n) => n + 1, ifAbsent: () => 1)})',
+      },
+  };
 }
 
 /// Mirrors backend `app.document.graph.base_feature_id`: strips a `#N`

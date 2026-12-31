@@ -16,7 +16,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Merged 31 Dec, #612 |
 | **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | Merged 31 Dec, #616 |
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | PR open, #618 |
-| **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | Started 31 Dec |
+| **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | PR open, #619 |
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | PR open, #620 |
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | |
@@ -506,6 +506,17 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 **The owner said,** in order: on 30 Dec, to the planner's question under "What the manager may do", "Yes, start the manager session"; when auto mode blocked the first merge, "You are authorised to merge PRs from the fabrications plan"; on 31 Dec, "I'm happy with this. Continue. The last manager started you because of bloat. If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." **So the owner gives a new manager the leave to merge in its own session.** If a merge is blocked, say so and ask; do not go round it.
 
 **The owner owes:** the leave to merge, in the new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
+
+**For the owner to try (D),** about ten minutes, on a phone and again on a desktop:
+1. Draw a table in a 3D sketch. Start, Features, Fabrication; pick "50x50x3"; Use. Tap the lines one by one, quickly. Do the members come where you expect, and can you hit the lines with a finger?
+2. Tap a member's line again: it goes. Undo, Redo. "Whole sketch". Done.
+3. In the tree, open Bodies, then Fabrication 1. Tap a member. Edit Fabrication 1, change the section (the pencil), take one leg out and tap it in again. Cancel: is all as it was?
+4. A frame from a rectangle in a 2D sketch, with a leg on a straight edge of a box. On a desktop, drag a box round several lines.
+5. "Type a size": your own tube. Is the drawing clear? Are the right sizes "common"?
+6. Edit the 3D sketch, add a line, close it: the frame takes it if it has the whole sketch. Delete a line that has a member of its own: Edit the frame, "Take out".
+7. Your biggest frame: is it smooth to turn?
+
+Tell us: what you looked for and did not find, and which corners you wanted to change at once (that is E).
 
 **For the stage review:**
 - C (#616, "Second review" in the PR): a member whose line is deleted, carrying a plane with a sketch on it, makes `/mesh` 422 for the whole part until the plane is deleted (as for any lost sketch plane). One rare mirror case can show another section's name and material.

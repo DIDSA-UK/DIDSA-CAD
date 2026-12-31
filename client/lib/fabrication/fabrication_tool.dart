@@ -1,0 +1,349 @@
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+
+import '../api/fabrication_api.dart';
+import '../api/sketch_api_client.dart' show ApiException;
+import 'fabrication_state.dart';
+
+/// One run of the Fabrication tool: the frame as the user wants it, and the calls that bring the server's to it. `PartScreen` owns one for
+/// its whole life; it decides when the tool opens and closes, and draws the members.
+///
+/// A tap changes [state] at once. One call is on its way at a time; what is tapped meanwhile goes together in the next one, and an answer
+/// never undoes a newer tap.
+class FabricationTool extends ChangeNotifier {
+  FabricationTool({
+    required this.api,
+    required this.onMade,
+    required this.onTaken,
+    required this.findMade,
+    required this.delete,
+    String Function()? newId,
+  }) : newId = newId ?? const Uuid().v4;
+
+  final FabricationApi api;
+  final String Function() newId;
+
+  /// The feature was made (or found, see [findMade]).
+  final void Function(String featureId) onMade;
+
+  /// The server took a change: the members can be drawn again.
+  final Future<void> Function() onTaken;
+
+  /// Looks in the part for the fabrication that has any of these sources: one whose making was never answered.
+  final Future<FabricationAnswer?> Function(String partId, Set<String> sourceIds) findMade;
+
+  /// False when the user would not have it: something else is built on the frame, and would go too.
+  final Future<bool> Function(String partId, String featureId) delete;
+
+  String? _partId;
+  bool get active => _partId != null;
+  String? get partId => _partId;
+
+  String? featureId;
+
+  /// Whether the frame was there before this run.
+  bool get editing => _before != null;
+  FabricationState? _before;
+
+  /// What lines tapped next are made of.
+  SectionChoice? section;
+
+  /// Waiting for a tap on the sketch that is to be taken whole.
+  bool pickingSketch = false;
+
+  /// The frame as the user has it.
+  FabricationState get state => _state;
+  FabricationState _state = FabricationState.empty;
+
+  /// The newest answer: what of [state] is built.
+  FabricationAnswer? answer;
+  FabricationState _accepted = FabricationState.empty;
+
+  final List<FabricationState> _undo = [];
+  final List<FabricationState> _redo = [];
+  bool get canUndo => _undo.isNotEmpty && !closing;
+  bool get canRedo => _redo.isNotEmpty && !closing;
+
+  /// Why the last change was not taken; [canRetry] when it still can be.
+  String? error;
+  bool canRetry = false;
+
+  /// Why the last tap did nothing: until the next one that does.
+  String? hint;
+
+  /// Done or Cancel is under way.
+  bool closing = false;
+  bool _cancelling = false;
+
+  // A call got no answer, so it may have been done all the same.
+  bool _unsure = false;
+  Set<String> _sentIds = {};
+
+  Future<void>? _run;
+  bool get working => _run != null;
+  int _opened = 0;
+
+  void open(String partId, SectionChoice section, {FabricationAnswer? edit}) {
+    close();
+    _partId = partId;
+    this.section = section;
+    if (edit != null) {
+      featureId = edit.id;
+      answer = edit;
+      _before = _accepted = _state = edit.state;
+    }
+    notifyListeners();
+  }
+
+  void close() {
+    _opened++;
+    _partId = null;
+    featureId = null;
+    _before = null;
+    section = null;
+    pickingSketch = false;
+    _state = _accepted = FabricationState.empty;
+    answer = null;
+    _undo.clear();
+    _redo.clear();
+    error = hint = null;
+    canRetry = closing = _cancelling = _unsure = false;
+    _sentIds = {};
+  }
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    close();
+    _disposed = true;
+    super.dispose();
+  }
+
+  // An answer can come after the end.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  /// Makes [next] the frame. False when it is that already.
+  bool change(FabricationState next) {
+    if (!active || closing || next == _state) return false;
+    _undo.add(_state);
+    _redo.clear();
+    _set(next);
+    return true;
+  }
+
+  void undo() {
+    if (!canUndo) return;
+    _redo.add(_state);
+    _set(_undo.removeLast());
+  }
+
+  void redo() {
+    if (!canRedo) return;
+    _undo.add(_state);
+    _set(_redo.removeLast());
+  }
+
+  void setSection(SectionChoice choice) {
+    section = choice;
+    notifyListeners();
+  }
+
+  void setPickingSketch(bool on) {
+    pickingSketch = on;
+    hint = null;
+    notifyListeners();
+  }
+
+  void say(String why) {
+    hint = why;
+    notifyListeners();
+  }
+
+  void retry() => _set(_state);
+
+  void _set(FabricationState next) {
+    _state = next;
+    error = hint = null;
+    canRetry = false;
+    _start();
+    notifyListeners();
+  }
+
+  bool get _behind => featureId == null ? !_state.isEmpty : _state != _accepted;
+
+  void _start() {
+    if (_run != null || !_behind) return;
+    _run = _catchUp(_opened).whenComplete(() {
+      _run = null;
+      notifyListeners();
+      if (active && !_cancelling && !canRetry) _start();
+    });
+  }
+
+  /// [opened]: the run it is for. What is answered after that has ended is nobody's.
+  Future<void> _catchUp(int opened) async {
+    while (opened == _opened && active && !_cancelling && !canRetry && _behind) {
+      final sent = _state;
+      try {
+        await _send(sent);
+        if (opened != _opened) return;
+      } on ApiException catch (e) {
+        if (opened != _opened) return;
+        if (e is FabricationRefused) {
+          _takeRefusal(e, sent);
+        } else {
+          _unsure = true;
+          error = e.message;
+          canRetry = true;
+        }
+        notifyListeners();
+        continue;
+      }
+      // Something was tapped meanwhile: what the server filled in is for an older frame.
+      if (_state == sent) _state = _accepted;
+      notifyListeners();
+      if (!_cancelling) await onTaken();
+    }
+  }
+
+  Future<void> _send(FabricationState sent) async {
+    final partId = _partId!;
+    final opened = _opened;
+    if (featureId == null && _unsure) await _lookForMade(partId);
+    if (opened != _opened) return;
+    final id = featureId;
+    if (id == null) {
+      _sentIds = {..._sentIds, for (final s in sent.sources) s.id};
+      final made = await api.create(partId, sent);
+      if (opened != _opened) return;
+      _take(made);
+      onMade(made.id);
+    } else {
+      final changed = await api.putState(partId, id, sent);
+      if (opened != _opened) return;
+      _take(changed);
+    }
+    _unsure = false;
+  }
+
+  Future<void> _lookForMade(String partId) async {
+    final made = await findMade(partId, _sentIds);
+    if (made == null || _partId != partId) return;
+    _take(made);
+    onMade(made.id);
+  }
+
+  void _take(FabricationAnswer taken) {
+    featureId = taken.id;
+    answer = taken;
+    _accepted = taken.state;
+  }
+
+  /// Leaves out what the server will not have of [sent], here and in the history. What was tapped since then stays, and is sent next.
+  void _takeRefusal(FabricationRefused refused, FabricationState sent) {
+    error = refused.message;
+    final taken = {for (final s in _accepted.sources) s.id};
+    final named = sent.sources.where((s) => s.id == refused.sourceId).toList();
+    final bad = named.isNotEmpty ? named : [for (final s in sent.sources) if (!taken.contains(s.id)) s];
+    final ids = {for (final s in bad) s.id};
+    if (bad.isNotEmpty && !bad.any((s) => s.isWholeSketch)) {
+      FabricationState without(FabricationState state) => ids.fold(state, (left, id) => left.withoutSource(id));
+      _state = without(_state);
+      for (final history in [_undo, _redo]) {
+        for (var i = 0; i < history.length; i++) {
+          history[i] = without(history[i]);
+        }
+      }
+    } else {
+      // A whole sketch took the place of its single lines, and a change to one names no source: back to what the server took last.
+      _state = _accepted.withChanges(sent, _state, not: ids);
+      for (final history in [_undo, _redo]) {
+        history.removeWhere((state) => state == sent || state.sources.any((s) => ids.contains(s.id)));
+      }
+    }
+    // A step that changes nothing any more is no step.
+    while (_undo.isNotEmpty && _undo.last == _state) {
+      _undo.removeLast();
+    }
+    while (_redo.isNotEmpty && _redo.last == _state) {
+      _redo.removeLast();
+    }
+  }
+
+  /// All that was asked for has been answered.
+  Future<void> settled() async {
+    while (_run != null) {
+      await _run;
+    }
+  }
+
+  /// Done. False when the server does not have the frame as it is: it stays open, with [error].
+  Future<bool> finish() async {
+    if (!active || closing) return false;
+    closing = true;
+    canRetry = false;
+    error = null;
+    _start();
+    notifyListeners();
+    await settled();
+    // An error by now is about the last taps: the user is to see it.
+    if (error == null && !_behind && await _tried(_dropEmpty)) return true;
+    closing = false;
+    notifyListeners();
+    return false;
+  }
+
+  /// A frame without lines is no feature.
+  Future<bool> _dropEmpty() async {
+    if (!_state.isEmpty) return true;
+    if (featureId == null && _unsure) await _lookForMade(_partId!);
+    final id = featureId;
+    return id == null || await _deleted(id);
+  }
+
+  /// Cancel: a new frame goes, one that was there is put back. False when the server could not be reached: it stays open, with [error].
+  Future<bool> cancel() async {
+    if (!active || closing) return false;
+    closing = _cancelling = true;
+    notifyListeners();
+    await settled();
+    final partId = _partId!;
+    final before = _before;
+    final done = await _tried(() async {
+      if (before != null) {
+        if (_accepted != before || _unsure) _take(await api.putState(partId, featureId!, before));
+      } else {
+        if (featureId == null && _unsure) await _lookForMade(partId);
+        if (featureId case final id?) return _deleted(id);
+      }
+      return true;
+    });
+    if (!done) {
+      closing = _cancelling = false;
+      notifyListeners();
+    }
+    return done;
+  }
+
+  Future<bool> _deleted(String id) async {
+    try {
+      return await delete(_partId!, id);
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return true; // Gone already.
+    }
+  }
+
+  Future<bool> _tried(Future<bool> Function() job) async {
+    try {
+      return await job();
+    } on ApiException catch (e) {
+      error = e.message;
+      return false;
+    }
+  }
+}

@@ -1,0 +1,516 @@
+{
+ "families": [
+  {
+   "id": "flat",
+   "name": "Flat bar",
+   "region": "Europe",
+   "standard": "EN 10058",
+   "source": "bmsteel Steel Stock Guide (2021)",
+   "shape": "bar_rect",
+   "materials": [
+    "seed-s235jr-steel",
+    "seed-s275jr-steel",
+    "seed-s355j2-steel"
+   ],
+   "sizes": [
+    {
+     "name": "Flat 10x3",
+     "dims": {
+      "h": 3.0,
+      "b": 10.0
+     },
+     "kg_m": 0.236,
+     "common": true
+    },
+    {
+     "name": "Flat 12x3",
+     "dims": {
+      "h": 3.0,
+      "b": 12.0
+     },
+     "kg_m": 0.26,
+     "common": true
+    },
+    {
+     "name": "Flat 12x5",
+     "dims": {
+      "h": 5.0,
+      "b": 12.0
+     },
+     "kg_m": 0.47,
+     "common": true
+    },
+    {
+     "name": "Flat 12x6",
+     "dims": {
+      "h": 6.0,
+      "b": 12.0
+     },
+     "kg_m": 0.52,
+     "common": true
+    },
+    {
+     "name": "Flat 50x3",
+     "dims": {
+      "h": 3.0,
+      "b": 50.0
+     },
+     "kg_m": 1.18,
+     "common": true
+    }
+   ]
+  },
+  {
+   "id": "ipe",
+   "name": "IPE beam",
+   "region": "Europe",
+   "standard": "EN 10365",
+   "source": "ArcelorMittal Europe, Sections and Merchant Bars sales programme 2024-1; British Steel, European sections: IPE datasheet CEISD:ENG:082021",
+   "shape": "beam",
+   "materials": [
+    "seed-s235jr-steel",
+    "seed-s275jr-steel",
+    "seed-s355j2-steel"
+   ],
+   "sizes": [
+    {
+     "name": "IPE 80",
+     "dims": {
+      "h": 80.0,
+      "b": 46.0,
+      "tw": 3.8,
+      "tf": 5.2,
+      "r": 5.0,
+      "slope": 0.0
+     },
+     "kg_m": 6.0,
+     "common": false
+    },
+    {
+     "name": "IPE 100",
+     "dims": {
+      "h": 100.0,
+      "b": 55.0,
+      "tw": 4.1,
+      "tf": 5.7,
+      "r": 7.0,
+      "slope": 0.0
+     },
+     "kg_m": 8.1,
+     "common": false
+    },
+    {
+     "name": "IPE 120",
+     "dims": {
+      "h": 120.0,
+      "b": 64.0,
+      "tw": 4.4,
+      "tf": 6.3,
+      "r": 7.0,
+      "slope": 0.0
+     },
+     "kg_m": 10.4,
+     "common": false
+    },
+    {
+     "name": "IPE 140",
+     "dims": {
+      "h": 140.0,
+      "b": 73.0,
+      "tw": 4.7,
+      "tf": 6.9,
+      "r": 7.0,
+      "slope": 0.0
+     },
+     "kg_m": 12.9,
+     "common": false
+    },
+    {
+     "name": "IPE 160",
+     "dims": {
+      "h": 160.0,
+      "b": 82.0,
+      "tw": 5.0,
+      "tf": 7.4,
+      "r": 9.0,
+      "slope": 0.0
+     },
+     "kg_m": 15.8,
+     "common": false
+    },
+    {
+     "name": "IPE 180",
+     "dims": {
+      "h": 180.0,
+      "b": 91.0,
+      "tw": 5.3,
+      "tf": 8.0,
+      "r": 9.0,
+      "slope": 0.0
+     },
+     "kg_m": 18.8,
+     "common": false
+    }
+   ]
+  },
+  {
+   "id": "shs_cold",
+   "name": "Square tube, cold formed",
+   "region": "Europe",
+   "standard": "EN 10219-2",
+   "source": "SCI P363, Steel Building Design: Design Data (Blue Book), reprinted March 2015; bmsteel Steel Stock Guide (2021)",
+   "shape": "tube_rect",
+   "materials": [
+    "seed-s235jrh-steel",
+    "seed-s275j2h-steel",
+    "seed-s355j2h-steel"
+   ],
+   "sizes": [
+    {
+     "name": "SHS 25x25x2",
+     "dims": {
+      "h": 25.0,
+      "b": 25.0,
+      "t": 2.0,
+      "ro": 4.0,
+      "ri": 2.0
+     },
+     "kg_m": 1.36,
+     "common": true
+    },
+    {
+     "name": "SHS 25x25x2.5",
+     "dims": {
+      "h": 25.0,
+      "b": 25.0,
+      "t": 2.5,
+      "ro": 5.0,
+      "ri": 2.5
+     },
+     "kg_m": 1.64,
+     "common": true
+    },
+    {
+     "name": "SHS 30x30x2",
+     "dims": {
+      "h": 30.0,
+      "b": 30.0,
+      "t": 2.0,
+      "ro": 4.0,
+      "ri": 2.0
+     },
+     "kg_m": 1.68,
+     "common": false
+    },
+    {
+     "name": "SHS 30x30x2.5",
+     "dims": {
+      "h": 30.0,
+      "b": 30.0,
+      "t": 2.5,
+      "ro": 5.0,
+      "ri": 2.5
+     },
+     "kg_m": 2.03,
+     "common": true
+    },
+    {
+     "name": "SHS 30x30x3",
+     "dims": {
+      "h": 30.0,
+      "b": 30.0,
+      "t": 3.0,
+      "ro": 6.0,
+      "ri": 3.0
+     },
+     "kg_m": 2.36,
+     "common": true
+    },
+    {
+     "name": "SHS 40x40x2",
+     "dims": {
+      "h": 40.0,
+      "b": 40.0,
+      "t": 2.0,
+      "ro": 4.0,
+      "ri": 2.0
+     },
+     "kg_m": 2.31,
+     "common": false
+    },
+    {
+     "name": "SHS 50x50x3",
+     "dims": {
+      "h": 50.0,
+      "b": 50.0,
+      "t": 3.0,
+      "ro": 6.0,
+      "ri": 3.0
+     },
+     "kg_m": 4.25,
+     "common": true
+    },
+    {
+     "name": "SHS 60x60x6",
+     "dims": {
+      "h": 60.0,
+      "b": 60.0,
+      "t": 6.0,
+      "ro": 12.0,
+      "ri": 6.0
+     },
+     "kg_m": 9.45,
+     "common": false
+    },
+    {
+     "name": "SHS 70x70x3.5",
+     "dims": {
+      "h": 70.0,
+      "b": 70.0,
+      "t": 3.5,
+      "ro": 7.0,
+      "ri": 3.5
+     },
+     "kg_m": 7.06,
+     "common": false
+    },
+    {
+     "name": "SHS 70x70x4",
+     "dims": {
+      "h": 70.0,
+      "b": 70.0,
+      "t": 4.0,
+      "ro": 8.0,
+      "ri": 4.0
+     },
+     "kg_m": 7.97,
+     "common": false
+    },
+    {
+     "name": "SHS 70x70x6",
+     "dims": {
+      "h": 70.0,
+      "b": 70.0,
+      "t": 6.0,
+      "ro": 12.0,
+      "ri": 6.0
+     },
+     "kg_m": 11.3,
+     "common": false
+    }
+   ]
+  },
+  {
+   "id": "ss_shs",
+   "name": "Stainless square tube",
+   "region": "Europe",
+   "standard": "Stockist's sizes",
+   "source": "Aalco Stocklist, issue 17 (July 2026)",
+   "shape": "tube_rect",
+   "materials": [
+    "seed-stainless-steel-304",
+    "seed-stainless-steel-316"
+   ],
+   "sizes": [
+    {
+     "name": "SHS 12.7 x 12.7 x 1.2",
+     "dims": {
+      "h": 12.7,
+      "b": 12.7,
+      "t": 1.2,
+      "ro": 0.0,
+      "ri": 0.0
+     },
+     "kg_m": 0.45,
+     "common": true
+    },
+    {
+     "name": "SHS 12.7 x 12.7 x 1.5",
+     "dims": {
+      "h": 12.7,
+      "b": 12.7,
+      "t": 1.5,
+      "ro": 0.0,
+      "ri": 0.0
+     },
+     "kg_m": 0.55,
+     "common": true
+    },
+    {
+     "name": "SHS 15 x 15 x 1.2",
+     "dims": {
+      "h": 15.0,
+      "b": 15.0,
+      "t": 1.2,
+      "ro": 0.0,
+      "ri": 0.0
+     },
+     "kg_m": 0.53,
+     "common": true
+    },
+    {
+     "name": "SHS 15 x 15 x 1.5",
+     "dims": {
+      "h": 15.0,
+      "b": 15.0,
+      "t": 1.5,
+      "ro": 0.0,
+      "ri": 0.0
+     },
+     "kg_m": 0.66,
+     "common": true
+    }
+   ]
+  },
+  {
+   "id": "ss_upe",
+   "name": "UPE channel, stainless laser welded",
+   "region": "Europe",
+   "standard": "EN 10365",
+   "source": "Montanstahl AG, UPE channels, stainless steel laser welded profiles",
+   "shape": "channel",
+   "materials": [
+    "seed-stainless-steel-304l-1-4307",
+    "seed-stainless-steel-316l-1-4404"
+   ],
+   "sizes": [
+    {
+     "name": "UPE 80",
+     "dims": {
+      "h": 80.0,
+      "b": 50.0,
+      "tw": 4.0,
+      "tf": 7.0,
+      "r1": 2.0,
+      "r2": 0.0,
+      "slope": 0.0
+     },
+     "kg_m": 7.7,
+     "common": false
+    },
+    {
+     "name": "UPE 100",
+     "dims": {
+      "h": 100.0,
+      "b": 55.0,
+      "tw": 4.5,
+      "tf": 7.5,
+      "r1": 2.0,
+      "r2": 0.0,
+      "slope": 0.0
+     },
+     "kg_m": 9.7,
+     "common": false
+    },
+    {
+     "name": "UPE 120",
+     "dims": {
+      "h": 120.0,
+      "b": 60.0,
+      "tw": 5.0,
+      "tf": 8.0,
+      "r1": 2.0,
+      "r2": 0.0,
+      "slope": 0.0
+     },
+     "kg_m": 11.9,
+     "common": false
+    },
+    {
+     "name": "UPE 140",
+     "dims": {
+      "h": 140.0,
+      "b": 65.0,
+      "tw": 5.0,
+      "tf": 9.0,
+      "r1": 2.0,
+      "r2": 0.0,
+      "slope": 0.0
+     },
+     "kg_m": 14.3,
+     "common": false
+    },
+    {
+     "name": "UPE 160",
+     "dims": {
+      "h": 160.0,
+      "b": 70.0,
+      "tw": 5.5,
+      "tf": 9.5,
+      "r1": 2.0,
+      "r2": 0.0,
+      "slope": 0.0
+     },
+     "kg_m": 16.9,
+     "common": false
+    },
+    {
+     "name": "UPE 180",
+     "dims": {
+      "h": 180.0,
+      "b": 75.0,
+      "tw": 5.5,
+      "tf": 10.5,
+      "r1": 2.0,
+      "r2": 0.0,
+      "slope": 0.0
+     },
+     "kg_m": 19.6,
+     "common": false
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "id": "seed-s235jr-steel",
+   "name": "S235JR Steel",
+   "density_g_cm3": 7.85
+  },
+  {
+   "id": "seed-s275jr-steel",
+   "name": "S275JR Steel",
+   "density_g_cm3": 7.85
+  },
+  {
+   "id": "seed-s355j2-steel",
+   "name": "S355J2 Steel",
+   "density_g_cm3": 7.85
+  },
+  {
+   "id": "seed-s235jrh-steel",
+   "name": "S235JRH Steel",
+   "density_g_cm3": 7.85
+  },
+  {
+   "id": "seed-s275j2h-steel",
+   "name": "S275J2H Steel",
+   "density_g_cm3": 7.85
+  },
+  {
+   "id": "seed-s355j2h-steel",
+   "name": "S355J2H Steel",
+   "density_g_cm3": 7.85
+  },
+  {
+   "id": "seed-stainless-steel-304",
+   "name": "Stainless Steel 304",
+   "density_g_cm3": 8.0
+  },
+  {
+   "id": "seed-stainless-steel-316",
+   "name": "Stainless Steel 316",
+   "density_g_cm3": 8.0
+  },
+  {
+   "id": "seed-stainless-steel-304l-1-4307",
+   "name": "Stainless Steel 304L / 1.4307",
+   "density_g_cm3": 7.9
+  },
+  {
+   "id": "seed-stainless-steel-316l-1-4404",
+   "name": "Stainless Steel 316L / 1.4404",
+   "density_g_cm3": 7.96
+  }
+ ]
+}
