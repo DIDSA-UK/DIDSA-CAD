@@ -326,12 +326,15 @@ def test_while_the_part_is_rolled_back_the_mesh_runs_nothing_that_comes_later(mo
     """Editing an earlier feature asks for the mesh again at each change: the numbers, which are of the whole Part, are left out."""
     part_id = new_part()
     _, frame = made(part_id, *steps(*PORTAL))
+    mirrored(part_id, frame)
     later = block(part_id)
     whole_part = names(part_id)
     asked = {"rollback_excluded_feature_ids": [later["id"], later["sketch_feature_id"]]}
     monkeypatch.setattr(cut_list_of_a_part, "part_cut_list", lambda *_: pytest.fail("the whole Part was built"))
     rolled_back = ok(client.post(f"/document/parts/{part_id}/mesh", json=asked), 200)
-    assert {b["body_id"]: b["name"] for b in rolled_back} == {m["body_id"]: "SHS 50x50x3" for m in frame["members"]}
+    copies = {body_id for body_id in whole_part if body_id != later["id"]} - {m["body_id"] for m in frame["members"]}
+    assert len(copies) == 3  # the mirror's: they keep their name too
+    assert {b["body_id"]: b["name"] for b in rolled_back} == {body_id: "SHS 50x50x3" for body_id in [*copies, *(m["body_id"] for m in frame["members"])]}
     monkeypatch.undo()
     assert names(part_id) == whole_part and all(whole_part[m["body_id"]] == f"{m['item']} SHS 50x50x3" for m in frame["members"])
 

@@ -175,6 +175,10 @@ def body_names(part: Part, bodies: Mapping, rolled_back: bool = False) -> dict[s
             logger.exception("The cut list of a Part could not be made")
     # A body that the list does not know (the Part is rolled back, or the list failed) keeps the name of its section.
     for body_id in bodies:
-        if body_id not in names and (name := body_name(part, body_id)) is not None:
+        if body_id in names:
+            continue
+        copy = bodies.copy_of(body_id) if isinstance(bodies, PartBodies) else None
+        name = body_name(part, copy.of if copy is not None else body_id)
+        if name is not None:
             names[body_id] = name
     return names

@@ -96,7 +96,7 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 - **`ends` are as cut on the bar that is bought:** a mirrored copy has the ends of its member the other way round, and the member's `mirror` choice is undone.
 - **Fused copies that do not touch** stay bodies of their own and are counted.
 - **A part that cannot be built** has no cut list (422), and its members no `item`.
-- **While the part is rolled back** (an earlier feature is being edited) members have the section's name without a number: the numbers would cost a build of all that comes later, at each change.
+- **While the part is rolled back** (an earlier feature is being edited) members and their copies have the section's name without a number: the numbers would cost a build of all that comes later, at each change.
 - **In a `dry_run`** the numbers are worked out with the copies the part has now.
 
 **As built (D),** the app (`client/lib/fabrication/`, `client/lib/api/fabrication_api.dart`, "Fabrication" in `part_screen.dart`). Pictures: `docs/fabrications-screenshots/`. What the brief left open, or is not as in it:

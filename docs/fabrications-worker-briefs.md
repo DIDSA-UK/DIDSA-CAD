@@ -18,7 +18,7 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | Merged 31 Dec, #618 |
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | Merged 31 Dec, #619 |
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | Merged 31 Dec, #620 |
-| **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Fixes in PR, 31 Dec |
+| **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Fixes in #622, 31 Dec |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D | |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | E merged | Check the brief against E |
@@ -535,6 +535,8 @@ Tell us: what you looked for and did not find, and which corners you wanted to c
 | The panel said "0.0 kg", or too little, when a member has no material | "mass not known" |
 | The app took a pattern's copy to lie on another line within 0.0001 mm, the server within 0.01 mm: such a line could light up and not be a member | 0.01 mm in both |
 | In the section sheet, a refused typed size kept "Use" off for any section chosen after it, and a failed drawing for any catalogue size | Only a typed size needs its drawing |
+
+`/code-review medium` on the fixes (PR #622): one finding, fixed with a test. While the part is rolled back, copies of a member (Mirror, Pattern, Move Body) had lost their name altogether.
 
 **What sessions left for this review:**
 
