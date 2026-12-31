@@ -160,17 +160,25 @@ def _as_sawn(ends: tuple[End, End], turned_over: bool, mirrored: bool) -> tuple[
     return (ends[1], ends[0]) if turned_over != mirrored else ends
 
 
-def body_names(part: Part, bodies: Mapping) -> dict[str, str]:
-    """The name of each of `bodies` that is a member of a fabrication or a copy of one: its number in the cut list and its section."""
+def body_names(part: Part, bodies: Mapping, rolled_back: bool = False) -> dict[str, str]:
+    """The name of each of `bodies` that is a member of a fabrication or a copy of one: its number in the cut list and its section.
+
+    While the Part is `rolled_back` (an earlier Feature is being edited) only its section: the list is of the whole Part, so its numbers
+    would cost a build of every Feature after the one being edited, at each change."""
     if not any(isinstance(feature, FabricationFeature) for feature in part.features):
         return {}
-    try:
-        names = part_cut_list(part).names
-    except (HTTPException, *BUILD_ERRORS):
-        logger.exception("The cut list of a Part could not be made")
-        names = {}
+    names: dict[str, str] = {}
+    if not rolled_back:
+        try:
+            names = part_cut_list(part).names
+        except (HTTPException, *BUILD_ERRORS):
+            logger.exception("The cut list of a Part could not be made")
     # A body that the list does not know (the Part is rolled back, or the list failed) keeps the name of its section.
     for body_id in bodies:
-        if body_id not in names and (name := body_name(part, body_id)) is not None:
+        if body_id in names:
+            continue
+        copy = bodies.copy_of(body_id) if isinstance(bodies, PartBodies) else None
+        name = body_name(part, copy.of if copy is not None else body_id)
+        if name is not None:
             names[body_id] = name
     return names

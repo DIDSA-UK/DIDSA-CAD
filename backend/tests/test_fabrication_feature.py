@@ -952,6 +952,21 @@ def test_a_frame_that_cannot_be_built_can_still_be_read_and_changed(monkeypatch)
     assert ok(put(part_id, frame, frame["state"]), 200) == frame
 
 
+def test_a_member_of_which_nothing_is_left_does_not_stop_the_part():
+    """An upright post and a leaning one cross a rail in all but the same place: the rail's middle piece is 0.003 mm long."""
+    part_id = new_part()
+    base = block(part_id)
+    points = {"a": (0, 500, 0), "b": (1000, 500, 0), "c": (500, 500.009, -500), "d": (500, 500.009, 500), "e": (500, 199.994, -500), "f": (500, 799.994, 500)}
+    posts = new_sketch_3d(part_id, *steps({k: points[k] for k in "cdef"}, {"one": "cd", "two": "ef"}))
+    rail = new_sketch_3d(part_id, *steps({k: points[k] for k in "ab"}, {"rail": "ab"}))
+    both = state(whole(posts), whole(rail, section="s2", id="rail"), sections=(RHS, SHS40))
+    assert refused(post(part_id, both))["type"] == "fabrication_failed"
+    frame = framed(part_id, whole(posts), sections=(RHS, SHS40))
+    now = changed(part_id, frame, sources=both["sources"])
+    assert codes(now) == ["not_built"] and now["members"] == []
+    assert [b["body_id"] for b in mesh(part_id)] == [base["id"]]
+
+
 def test_a_joint_that_is_no_longer_possible_falls_back_and_is_kept():
     part_id = new_part()
     sketch = new_sketch_3d(part_id, *steps(*PORTAL))

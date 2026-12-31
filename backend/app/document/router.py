@@ -10544,7 +10544,7 @@ def _part_mesh(part_id: str, asked: PartMeshRequest) -> list[KeyedBodyMeshRespon
         ]
 
     bodies = compute_part_bodies(part, rollback_excluded)
-    names = body_names(part, bodies)
+    names = body_names(part, bodies, rolled_back=bool(rollback_excluded))
     responses = []
     for body_id, shape in bodies.items():
         owning_feature = part.get_feature(base_feature_id(body_id))

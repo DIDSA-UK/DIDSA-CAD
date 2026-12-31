@@ -44,7 +44,8 @@ class FrameLines {
     }
   }
 
-  static bool _near(vm.Vector3 a, vm.Vector3 b) => a.distanceToSquared(b) < 1e-8;
+  /// 0.01 mm, as the server has it (`meetings.NEAR`), or a copy it leaves out would seem to be a member here.
+  static bool _near(vm.Vector3 a, vm.Vector3 b) => a.distanceToSquared(b) <= 1e-4;
 
   /// Null for what is no line of a sketch in view that can be a member: a construction line, an arc.
   FrameLine? lineOf(SelectionEntityRef entity) => _byEntity[entity];

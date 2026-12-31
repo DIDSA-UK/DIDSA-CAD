@@ -46,6 +46,9 @@ class FakeFabrications {
   /// Lines that are not in their sketch any more: `<sketch>/<line>`.
   Set<String> gone = {};
 
+  /// Members with no material: their mass is not known.
+  Set<String> withoutMaterial = {};
+
   /// Stands in for the server: null does as usual.
   Future<http.Response?> Function(String call)? before;
 
@@ -81,7 +84,7 @@ class FakeFabrications {
           'end': [500, 0, 0],
           'up': [0, 1, 0],
           'length_mm': 500.0,
-          'mass_kg': 2.0,
+          'mass_kg': withoutMaterial.contains(member) ? null : 2.0,
           'item': null,
           'ends': <Object>[],
         };

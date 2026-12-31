@@ -35,7 +35,8 @@ class FabricationPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final answer = tool.answer;
     final members = answer?.members ?? const <FrameMember>[];
-    final mass = members.fold(0.0, (sum, m) => sum + m.massKg);
+    final masses = members.map((m) => m.massKg).nonNulls.toList();
+    final mass = masses.length < members.length ? 'mass not known' : '${masses.fold(0.0, (sum, m) => sum + m).toStringAsFixed(1)} kg';
     final notes = [for (final w in answer?.warnings ?? const <FabricationWarning>[]) if (w.code != 'line_lost') w.message];
     final open = !tool.closing;
     final small = theme.textTheme.bodySmall;
@@ -56,7 +57,7 @@ class FabricationPanel extends StatelessWidget {
                   child: Text(
                     members.isEmpty
                         ? 'Tap lines to make members'
-                        : '${members.length} ${members.length == 1 ? 'member' : 'members'}  ·  ${mass.toStringAsFixed(1)} kg',
+                        : '${members.length} ${members.length == 1 ? 'member' : 'members'}  ·  $mass',
                     key: const ValueKey('fabrication-count'),
                     style: small,
                     overflow: TextOverflow.ellipsis,

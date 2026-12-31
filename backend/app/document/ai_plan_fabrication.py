@@ -71,7 +71,7 @@ def _squash(name: str) -> str:
 
 def _grade(name: str) -> str:
     text = _squash(name).replace("aluminium", "aluminum").replace("-", "")
-    for word in ("steel", "stainless", "aluminum", "grade"):
+    for word in ("steel", "stainless", "aluminum", "alloy", "grade"):
         text = text.replace(word, "")
     return text
 
@@ -211,7 +211,9 @@ def _pick(section: str, family_id: str | None, material: str | None) -> _Picked:
                 notes.append(f"\"{material}\" is taken as {chosen.name}, the grade {size.name} is sold in")
                 break
         if chosen is None:
-            family, size = fitting[0]
+            # "aluminium 5083": the grades named are those of the metal asked for, where the size is made in it.
+            metal = _metal(material)
+            family, size = next((one for one in fitting if _family_class(one[0]) == metal), fitting[0])
             raise PlanFabricationError(
                 "unknown_material",
                 f"there is no material \"{material}\" for {size.name}; it is sold in {', '.join(one.name for one in sold(family))} "

@@ -184,6 +184,7 @@ class _SectionSheetState extends State<SectionSheet> {
     final family = _catalogue!.family(section.family);
     setState(() {
       _section = section;
+      _outlineError = null; // it was about the section before
       if (material != null) {
         _material = material;
       } else if (family != null && !family.materialIds.contains(_material?.materialId)) {
@@ -197,7 +198,10 @@ class _SectionSheetState extends State<SectionSheet> {
     final section = _section;
     final asked = ++_outlineAsked;
     if (section == null || section.shape == 'own') {
-      setState(() => _outline = null);
+      setState(() {
+        _outline = null;
+        _outlineError = null;
+      });
       return;
     }
     try {
@@ -307,8 +311,9 @@ class _SectionSheetState extends State<SectionSheet> {
 
   // --- Going on ---
 
+  /// A size of the catalogue is good without its drawing; a typed one only when the server has drawn it.
   bool get _canUse =>
-      _choice != null && _outlineError == null && _loadError == null && (_section!.source != 'typed' || _drawn == _section);
+      _choice != null && _loadError == null && (_section!.source != 'typed' || _outlineError == null && _drawn == _section);
 
   Future<void> _use() async {
     final choice = _choice;

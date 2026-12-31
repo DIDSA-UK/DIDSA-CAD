@@ -142,6 +142,7 @@ void main() {
     expect(stored(), ['a', 'b']);
     expect(lit(h), {'a', 'b'});
     expect(count(tester), startsWith('2 members'));
+    expect(count(tester), endsWith('4.0 kg'));
     expect(h.viewport.previewExtraBodies, hasLength(2));
     expect(h.viewport.bodies, isEmpty, reason: 'a tap goes through a member to its line');
     await h.tapInView('s1', 'a');
@@ -235,6 +236,16 @@ void main() {
     await h.settle();
     expect(server.frames.calls, ['create 1', 'state 3']);
     expect(h.viewport.previewExtraBodies, hasLength(3));
+    await press(h, 'fabrication-done');
+  });
+
+  testWidgets('one member without a material: no mass is given, rather than one too small', (tester) async {
+    final h = await begin(tester);
+    server.frames.withoutMaterial = {memberIdOf('s1/b')};
+    await h.tapInView('s1', 'a');
+    expect(count(tester), endsWith('2.0 kg'));
+    await h.tapInView('s1', 'b');
+    expect(count(tester), endsWith('mass not known'));
     await press(h, 'fabrication-done');
   });
 

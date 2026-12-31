@@ -16,7 +16,7 @@ All nine findings are built and merged (30 Dec); the owner tries them on devices
 
 ## 3D sketches and Fabrications
 
-**3D sketch: built and merged 29 Dec 2026, in the app and VR,** with points and lines from a CSV file: `docs/3d-sketch-scope.md`, `docs/3d-sketch-worker-briefs.md`. **Next: Fabrications** (weldments), planned in full 30 Dec 2026, nothing built: `docs/fabrications-scope.md`,
+**3D sketch: built and merged 29 Dec 2026, in the app and VR,** with points and lines from a CSV file: `docs/3d-sketch-scope.md`, `docs/3d-sketch-worker-briefs.md`. **Next: Fabrications** (weldments), the server's side, the first app session and AI plans are merged; the owner tries it next, then E (joints by tapping, the cut list): `docs/fabrications-scope.md`,
 `docs/fabrications-worker-briefs.md`. What others do, the trials and the owner's decisions: `docs/fabrications-investigation.md`.
 
 Later, not in either plan:
@@ -654,7 +654,7 @@ Anything promoted out of this list should get its own scoping doc before it is b
   so "not converged"; 3 m is fine. The solver's rank test uses a fixed limit, and an angle changes too little per mm on a long line. Solving in units of the sketch's own size cured it in the 3D trials (`docs/fabrications-investigation.md` 3.2). In 2D
   that also touches the calibrated limits in `freedom.py` and `redundancy.py`. Tried on the solver directly, not through an app.
 
-- **A gear test that fails now and then** (seen once in CI, 23 Dec 2026, on `fd7d04b`, passed on every commit since; cause not looked for): `backend/tests/test_bevel_pair_jobs.py::test_cancel_during_an_active_phase_search_pool_kills_workers_and_never_persists`, "settled on running, not cancelled". The last one of these
+- **A gear test that fails now and then** (seen in CI on 23 Dec 2026, on `fd7d04b`, and on 31 Dec, on `637c495`, where it passed in the other run of the same commit; cause not found): `backend/tests/test_bevel_pair_jobs.py::test_cancel_during_an_active_phase_search_pool_kills_workers_and_never_persists`, "settled on running, not cancelled". The last one of these
   in the slicer turned out to be a real fault.
 - **Mouse, keyboard and big-screen use (Samsung DeX, Android desktop mode, Windows):** SOLIDWORKS-style mouse navigation in every
   mode, keyboard shortcuts, right-click menus, navigation presets, and up to a full desktop layout for a docked phone. **Scoped in

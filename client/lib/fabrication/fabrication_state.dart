@@ -390,7 +390,9 @@ class FrameMember extends _Json {
   List<String> get lineIds => [for (final id in (json['line_ids'] as List?) ?? [id]) id as String];
   String get section => json['section'] as String;
   double get lengthMm => (json['length_mm'] as num?)?.toDouble() ?? 0;
-  double get massKg => (json['mass_kg'] as num?)?.toDouble() ?? 0;
+
+  /// Null when neither the member, its section nor the part has a material.
+  double? get massKg => (json['mass_kg'] as num?)?.toDouble();
   vm.Vector3 get start => _point(json['start']);
   vm.Vector3 get end => _point(json['end']);
 
