@@ -1,0 +1,35 @@
+{
+  "id": "pfc",
+  "name": "PFC parallel flange channel",
+  "region": "Europe",
+  "standard": "EN 10365",
+  "edition": "2017",
+  "sources": [
+    "ArcelorMittal Europe, Sections and Merchant Bars sales programme 2024-1",
+    "SCI P363, Steel Building Design: Design Data (Blue Book), reprinted March 2015",
+    "bmsteel Steel Stock Guide (2021)"
+  ],
+  "shape": "channel",
+  "materials": [
+    "seed-s275jr-steel",
+    "seed-s355j2-steel"
+  ],
+  "sizes": [
+    {"name": "PFC 100x50x10", "dims": {"h": 100, "b": 50, "tw": 5, "tf": 8.5, "r1": 9, "r2": 0, "slope": 0}, "kg_m": 10.2, "common": true},
+    {"name": "PFC 125x65x15", "dims": {"h": 125, "b": 65, "tw": 5.5, "tf": 9.5, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 14.8, "common": true},
+    {"name": "PFC 150x75x18", "dims": {"h": 150, "b": 75, "tw": 5.5, "tf": 10, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 17.9, "common": true},
+    {"name": "PFC 150x90x24", "dims": {"h": 150, "b": 90, "tw": 6.5, "tf": 12, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 23.9, "common": true},
+    {"name": "PFC 180x75x20", "dims": {"h": 180, "b": 75, "tw": 6, "tf": 10.5, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 20.3, "common": true},
+    {"name": "PFC 180x90x26", "dims": {"h": 180, "b": 90, "tw": 6.5, "tf": 12.5, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 26.1, "common": true},
+    {"name": "PFC 200x75x23", "dims": {"h": 200, "b": 75, "tw": 6, "tf": 12.5, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 23.4, "common": true},
+    {"name": "PFC 200x90x30", "dims": {"h": 200, "b": 90, "tw": 7, "tf": 14, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 29.7, "common": true},
+    {"name": "PFC 230x75x26", "dims": {"h": 230, "b": 75, "tw": 6.5, "tf": 12.5, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 25.7, "common": true},
+    {"name": "PFC 230x90x32", "dims": {"h": 230, "b": 90, "tw": 7.5, "tf": 14, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 32.2, "common": true},
+    {"name": "PFC 260x75x28", "dims": {"h": 260, "b": 75, "tw": 7, "tf": 12, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 27.6, "common": true},
+    {"name": "PFC 260x90x35", "dims": {"h": 260, "b": 90, "tw": 8, "tf": 14, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 34.8, "common": true},
+    {"name": "PFC 300x90x41", "dims": {"h": 300, "b": 90, "tw": 9, "tf": 15.5, "r1": 12, "r2": 0, "slope": 0}, "kg_m": 41.4, "common": true},
+    {"name": "PFC 300x100x46", "dims": {"h": 300, "b": 100, "tw": 9, "tf": 16.5, "r1": 15, "r2": 0, "slope": 0}, "kg_m": 45.5, "common": true},
+    {"name": "PFC 380x100x54", "dims": {"h": 380, "b": 100, "tw": 9.5, "tf": 17.5, "r1": 15, "r2": 0, "slope": 0}, "kg_m": 54.0, "common": true},
+    {"name": "PFC 430x100x64", "dims": {"h": 430, "b": 100, "tw": 11, "tf": 19, "r1": 15, "r2": 0, "slope": 0}, "kg_m": 64.4, "common": true}
+  ]
+}

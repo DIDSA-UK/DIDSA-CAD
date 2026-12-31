@@ -1,0 +1,42 @@
+{
+  "id": "ss_angle",
+  "name": "Stainless angle",
+  "region": "Europe",
+  "standard": "Stockist's sizes",
+  "edition": "2026",
+  "sources": [
+    "Aalco Stocklist, issue 17 (July 2026)"
+  ],
+  "shape": "angle",
+  "materials": [
+    "seed-stainless-steel-304l-1-4307",
+    "seed-stainless-steel-316l-1-4404"
+  ],
+  "sizes": [
+    {"name": "L 20.0 x 20.0 x 3.0", "dims": {"h": 20, "b": 20, "t": 3, "r1": 0, "r2": 0}, "kg_m": 0.95, "common": true},
+    {"name": "L 25.0 x 25.0 x 3.0", "dims": {"h": 25, "b": 25, "t": 3, "r1": 0, "r2": 0}, "kg_m": 1.2, "common": true},
+    {"name": "L 25.0 x 25.0 x 5.0", "dims": {"h": 25, "b": 25, "t": 5, "r1": 0, "r2": 0}, "kg_m": 1.92, "common": true},
+    {"name": "L 25.0 x 25.0 x 6.0", "dims": {"h": 25, "b": 25, "t": 6, "r1": 0, "r2": 0}, "kg_m": 2.25, "common": true},
+    {"name": "L 30.0 x 30.0 x 3.0", "dims": {"h": 30, "b": 30, "t": 3, "r1": 0, "r2": 0}, "kg_m": 1.46, "common": true},
+    {"name": "L 30.0 x 30.0 x 5.0", "dims": {"h": 30, "b": 30, "t": 5, "r1": 0, "r2": 0}, "kg_m": 2.35, "common": true},
+    {"name": "L 30.0 x 30.0 x 6.0", "dims": {"h": 30, "b": 30, "t": 6, "r1": 0, "r2": 0}, "kg_m": 2.76, "common": true},
+    {"name": "L 40.0 x 40.0 x 3.0", "dims": {"h": 40, "b": 40, "t": 3, "r1": 0, "r2": 0}, "kg_m": 1.97, "common": true},
+    {"name": "L 40.0 x 40.0 x 5.0", "dims": {"h": 40, "b": 40, "t": 5, "r1": 0, "r2": 0}, "kg_m": 3.2, "common": true},
+    {"name": "L 40.0 x 40.0 x 6.0", "dims": {"h": 40, "b": 40, "t": 6, "r1": 0, "r2": 0}, "kg_m": 3.79, "common": true},
+    {"name": "L 50.0 x 50.0 x 3.0", "dims": {"h": 50, "b": 50, "t": 3, "r1": 0, "r2": 0}, "kg_m": 2.48, "common": true},
+    {"name": "L 50.0 x 50.0 x 5.0", "dims": {"h": 50, "b": 50, "t": 5, "r1": 0, "r2": 0}, "kg_m": 4.05, "common": true},
+    {"name": "L 50.0 x 50.0 x 6.0", "dims": {"h": 50, "b": 50, "t": 6, "r1": 0, "r2": 0}, "kg_m": 4.81, "common": true},
+    {"name": "L 50.0 x 50.0 x 10.0", "dims": {"h": 50, "b": 50, "t": 10, "r1": 0, "r2": 0}, "kg_m": 7.68, "common": true},
+    {"name": "L 60.0 x 60.0 x 5.0", "dims": {"h": 60, "b": 60, "t": 5, "r1": 0, "r2": 0}, "kg_m": 4.91, "common": true},
+    {"name": "L 60.0 x 60.0 x 6.0", "dims": {"h": 60, "b": 60, "t": 6, "r1": 0, "r2": 0}, "kg_m": 5.84, "common": true},
+    {"name": "L 60.0 x 60.0 x 10.0", "dims": {"h": 60, "b": 60, "t": 10, "r1": 0, "r2": 0}, "kg_m": 9.39, "common": true},
+    {"name": "L 70.0 x 70.0 x 6.0", "dims": {"h": 70, "b": 70, "t": 6, "r1": 0, "r2": 0}, "kg_m": 6.86, "common": true},
+    {"name": "L 70.0 x 70.0 x 10.0", "dims": {"h": 70, "b": 70, "t": 10, "r1": 0, "r2": 0}, "kg_m": 11.1, "common": true},
+    {"name": "L 75.0 x 75.0 x 6.0", "dims": {"h": 75, "b": 75, "t": 6, "r1": 0, "r2": 0}, "kg_m": 7.37, "common": true},
+    {"name": "L 75.0 x 75.0 x 10.0", "dims": {"h": 75, "b": 75, "t": 10, "r1": 0, "r2": 0}, "kg_m": 11.95, "common": true},
+    {"name": "L 80.0 x 80.0 x 6.0", "dims": {"h": 80, "b": 80, "t": 6, "r1": 0, "r2": 0}, "kg_m": 7.88, "common": true},
+    {"name": "L 80.0 x 80.0 x 10.0", "dims": {"h": 80, "b": 80, "t": 10, "r1": 0, "r2": 0}, "kg_m": 12.8, "common": true},
+    {"name": "L 100.0 x 100.0 x 6.0", "dims": {"h": 100, "b": 100, "t": 6, "r1": 0, "r2": 0}, "kg_m": 9.93, "common": true},
+    {"name": "L 100.0 x 100.0 x 10.0", "dims": {"h": 100, "b": 100, "t": 10, "r1": 0, "r2": 0}, "kg_m": 16.21, "common": true}
+  ]
+}

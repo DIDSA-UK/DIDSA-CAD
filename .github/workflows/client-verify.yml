@@ -6,10 +6,12 @@ on:
       - "**"
     paths:
       - "client/**"
+      - "backend/tests/data/section_materials.json"
       - ".github/workflows/client-verify.yml"
   pull_request:
     paths:
       - "client/**"
+      - "backend/tests/data/section_materials.json"
   # Manual trigger for any branch (Actions tab, "Run workflow"): the only way
   # to get a debug APK. It is built and published as that branch's own Release
   # asset; pushes and pull requests only analyze and test.

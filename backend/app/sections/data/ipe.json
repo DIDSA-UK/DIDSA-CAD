@@ -1,0 +1,42 @@
+{
+  "id": "ipe",
+  "name": "IPE beam",
+  "region": "Europe",
+  "standard": "EN 10365",
+  "edition": "2017",
+  "sources": [
+    "ArcelorMittal Europe, Sections and Merchant Bars sales programme 2024-1",
+    "British Steel, European sections: IPE datasheet CEISD:ENG:082021"
+  ],
+  "shape": "beam",
+  "materials": [
+    "seed-s235jr-steel",
+    "seed-s275jr-steel",
+    "seed-s355j2-steel"
+  ],
+  "sizes": [
+    {"name": "IPE 80", "dims": {"h": 80, "b": 46, "tw": 3.8, "tf": 5.2, "r": 5, "slope": 0}, "kg_m": 6.0, "common": false},
+    {"name": "IPE 100", "dims": {"h": 100, "b": 55, "tw": 4.1, "tf": 5.7, "r": 7, "slope": 0}, "kg_m": 8.1, "common": false},
+    {"name": "IPE 120", "dims": {"h": 120, "b": 64, "tw": 4.4, "tf": 6.3, "r": 7, "slope": 0}, "kg_m": 10.4, "common": false},
+    {"name": "IPE 140", "dims": {"h": 140, "b": 73, "tw": 4.7, "tf": 6.9, "r": 7, "slope": 0}, "kg_m": 12.9, "common": false},
+    {"name": "IPE 160", "dims": {"h": 160, "b": 82, "tw": 5, "tf": 7.4, "r": 9, "slope": 0}, "kg_m": 15.8, "common": false},
+    {"name": "IPE 180", "dims": {"h": 180, "b": 91, "tw": 5.3, "tf": 8, "r": 9, "slope": 0}, "kg_m": 18.8, "common": false},
+    {"name": "IPE 200", "dims": {"h": 200, "b": 100, "tw": 5.6, "tf": 8.5, "r": 12, "slope": 0}, "kg_m": 22.4, "common": false},
+    {"name": "IPE 220", "dims": {"h": 220, "b": 110, "tw": 5.9, "tf": 9.2, "r": 12, "slope": 0}, "kg_m": 26.2, "common": false},
+    {"name": "IPE 240", "dims": {"h": 240, "b": 120, "tw": 6.2, "tf": 9.8, "r": 15, "slope": 0}, "kg_m": 30.7, "common": false},
+    {"name": "IPE 270", "dims": {"h": 270, "b": 135, "tw": 6.6, "tf": 10.2, "r": 15, "slope": 0}, "kg_m": 36.1, "common": false},
+    {"name": "IPE 300", "dims": {"h": 300, "b": 150, "tw": 7.1, "tf": 10.7, "r": 15, "slope": 0}, "kg_m": 42.2, "common": false},
+    {"name": "IPE 330", "dims": {"h": 330, "b": 160, "tw": 7.5, "tf": 11.5, "r": 18, "slope": 0}, "kg_m": 49.1, "common": false},
+    {"name": "IPE 360", "dims": {"h": 360, "b": 170, "tw": 8, "tf": 12.7, "r": 18, "slope": 0}, "kg_m": 57.1, "common": false},
+    {"name": "IPE 400", "dims": {"h": 400, "b": 180, "tw": 8.6, "tf": 13.5, "r": 21, "slope": 0}, "kg_m": 66.3, "common": false},
+    {"name": "IPE 450", "dims": {"h": 450, "b": 190, "tw": 9.4, "tf": 14.6, "r": 21, "slope": 0}, "kg_m": 77.6, "common": false},
+    {"name": "IPE 500", "dims": {"h": 500, "b": 200, "tw": 10.2, "tf": 16, "r": 21, "slope": 0}, "kg_m": 90.7, "common": false},
+    {"name": "IPE 550", "dims": {"h": 550, "b": 210, "tw": 11.1, "tf": 17.2, "r": 24, "slope": 0}, "kg_m": 106.0, "common": false},
+    {"name": "IPE 600", "dims": {"h": 600, "b": 220, "tw": 12, "tf": 19, "r": 24, "slope": 0}, "kg_m": 122.0, "common": false},
+    {"name": "IPE 750 x 134", "dims": {"h": 750, "b": 264, "tw": 12, "tf": 15.5, "r": 20, "slope": 0}, "kg_m": 134.0, "common": false},
+    {"name": "IPE 750 x 147", "dims": {"h": 753, "b": 265, "tw": 13.2, "tf": 17, "r": 20, "slope": 0}, "kg_m": 147.0, "common": false},
+    {"name": "IPE 750 x 173", "dims": {"h": 762, "b": 267, "tw": 14.4, "tf": 21.6, "r": 20, "slope": 0}, "kg_m": 173.0, "common": false},
+    {"name": "IPE 750 x 196", "dims": {"h": 770, "b": 268, "tw": 15.6, "tf": 25.4, "r": 20, "slope": 0}, "kg_m": 196.0, "common": false},
+    {"name": "IPE 750 x 220", "dims": {"h": 779, "b": 266, "tw": 16.5, "tf": 30, "r": 20, "slope": 0}, "kg_m": 220.0, "common": false}
+  ]
+}

@@ -127,6 +127,7 @@ API_FEATURES = [
     "sketch.wrap",
     "visibility.bodies",  # PATCH visibility takes `body_ids`: one Body of a Feature that made several; `hidden_body_ids` in the answers
     "mesh.changed",  # POST /parts/{id}/mesh: only the meshes whose `mesh_key` is not in `known`
+    "sections",  # docs/fabrications-worker-briefs.md: GET /document/sections, the section catalogue and the materials it is sold in
 ]
 
 

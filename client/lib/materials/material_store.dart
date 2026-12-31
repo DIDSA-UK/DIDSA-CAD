@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'material.dart';
@@ -18,6 +19,14 @@ class MaterialStore {
   MaterialStore._();
 
   static const String _prefKey = 'material_library';
+
+  /// The ids of the built-ins this install has been given, deleted ones
+  /// included, so that a deleted one does not come back.
+  static const String _offeredKey = 'material_library_offered';
+
+  /// The built-ins an app ships. Replaced only by tests.
+  @visibleForTesting
+  static List<CadMaterial> Function(DateTime) seedBuilder = buildSeedMaterials;
 
   static List<CadMaterial> _materials = [];
   static final Random _idRandom = Random();
@@ -37,8 +46,9 @@ class MaterialStore {
     if (raw == null || raw.isEmpty) {
       // Fresh install (or the key has never been written) - seed the
       // starter library so the Manager/picker isn't empty on first use.
-      _materials = buildSeedMaterials(DateTime.now());
+      _materials = seedBuilder(DateTime.now());
       await _persist();
+      await _markOffered(prefs, _materials);
       return;
     }
     try {
@@ -49,8 +59,32 @@ class MaterialStore {
       // than crashing the whole screen on load, same "don't let stale local
       // state break the app" spirit every other *Store/*Preferences class's
       // own defensive fallback already follows.
-      _materials = buildSeedMaterials(DateTime.now());
+      _materials = seedBuilder(DateTime.now());
+      // Shown, so offered: one deleted from here must not be added again.
+      await _markOffered(prefs, _materials);
+      return;
     }
+    await _addNewBuiltIns(prefs);
+  }
+
+  /// Gives an installed app the built-ins that are newer than its library,
+  /// once. Nothing already in the library is touched.
+  static Future<void> _addNewBuiltIns(SharedPreferences prefs) async {
+    final seeds = seedBuilder(DateTime.now());
+    final offered = prefs.getStringList(_offeredKey)?.toSet() ?? firstSeedMaterialIds;
+    final have = {for (final m in _materials) m.id};
+    final added = seeds.where((s) => !offered.contains(s.id) && !have.contains(s.id)).toList();
+    if (added.isNotEmpty) {
+      _materials = [..._materials, ...added];
+      await _persist();
+    }
+    await _markOffered(prefs, seeds);
+  }
+
+  static Future<void> _markOffered(SharedPreferences prefs, List<CadMaterial> seeds) async {
+    final before = prefs.getStringList(_offeredKey);
+    final offered = {...before ?? firstSeedMaterialIds, for (final s in seeds) s.id};
+    if (before == null || offered.length != before.length) await prefs.setStringList(_offeredKey, offered.toList());
   }
 
   static Future<void> _persist() async {
@@ -97,7 +131,9 @@ class MaterialStore {
   /// user-added (`isBuiltIn: false`) material untouched.
   static Future<void> resetToDefaults() async {
     final userAdded = _materials.where((m) => !m.isBuiltIn).toList();
-    _materials = [...buildSeedMaterials(DateTime.now()), ...userAdded];
+    final seeds = seedBuilder(DateTime.now());
+    _materials = [...seeds, ...userAdded];
     await _persist();
+    await _markOffered(await SharedPreferences.getInstance(), seeds);
   }
 }

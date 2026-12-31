@@ -1,0 +1,43 @@
+{
+  "id": "heb",
+  "name": "HEB beam",
+  "region": "Europe",
+  "standard": "EN 10365",
+  "edition": "2017",
+  "sources": [
+    "ArcelorMittal Europe, Sections and Merchant Bars sales programme 2024-1",
+    "British Steel, European sections: HE datasheet CEHSD:ENG:082021"
+  ],
+  "shape": "beam",
+  "materials": [
+    "seed-s235jr-steel",
+    "seed-s275jr-steel",
+    "seed-s355j2-steel"
+  ],
+  "sizes": [
+    {"name": "HEB 100", "dims": {"h": 100, "b": 100, "tw": 6, "tf": 10, "r": 12, "slope": 0}, "kg_m": 20.4, "common": false},
+    {"name": "HEB 120", "dims": {"h": 120, "b": 120, "tw": 6.5, "tf": 11, "r": 12, "slope": 0}, "kg_m": 26.7, "common": false},
+    {"name": "HEB 140", "dims": {"h": 140, "b": 140, "tw": 7, "tf": 12, "r": 12, "slope": 0}, "kg_m": 33.7, "common": false},
+    {"name": "HEB 160", "dims": {"h": 160, "b": 160, "tw": 8, "tf": 13, "r": 15, "slope": 0}, "kg_m": 42.6, "common": false},
+    {"name": "HEB 180", "dims": {"h": 180, "b": 180, "tw": 8.5, "tf": 14, "r": 15, "slope": 0}, "kg_m": 51.2, "common": false},
+    {"name": "HEB 200", "dims": {"h": 200, "b": 200, "tw": 9, "tf": 15, "r": 18, "slope": 0}, "kg_m": 61.3, "common": false},
+    {"name": "HEB 220", "dims": {"h": 220, "b": 220, "tw": 9.5, "tf": 16, "r": 18, "slope": 0}, "kg_m": 71.5, "common": false},
+    {"name": "HEB 240", "dims": {"h": 240, "b": 240, "tw": 10, "tf": 17, "r": 21, "slope": 0}, "kg_m": 83.2, "common": false},
+    {"name": "HEB 260", "dims": {"h": 260, "b": 260, "tw": 10, "tf": 17.5, "r": 24, "slope": 0}, "kg_m": 93.0, "common": false},
+    {"name": "HEB 280", "dims": {"h": 280, "b": 280, "tw": 10.5, "tf": 18, "r": 24, "slope": 0}, "kg_m": 103.0, "common": false},
+    {"name": "HEB 300", "dims": {"h": 300, "b": 300, "tw": 11, "tf": 19, "r": 27, "slope": 0}, "kg_m": 117.0, "common": false},
+    {"name": "HEB 320", "dims": {"h": 320, "b": 300, "tw": 11.5, "tf": 20.5, "r": 27, "slope": 0}, "kg_m": 127.0, "common": false},
+    {"name": "HEB 340", "dims": {"h": 340, "b": 300, "tw": 12, "tf": 21.5, "r": 27, "slope": 0}, "kg_m": 134.0, "common": false},
+    {"name": "HEB 360", "dims": {"h": 360, "b": 300, "tw": 12.5, "tf": 22.5, "r": 27, "slope": 0}, "kg_m": 142.0, "common": false},
+    {"name": "HEB 400", "dims": {"h": 400, "b": 300, "tw": 13.5, "tf": 24, "r": 27, "slope": 0}, "kg_m": 155.0, "common": false},
+    {"name": "HEB 450", "dims": {"h": 450, "b": 300, "tw": 14, "tf": 26, "r": 27, "slope": 0}, "kg_m": 171.0, "common": false},
+    {"name": "HEB 500", "dims": {"h": 500, "b": 300, "tw": 14.5, "tf": 28, "r": 27, "slope": 0}, "kg_m": 187.0, "common": false},
+    {"name": "HEB 550", "dims": {"h": 550, "b": 300, "tw": 15, "tf": 29, "r": 27, "slope": 0}, "kg_m": 199.0, "common": false},
+    {"name": "HEB 600", "dims": {"h": 600, "b": 300, "tw": 15.5, "tf": 30, "r": 27, "slope": 0}, "kg_m": 212.0, "common": false},
+    {"name": "HEB 650", "dims": {"h": 650, "b": 300, "tw": 16, "tf": 31, "r": 27, "slope": 0}, "kg_m": 225.0, "common": false},
+    {"name": "HEB 700", "dims": {"h": 700, "b": 300, "tw": 17, "tf": 32, "r": 27, "slope": 0}, "kg_m": 241.0, "common": false},
+    {"name": "HEB 800", "dims": {"h": 800, "b": 300, "tw": 17.5, "tf": 33, "r": 30, "slope": 0}, "kg_m": 262.0, "common": false},
+    {"name": "HEB 900", "dims": {"h": 900, "b": 300, "tw": 18.5, "tf": 35, "r": 30, "slope": 0}, "kg_m": 291.0, "common": false},
+    {"name": "HEB 1000", "dims": {"h": 1000, "b": 300, "tw": 19, "tf": 36, "r": 30, "slope": 0}, "kg_m": 314.0, "common": false}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "ss_upe",
+  "name": "UPE channel, stainless laser welded",
+  "region": "Europe",
+  "standard": "EN 10365",
+  "edition": "2017",
+  "sources": [
+    "Montanstahl AG, UPE channels, stainless steel laser welded profiles"
+  ],
+  "shape": "channel",
+  "materials": [
+    "seed-stainless-steel-304l-1-4307",
+    "seed-stainless-steel-316l-1-4404"
+  ],
+  "sizes": [
+    {"name": "UPE 80", "dims": {"h": 80, "b": 50, "tw": 4, "tf": 7, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 7.7, "common": false},
+    {"name": "UPE 100", "dims": {"h": 100, "b": 55, "tw": 4.5, "tf": 7.5, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 9.7, "common": false},
+    {"name": "UPE 120", "dims": {"h": 120, "b": 60, "tw": 5, "tf": 8, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 11.9, "common": false},
+    {"name": "UPE 140", "dims": {"h": 140, "b": 65, "tw": 5, "tf": 9, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 14.3, "common": false},
+    {"name": "UPE 160", "dims": {"h": 160, "b": 70, "tw": 5.5, "tf": 9.5, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 16.9, "common": false},
+    {"name": "UPE 180", "dims": {"h": 180, "b": 75, "tw": 5.5, "tf": 10.5, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 19.6, "common": false},
+    {"name": "UPE 200", "dims": {"h": 200, "b": 80, "tw": 6, "tf": 11, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 22.6, "common": false},
+    {"name": "UPE 220", "dims": {"h": 220, "b": 85, "tw": 6.5, "tf": 12, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 26.5, "common": false},
+    {"name": "UPE 240", "dims": {"h": 240, "b": 90, "tw": 7, "tf": 12.5, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 30.1, "common": false},
+    {"name": "UPE 270", "dims": {"h": 270, "b": 95, "tw": 7.5, "tf": 13.5, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 35.1, "common": false},
+    {"name": "UPE 300", "dims": {"h": 300, "b": 100, "tw": 9.5, "tf": 15, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 44.5, "common": false},
+    {"name": "UPE 330", "dims": {"h": 330, "b": 105, "tw": 11, "tf": 16, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 53.1, "common": false},
+    {"name": "UPE 360", "dims": {"h": 360, "b": 110, "tw": 12, "tf": 17, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 61.2, "common": false},
+    {"name": "UPE 400", "dims": {"h": 400, "b": 115, "tw": 13.5, "tf": 18, "r1": 2, "r2": 0, "slope": 0}, "kg_m": 72.4, "common": false}
+  ]
+}

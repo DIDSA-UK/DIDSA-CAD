@@ -1,0 +1,14 @@
+[
+  {"id": "seed-s235jr-steel", "name": "S235JR Steel", "density_g_cm3": 7.85},
+  {"id": "seed-s275jr-steel", "name": "S275JR Steel", "density_g_cm3": 7.85},
+  {"id": "seed-s355j2-steel", "name": "S355J2 Steel", "density_g_cm3": 7.85},
+  {"id": "seed-s235jrh-steel", "name": "S235JRH Steel", "density_g_cm3": 7.85},
+  {"id": "seed-s275j2h-steel", "name": "S275J2H Steel", "density_g_cm3": 7.85},
+  {"id": "seed-s355j2h-steel", "name": "S355J2H Steel", "density_g_cm3": 7.85},
+  {"id": "seed-stainless-steel-304", "name": "Stainless Steel 304", "density_g_cm3": 8.0},
+  {"id": "seed-stainless-steel-316", "name": "Stainless Steel 316", "density_g_cm3": 8.0},
+  {"id": "seed-stainless-steel-304l-1-4307", "name": "Stainless Steel 304L / 1.4307", "density_g_cm3": 7.9},
+  {"id": "seed-stainless-steel-316l-1-4404", "name": "Stainless Steel 316L / 1.4404", "density_g_cm3": 7.96},
+  {"id": "seed-aluminum-6063-t6", "name": "Aluminum 6063-T6", "density_g_cm3": 2.7},
+  {"id": "seed-aluminum-6082-t6", "name": "Aluminum 6082-T6", "density_g_cm3": 2.7}
+]
