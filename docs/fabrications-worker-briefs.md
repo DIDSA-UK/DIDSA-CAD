@@ -14,9 +14,9 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **A** | Backend: members and joints as shapes | Strongest, high | The heart of the plan | DIDSA-CAD | At once | Merged 30 Dec, #609 |
 | **B** | Sections and materials: tables, formulas, API | Mid-tier, high | The answer is settled; care with numbers | DIDSA-CAD | At once | Merged 31 Dec, #610 |
 | **M** | Only bodies that changed are meshed and sent | Strongest, high | Every part goes through it; a wrong "unchanged" shows an old shape | DIDSA-CAD | P merged (same files) | Merged 31 Dec, #612 |
-| **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | PR open, #616 |
-| **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | |
-| **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | |
+| **C** | Backend: the feature, its choices, files | Strongest, high | A saved format | DIDSA-CAD | A, B and M merged | Merged 31 Dec, #616 |
+| **L** | Backend: the cut list and bars to buy | Mid-tier, high | The answer is settled and can be checked by hand | DIDSA-CAD | C merged; beside D | Started 31 Dec |
+| **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | Started 31 Dec |
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | |
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | |
 | **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | |
@@ -376,6 +376,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 9. **Names:** members by the server's `name`, in the tree, the pickers, measure and the materials. In the tree a fabrication's bodies are one group that opens, with their number.
 10. A frame of 200 members stays smooth to orbit: measure the time of a frame, and what a tap costs.
 
+**From C (#616):** read the scope's "As built (C)". A body-edge source has `way` in answers: send it back or leave it out. Deleting one sketch of a frame that uses several keeps the frame (`line_lost`), but the list shown before a delete does not say the frame will lose members: **make it say so.**
+
 **From B (#610):** IPE, HEA, HEB, UPE and UPN have no `common` size, so "the common ones first" must cope with none. Materials are named per family, not per size. Stainless UPE is a family of its own (`ss_upe`).
 
 **Tests:** `client/test/fabrication/`: state round trip against answers recorded from the real server; the sheet; add and take out, fast taps with a slow server, the only member taken out and back by Undo, Undo and Redo, Cancel, open again; an old server; names. A few in `part_screen_test.dart`. Then once against a real server: a table drawn in a 3D sketch and turned into a frame.
@@ -497,6 +499,8 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 
 **31 Dec 2026, about 01:10 UTC, second manager to third.** P (#606), A (#609), M (#612) and B (#610) are merged. **Nothing is in flight.**
 
+**Third manager, 31 Dec:** C merged (#616). L and D started. The owner: "You are authorised to merge PRs related to the fabrications plan", then "Carry on. I'll check in in the morning."
+
 **Next:** start C (strongest model, high effort; C gets a second full review in a fresh session before it is merged). Then L and D, as the table says.
 
 **The owner said,** in order: on 30 Dec, to the planner's question under "What the manager may do", "Yes, start the manager session"; when auto mode blocked the first merge, "You are authorised to merge PRs from the fabrications plan"; on 31 Dec, "I'm happy with this. Continue. The last manager started you because of bloat. If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." **So the owner gives a new manager the leave to merge in its own session.** If a merge is blocked, say so and ask; do not go round it.
@@ -504,6 +508,7 @@ In every answer `members` has an entry with `up` for each member. **Only `up` is
 **The owner owes:** the leave to merge, in the new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
 
 **For the stage review:**
+- C (#616, "Second review" in the PR): a member whose line is deleted, carrying a plane with a sketch on it, makes `/mesh` 422 for the whole part until the plane is deleted (as for any lost sketch plane). One rare mirror case can show another section's name and material.
 - A: round tube coped onto round is up to 40% over the speed goal.
 - B: UPN root and toe radii in the data are whole millimetres where `tf` is 7.5, 8.5, 10.5: check whether the publisher or the script rounded. 113 sizes are off their published kg/m (listed in `backend/tests/data/section_mass_exceptions.json`; stainless tube and angle by up to 8%), and the catalogue keeps the published figure. B's last fix commit, `0b62033`, was not reviewed again.
 - M: the assembly mesh and VR's glb still mesh everything each time. A single body over 150,000 triangles and edge segments is sometimes sent again in full (left on purpose).
