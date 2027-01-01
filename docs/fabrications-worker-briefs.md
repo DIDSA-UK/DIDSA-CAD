@@ -559,9 +559,9 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 **The owner said,** in order: on 30 Dec, to the planner's question under "What the manager may do", "Yes, start the manager session"; when auto mode blocked the first merge, "You are authorised to merge PRs from the fabrications plan"; on 31 Dec, "I'm happy with this. Continue. The last manager started you because of bloat. If you get bloated and a handover makes sense, do the same. I'll authorise it to merge." **So the owner gives a new manager the leave to merge in its own session.** If a merge is blocked, say so and ask; do not go round it.
 
-**The owner owes:** their try-out of D, and the leave to merge in a new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
+**The owner owes:** trying the list below, and the leave to merge in a new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
 
-**For the owner to try.** Nothing below was ever tried on a real device. Say what you looked for and did not find.
+**For the owner to try.** Apart from making members (D), nothing below was ever tried on a real device. Say what you looked for and did not find.
 
 **Phone**
 1. Draw a table in a 3D sketch. Start, Features: type "weldment". Pick "50x50x3" and tap the lines. Can you hit the lines and the dots with a finger?
@@ -578,7 +578,7 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 3. Open the cut list, then Measure: does a tap measure?
 4. Your biggest frame: is it smooth to turn, and quick to change?
 5. Export your sections to a file and import it on the phone.
-6. Create, Plane, "Square to line": drag it along the line, then type a percentage.
+6. Start, Plane, a line: "Square to a line": drag it along the line, then type a percentage.
 
 **Headset**
 1. Fabrication on the table: choose a section and pull on lines. Can you read the window and hit the lines?
