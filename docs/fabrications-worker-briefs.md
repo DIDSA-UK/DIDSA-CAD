@@ -19,12 +19,13 @@ Base commits: written for DIDSA-CAD `5d2d668`, DIDSA-VR `2ed0675`. **For the who
 | **D** | Flutter: section sheet, picking lines, the members | Strongest, high | New picking in `part_screen.dart` | DIDSA-CAD | C merged | Merged 31 Dec, #619 |
 | **G** | AI plans with fabrications | Mid-tier, high | Follows the `sketch_3d` step | DIDSA-CAD | L merged; beside D | Merged 31 Dec, #620 |
 | **Stage review** | P to G as one change: `docs/how-we-build.md`, section 7 | Strongest, high | Eleven sessions: one is due at the end of a stage | DIDSA-CAD | D and G merged | Merged 31 Dec, #622 |
-| **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Asked 31 Dec; waiting |
+| **Owner** | **Tries D on devices** | | | | The stage review's fixes merged | Tried D 31 Dec; the rest waits (Hand-over) |
 | **D2** | Flutter: the menu's groups; tapping a 3D sketch selects it | Strongest, high | `part_screen.dart` | DIDSA-CAD | | Merged 31 Dec, #626 |
 | **E** | Flutter: joints by tapping, member changes, cut list, CSV, bars to buy, a search in Add | Strongest, high | A new interaction | DIDSA-CAD | | Merged 31 Dec, #628 |
 | **F** | The user's own sections, with AI in front | Mid-tier, high | | DIDSA-CAD | | Merged 31 Dec, #630 |
 | **H1** | VR: the design table | Strongest, high | | DIDSA-VR | | Merged 31 Dec, DIDSA-VR #150 |
-| **H2** | VR: at true size in the room, and guests | Strongest, high | | DIDSA-VR | Now | |
+| **H2** | VR: at true size in the room, and guests | Strongest, high | | DIDSA-VR | | Merged 1 Jan, DIDSA-VR #151 |
+| **Whole-plan review** | `docs/how-we-build.md`, section 7 | Strongest, high | | Both | | 1 Jan: DIDSA-VR #152, and the DIDSA-CAD PR with this row |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |
 
 **P, A and B run side by side.** P is useful on its own, so it does not wait for the rest. **M waits for P** because both change `router.py` and `document_api_client.dart`; **G waits for L** because a plan's dry run gives the cut list. D may run beside L and G, whose files are others.
@@ -543,9 +544,7 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 ## Hand-over
 
-**31 Dec 2026, fourth manager to fifth.** Everything up to H1 is merged: D2 (#626), E (#628), F (#630), and in DIDSA-VR H1 (#150). The owner has tried none of D2, E, F, H1. **Nothing is in flight.**
-
-**Next:** start H2 (strongest model, high; its repo is DIDSA-VR, it reads the brief from DIDSA-CAD), merge it when CI and both reviews pass, then the whole-plan review (how-we-build section 7) and the list of device checks. Not session I. To merge in DIDSA-VR, attach it with `add_repo` (push); no clone is needed.
+**1 Jan 2027.** Every session up to H2 is merged, and the whole plan is reviewed (below). The owner has tried D only. **Next:** the owner tries the list below; their answers decide what session I starts with. I is neither planned nor started.
 
 **Also open, not blocking:** the owner was asked whether the AI's Fabrications group should be off by default, and has not answered. 13 stainless tubes drawn sharp (needs their PDFs). Two tests fail now and then, not this plan's: the bevel pair cancel test, and the slicer test leastPlastic-bracket on arm64 (0.02 g; noted on #630).
 
@@ -562,22 +561,80 @@ The desktop ribbon's Features tab keeps its short list, grouped and ordered the 
 
 **The owner owes:** their try-out of D, and the leave to merge in a new manager's session. Later, not blocking: a tee table (EN 10055), stainless and aluminium material datasheets, and timing the Pi (commands in #609 and #612).
 
-**For the owner to try (D),** about ten minutes, on a phone and again on a desktop:
-1. Draw a table in a 3D sketch. Start, Features, Fabrication; pick "50x50x3"; Use. Tap the lines one by one, quickly. Do the members come where you expect, and can you hit the lines with a finger?
-2. Tap a member's line again: it goes. Undo, Redo. "Whole sketch". Done.
-3. In the tree, open Bodies, then Fabrication 1. Tap a member. Edit Fabrication 1, change the section (the pencil), take one leg out and tap it in again. Cancel: is all as it was?
-4. A frame from a rectangle in a 2D sketch, with a leg on a straight edge of a box. On a desktop, drag a box round several lines.
-5. "Type a size": your own tube. Is the drawing clear? Are the right sizes "common"?
-6. Edit the 3D sketch, add a line, close it: the frame takes it if it has the whole sketch. Delete a line that has a member of its own: Edit the frame, "Take out".
-7. Your biggest frame: is it smooth to turn?
+**For the owner to try.** Nothing below was ever tried on a real device. Say what you looked for and did not find.
 
-Tell us: what you looked for and did not find, and which corners you wanted to change at once (that is E).
+**Phone**
+1. Draw a table in a 3D sketch. Start, Features: type "weldment". Pick "50x50x3" and tap the lines. Can you hit the lines and the dots with a finger?
+2. Tap a dot: are the pictures of the corner clear? Choose another, and drag who runs through first. Tick "Same for the others like this".
+3. Tap a member: one size up, turn it, tap a corner of its drawing. Then Undo a few times.
+4. Cut list: tap a row, then "Bars to buy". Save the CSV and open it in your spreadsheet. Are the columns right?
+5. Draw a closed shape in a 2D sketch. Long press it in the tree, "Use as a section", and make a frame of it.
+6. "Describe or show a section": a photo or a data sheet. Is what the AI draws right, and are its sizes?
+7. Tap a line of a 3D sketch with no tool open: is the list of actions what you want?
 
-**The stage review's notes** (what each session left for it) are answered one by one under "Whole-plan review", with what was left for E and the roadmap.
+**Desktop**
+1. The same table. Drag a box round several members and change their size together.
+2. Open a part from an assembly, and use one of its sketches as a section.
+3. Open the cut list, then Measure: does a tap measure?
+4. Your biggest frame: is it smooth to turn, and quick to change?
+5. Export your sections to a file and import it on the phone.
+6. Create, Plane, "Square to line": drag it along the line, then type a percentage.
+
+**Headset**
+1. Fabrication on the table: choose a section and pull on lines. Can you read the window and hit the lines?
+2. Pull on a dot. Can you tell the small models apart? Are they too large or too small?
+3. Look up from the table: the frame stands in the room. Pull on a joint a few metres away.
+4. "Show in the world" off and on. Does the picture stay smooth with your biggest frame?
+5. Zoom a corner up, change something, let go: it should stay where it is.
+6. Take a large part with a frame off the table and put it back, several times. (The app could freeze here. Fixed.)
+7. Live session: does a guest on a phone, in a browser and in a second headset see the open frame follow?
+
+**Pi**
+1. Run the command under "The Pi" in DIDSA-CAD #612, and send us the last line.
+2. Change a frame of about 200 members from the app: how long until you see it?
+3. The same with a guest watching: does anything get slow?
 
 ## Whole-plan review
 
-(After the last session.) Review what is new in both repos since the base commits, then check against the scope, and above all: a file saved by each session's version still opens; Undo over a long run of mixed changes; a frame of 200 members on the Pi.
+### The whole plan, 1 Jan 2027
+
+`/code-review high` on DIDSA-VR `2ed0675..2e95ddb` (H1, H2) and on DIDSA-CAD `61f9804..d6d1cc4` (D2, E, F; the stage review below covered P to G). Every merge in between is this plan's. All findings were important, real, and are fixed with a test each (one without, as said).
+
+**DIDSA-VR** (#152): eight by the review, two by testing the fixes and by comparing with the app.
+
+| Found | Now |
+|---|---|
+| **The app could freeze** when a part larger than the table left it or was fitted again after a frame on it was closed. In `main` since H1 | It does not |
+| Delete in the Build tree while a frame is open: the frame drawn twice, a cancelled one or members of a deleted sketch staying (three findings) | Refused: "Press Done first" |
+| Letting go of a part looked at from near, with a frame open, moved it away | It stays |
+| Edit, then Done or Cancel at once: the frame could be missing from the table | It is there |
+| Lifting the part off with a change on its way: a script error | None |
+| A plane at mm along an edge became a percentage when edited | Stays mm |
+| A frame deleted in the other app could be neither finished nor cancelled | It stays deleted: that is said, and Done and Cancel close it |
+| A shift typed for several members gave all of them the placing of the first | Only the shift typed changes |
+
+**DIDSA-CAD:** four by the review, one by comparing with VR.
+
+| Found | Now |
+|---|---|
+| "Use as a section" in a part opened from an assembly asked for the wrong part (no test of its own; as its neighbours do it) | The right one |
+| A shift typed for several members: as in VR | As in VR |
+| Going on with another AI lost what had been said before | It is in the request |
+| With the cut list open, taps went to it and not to the tool opened after it | They go to the tool |
+| A frame deleted on another device: as in VR | As in VR |
+
+`/code-review medium` on the fixes: several rounds, until what they found was small. What mattered: in VR the open frame's edges were appended to without end while the laser was on the part, and a picture overtaken by a newer one was reported as shown. The first answer to a deleted frame was to make it again; that brought five new faults (asked for for ever, put in the wrong place in the tree, Undo stuck), so now it stays deleted. All are fixed with a test each. The last round's four (a 404 that is not about the frame, a delete without an answer, Cancel pressed twice, nothing said when the part is lifted) are fixed and tested, and were not reviewed again.
+
+**The owner's decisions.** All of the first release is built: D1 joints changed by tapping (E, H1, H2); D2 Europe and UK, own sections and AI in front (B, F; VR shows and uses them); D3; D4 bends, cut list, CSV, bars to buy (L, E); D5 the menu and the search (E); D6 server, app, VR; D7 (P, and VR); D8. Both planner's choices too. **Not built, as decided:** end caps, gussets, base plates, American and aluminium sections (I), tees (no table).
+
+**"Done when":** met for D2, E, F and H: CI passed on the last commit of #626, #628, #630, DIDSA-VR #150 and #151, D2 and E have their pictures, and the scope says what differs. F did not have to show pictures, and has none. P to G: the stage review.
+
+**Saved files:** files written by the code of C, of D and G, and of F (three frames with choices, a mirrored one, two own sections) open in `main` with the same bodies, volumes and choices, and are written out again the same.
+**Undo:** 24 random runs of 14 mixed changes, own sections among them, saved and opened on the way, undone to the start and redone: every answer and every mesh key was the same. This is the server's side; the app's Undo has its own tests.
+
+**Never tested:** a phone, a real graphics card, a headset, the Pi (200 members, and sending to guests), guests on other devices or a slow line, a spreadsheet program opening the CSV, an AI model. They are in the owner's list.
+
+**Left:** other loops in DIDSA-VR go through lists that have nodes as their keys, as the one that froze did (`drive_tool.gd`, `scenes_tool.gd`, `session_own_view.gd`, `face_highlight.gd`, `mates_tool.gd`). They are older than this plan, and whether a node can go while it is in one was not looked into. Worth a small session.
 
 ### Stage review, 31 Dec 2026 (P, A, B, M, C, L, D, G)
 

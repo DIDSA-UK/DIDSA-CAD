@@ -5174,3 +5174,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - "Describe or show a section": words, a picture or a data sheet, to the set-up AI or by copy and paste. Shown with its sizes, kept only on yes, marked "Drawn by AI" until checked.
 - What differs from the brief: `docs/fabrications-scope.md`, "As built (F)". Open: no real AI provider called, a phone, a data sheet sent for real.
 - Tests: `backend/tests/test_own_sections.py`, `client/test/fabrication/own_sections_test.dart`.
+
+## 2027-01-01 — Fabrications: the whole-plan review (`docs/fabrications-worker-briefs.md`, "Whole-plan review")
+
+- Fixed in the app: "Use as a section" in a part opened from an assembly, a shift typed for several members, the request for another AI, taps with the cut list open, a frame deleted on another device. In VR: DIDSA-VR #152, a freeze among them.
+- Files saved by earlier sessions open the same; Undo over mixed changes with own sections gives the same.
+- Tests: `client/test/fabrication/`. Open: every device; the owner's list is in the briefs, "Hand-over".
