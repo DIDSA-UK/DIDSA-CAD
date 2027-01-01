@@ -628,6 +628,14 @@ def test_only_a_pair_that_fits_is_offered_to_be_mitred():
     assert [set(option.ends) for option in options if option.kind == "mitre" and len(option.ends) == 2] == [{"one:a", "two:a"}]
 
 
+def test_where_no_pair_fits_all_stay_offered_once_one_is_chosen():
+    points = {"A": O, "B": (1000, 0, 0), "C": (0, 0, 800), "D": (0, -600, 0)}
+    lines = sketch(points, {"one": "AB"}, SHS50) + sketch(points, {"two": "AC"}, SHS40) + sketch(points, {"leg": "DA"}, UPN200)
+    for chosen in ([], [mitre("one:a", "two:a")]):
+        options = joint_options(lines, chosen, 0, ("one:a", "two:a", "leg:b"))
+        assert len([option for option in options if option.kind == "mitre" and len(option.ends) == 2]) == 3
+
+
 def test_options_beside_a_bend_and_at_a_crossing():
     points = {"A": O, "B": (1000, 0, 0), "C": (1000, 0, 800), "D": (500, -400, 0), "E": (500, 400, 0)}
     lines = sketch(points, {"one": "AB", "two": "BC", "post": "DE"}, CHS48)

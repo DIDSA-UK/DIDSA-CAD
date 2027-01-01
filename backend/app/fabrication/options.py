@@ -98,7 +98,8 @@ def _mitres_of_two(lines: Sequence[MemberLine], choices: Sequence[JointChoice], 
         if bodies or in_force:
             found.append(Option(pair, "mitre", None, None, in_force, notes, bodies))
     poor = lambda option: any(note.code == "walls_do_not_meet" for note in option.notes)  # noqa: E731
-    return [option for option in found if option.in_force or not poor(option)] or found
+    good = [option for option in found if not poor(option)]
+    return [option for option in found if option.in_force or option in good] if good else found
 
 
 def _cuts(layout: Layout, joint: int) -> set:

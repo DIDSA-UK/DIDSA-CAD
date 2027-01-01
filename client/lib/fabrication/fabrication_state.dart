@@ -229,6 +229,12 @@ double _number(Object? v) => (v as num?)?.toDouble() ?? 0;
 /// `<member>` of `<member>:a`, `<member>:b` or `<member>:on`.
 String memberOfEnd(String end) => end.substring(0, end.lastIndexOf(':'));
 
+/// Whether choices for [a] and [b] are for one corner: an end is at one only, but the way along a member (":on") can be at several.
+bool _sameCorner(List<String> a, List<String> b) {
+  final both = a.toSet().intersection(b.toSet());
+  return both.length > 1 || both.any((end) => !end.endsWith(':on'));
+}
+
 bool _sameEnds(Iterable<String> a, Iterable<String> b) => setEquals(a.toSet(), b.toSet());
 
 /// What is chosen for the ends of members that meet.
@@ -485,7 +491,11 @@ class FabricationState extends _Json {
       final gone = [for (final j in had) if (!has.any((other) => _sameEnds(other.ends, j.ends))) j];
       next = next._with(joints: [for (final j in next.joints) if (!gone.any((other) => _sameEnds(other.ends, j.ends))) j]);
       for (final j in has) {
-        if (!had.contains(j)) next = next.withJoint(j);
+        if (had.contains(j)) continue;
+        // What another change chose meanwhile for the same corner would count in its place.
+        next = next
+            ._with(joints: [for (final o in next.joints) if (has.any((a) => _sameEnds(a.ends, o.ends)) || !_sameCorner(o.ends, j.ends)) o])
+            .withJoint(j);
       }
     }
     if (after.gap != before.gap) next = next.withGap(after.gap);

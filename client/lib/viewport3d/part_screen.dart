@@ -16380,6 +16380,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _SketchOrientation? orientation;
     if (planeFeatureId != null) {
       rawBasis = _customPlaneBasis(planeFeatureId);
+      if (rawBasis == null || feature.sketchId == null) return;
+      try {
+        final sketch = await _sketchApi.getSketch(feature.sketchId!);
+        currentFlip = sketch.flip;
+        currentRotation = sketch.rotationQuarterTurns;
+      } catch (_) {
+        return; // Not guessed: Cancel would store the guess.
+      }
     } else {
       orientation = await _planeOfFeature(feature);
       if (orientation != null) {
@@ -22927,6 +22935,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         return _cutListPanel(() => _fabrication.setFocus(null));
     }
   }
+
+  /// The card of every member there is. A lone member has no joint to tap, and its line is hidden inside it.
+  void _placeFabricationMembers() =>
+      _fabrication.setFocus(MemberFocus({for (final m in _fabrication.answer?.members ?? const <FrameMember>[]) ...m.lineIds}));
 
   void _takeOutMembers(Set<String> ids) {
     var next = _fabrication.state;
@@ -37540,6 +37552,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       onDone: () => unawaited(_confirmFabrication()),
                       onCancel: () => unawaited(_cancelFabrication()),
                       card: _fabricationCard,
+                      onPlace: _frameLayout == null ? null : _placeFabricationMembers,
                       onCutList: _serverLists('cut_list') ? () => _fabrication.setFocus(const CutListFocus()) : null,
                     ),
                   ),

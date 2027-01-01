@@ -1966,6 +1966,9 @@ class _FakeSketchBackend {
   /// Every `PATCH .../orientation`: `(flip, rotation_quarter_turns)`.
   final List<(bool, int)> orientationPatches = [];
 
+  /// What every sketch has stored before any of those.
+  (bool, int) orientation = (false, 0);
+
   http.Response handle(http.Request request) {
     final orientationMatch = RegExp(r'^/sketch/sketches/([^/]+)/orientation$').firstMatch(request.url.path);
     if (orientationMatch != null && request.method == 'PATCH') {
@@ -1993,7 +1996,13 @@ class _FakeSketchBackend {
     final match = RegExp(r'^/sketch/sketches/([^/]+)$').firstMatch(request.url.path);
     if (match != null && request.method == 'GET') {
       return http.Response(
-        jsonEncode({'id': match.group(1), 'plane': 'XY', 'origin_point_id': 'origin-1'}),
+        jsonEncode({
+          'id': match.group(1),
+          'plane': 'XY',
+          'origin_point_id': 'origin-1',
+          'flip': orientation.$1,
+          'rotation_quarter_turns': orientation.$2,
+        }),
         200,
       );
     }
@@ -15664,6 +15673,40 @@ void main() {
         await settle(tester);
         expect(backend.alignmentPatches.last, stored, reason: 'Cancel restores the alignment the Sketch had');
       });
+    });
+
+    testWidgets('a flipped sketch on a made plane starts from its flip, and Cancel keeps it', (tester) async {
+      final backend = _FakeDocumentBackend(
+        seedFeatures: [
+          {
+            'type': 'create_plane',
+            'id': 'plane-1',
+            'locked': false,
+            'produces': 'plane',
+            'origin': [940.0, 1100.0, -1500.0],
+            'normal': [-1.0, 0.0, 0.0],
+            'x_axis': [0.0, 1.0, 0.0],
+            'y_axis': [0.0, 0.0, -1.0],
+          },
+          {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'plane_feature_id': 'plane-1', 'locked': false},
+        ],
+      );
+      final sketchBackend = _FakeSketchBackend()..orientation = (true, 1);
+      await pump(tester, backend, sketchBackend);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await tester.longPress(find.text('Sketch 1'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('More actions'));
+      await settle(tester);
+      await tester.tap(find.text('Sketch Orientation'));
+      await _pumpUntil(tester, () => pickButton.evaluate().isNotEmpty);
+      await tester.tap(find.byTooltip('Un-flip'));
+      await settle(tester);
+      expect(sketchBackend.orientationPatches.single, (false, 1));
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(sketchBackend.orientationPatches.last, (true, 1));
     });
 
     testWidgets('editing an existing Sketch\'s orientation has Pick origin too; Cancel puts the old origin back', (tester) async {

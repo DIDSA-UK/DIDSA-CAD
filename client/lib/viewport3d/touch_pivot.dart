@@ -44,6 +44,14 @@ bool orbitTapSetsPivot({
 List<BodyMeshDto> orbitTargets({required List<BodyMeshDto> bodies, required bool bodiesHidden, required List<BodyMeshDto> previews}) =>
     [if (!bodiesHidden) ...bodies, ...previews];
 
+/// Whether something an open tool showed [before] is gone: no longer in its [previews], and no body of the part either. A point to turn
+/// about may have been on it. One that only changed its shape is still there.
+bool previewsGone({required List<BodyMeshDto> bodies, required List<BodyMeshDto> previews, required List<BodyMeshDto> before}) {
+  if (identical(previews, before)) return false;
+  final here = {for (final b in bodies) b.bodyId, for (final b in previews) b.bodyId};
+  return before.any((b) => !here.contains(b.bodyId));
+}
+
 /// A point the view orbits about, and its distance along the ray it was picked with.
 typedef PivotHit = ({vm.Vector3 point, double distance});
 

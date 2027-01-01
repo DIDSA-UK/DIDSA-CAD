@@ -2356,7 +2356,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             !setEquals(
               {for (final b in widget.bodies) b.bodyId},
               {for (final b in oldWidget.bodies) b.bodyId},
-            ))) {
+            ) ||
+            previewsGone(bodies: widget.bodies, previews: widget.previewExtraBodies, before: oldWidget.previewExtraBodies))) {
       _touchPivot = null;
     }
     if (widget.bodies != oldWidget.bodies ||
@@ -4631,7 +4632,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   }
 
   /// mm per screen pixel on the sketch plane at the view centre, for
-  /// [sketchGridShowsMinorLines]; NaN when the plane isn't under the centre
+  /// [sketchGridSpacingFor]; NaN when the plane isn't under the centre
   /// in perspective.
   double _sketchGridUnitsPerPixel(SketchPlaneBasis basis) {
     if (!_camera.isPerspective) return 2 * _camera.halfHeight / _viewportSize.height;
@@ -4643,8 +4644,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
 
   /// P9: mirrors [_syncSketchPlaneSurfaceNode] for the grid - additionally
   /// gated on [PartViewport.sketchPlaneGridVisible]. The grid is fixed to
-  /// the sketch plane (see [buildSketchGridNode]); only its minor lines and
-  /// its size depend on anything else.
+  /// the sketch plane (see [buildSketchGridNode]); only how far apart its
+  /// lines are and its size depend on anything else.
   void _syncSketchPlaneGridNode() {
     final scene = _scene;
     if (scene == null) return;
@@ -4657,24 +4658,30 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       return;
     }
     final halfExtent = _sketchGridHalfExtent();
-    final showMinorLines =
-        !_viewportSize.isEmpty && sketchGridShowsMinorLines(_sketchGridUnitsPerPixel(basis), halfExtent);
-    _sketchGridKey = (halfExtent, showMinorLines);
+    final spacing = _sketchGridSpacing(basis, halfExtent);
+    _sketchGridKey = (halfExtent, spacing);
     final node = buildSketchGridNode(
       basis,
       halfExtent: halfExtent,
-      showMinorLines: showMinorLines,
+      spacing: spacing,
       cameraSide: sketchPlaneCameraSide(basis, _camera.position),
     );
     _sketchPlaneGridNode = node;
     scene.add(node);
   }
 
-  /// `(halfExtent, showMinorLines)` the current grid node was built for -
+  /// `(halfExtent, spacing)` the current grid node was built for -
   /// [_refreshSketchGridForCamera] rebuilds it only when this changes.
-  (double, bool)? _sketchGridKey;
+  (double, double)? _sketchGridKey;
 
-  /// Rebuilds the sketch grid when a zoom crossed the minor lines' threshold
+  /// How far apart the grid's lines are at this zoom. Where that can't be told (the plane isn't under the centre of the view) it stays as it is.
+  double _sketchGridSpacing(SketchPlaneBasis basis, double halfExtent) => sketchGridSpacingFor(
+        _viewportSize.isEmpty ? double.nan : _sketchGridUnitsPerPixel(basis),
+        halfExtent,
+        otherwise: _sketchGridKey?.$2 ?? 10,
+      );
+
+  /// Rebuilds the sketch grid when a zoom calls for another line spacing
   /// or the sketch outgrew the grid, and the plane fill with it when its size
   /// changed. Called every build, so it must stay cheap when nothing changed.
   void _refreshSketchGridForCamera() {
@@ -4684,7 +4691,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final halfExtent = _sketchGridHalfExtent();
     if (_sketchPlaneSurfaceNode != null && _sketchSurfaceHalfExtent != halfExtent) _syncSketchPlaneSurfaceNode();
     if (_sketchPlaneGridNode != null) {
-      final key = (halfExtent, sketchGridShowsMinorLines(_sketchGridUnitsPerPixel(basis), halfExtent));
+      final key = (halfExtent, _sketchGridSpacing(basis, halfExtent));
       if (_sketchGridKey != key) _syncSketchPlaneGridNode();
     }
     // The camera crossed the sketch plane (Orbit View): the layers must follow it to the other side or they would
