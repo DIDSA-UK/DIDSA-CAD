@@ -1839,11 +1839,17 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// is active. Cleared by a tap on empty space, Reset view / Zoom to Fit, a change of the bodies, and entering a sketch.
   vm.Vector3? _touchPivot;
 
+  /// The body [_touchPivot] was picked on, if it was one: see [previewGone].
+  String? _touchPivotBodyId;
+
   /// The rotation pivot, if one is set (see [_touchPivot]).
   vm.Vector3? get rotationPivot => _touchPivot;
 
-  /// Sets the rotation pivot at [point] (a world point), or clears it with null.
-  void setRotationPivot(vm.Vector3? point) => setState(() => _touchPivot = point);
+  /// Sets the rotation pivot at [point] (a world point, [on] a body), or clears it with null.
+  void setRotationPivot(vm.Vector3? point, {String? on}) => setState(() {
+        _touchPivot = point;
+        _touchPivotBodyId = on;
+      });
 
   /// Clears the rotation pivot: the view orbits about its target again.
   void clearRotationPivot() => setRotationPivot(null);
@@ -1861,7 +1867,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (box is! RenderBox) return false;
     final hit = _orbitPivotHitAt(box.globalToLocal(globalPosition));
     if (hit == null) return false;
-    setRotationPivot(hit.point);
+    setRotationPivot(hit.point, on: hit.bodyId);
     return true;
   }
 
@@ -2357,7 +2363,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
               {for (final b in widget.bodies) b.bodyId},
               {for (final b in oldWidget.bodies) b.bodyId},
             ) ||
-            previewsGone(bodies: widget.bodies, previews: widget.previewExtraBodies, before: oldWidget.previewExtraBodies))) {
+            previewGone(_touchPivotBodyId, bodies: widget.bodies, previews: widget.previewExtraBodies, before: oldWidget.previewExtraBodies))) {
       _touchPivot = null;
     }
     if (widget.bodies != oldWidget.bodies ||
@@ -4631,15 +4637,20 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     ];
   }
 
-  /// mm per screen pixel on the sketch plane at the view centre, for
+  /// mm per screen pixel on the grid at the view centre, for
   /// [sketchGridSpacingFor]; NaN when the plane isn't under the centre
-  /// in perspective.
-  double _sketchGridUnitsPerPixel(SketchPlaneBasis basis) {
+  /// in perspective. Where the centre is beside the grid's square, or the
+  /// plane is seen so flat that it is far behind it, the nearest place of the
+  /// square counts.
+  double _sketchGridUnitsPerPixel(SketchPlaneBasis basis, double halfExtent) {
     if (!_camera.isPerspective) return 2 * _camera.halfHeight / _viewportSize.height;
     final ray = _toLocalRay(_camera.cameraFor(_viewportSize).screenPointToRay(_viewportCenter(), _viewportSize));
     // Normalised, so the hit's t is a distance - see [pointAtRayDistance].
-    final hit = hitTestSketchPlane(vm.Ray.originDirection(ray.origin, ray.direction.normalized()), basis);
-    return hit == null ? double.nan : 2 * hit.$2 * math.tan(_camera.fovRadiansY / 2) / _viewportSize.height;
+    final direction = ray.direction.normalized();
+    final hit = hitTestSketchPlane(vm.Ray.originDirection(ray.origin, direction), basis);
+    if (hit == null) return double.nan;
+    final depth = (sketchGridNearestPoint(basis, hit.$1, halfExtent) - ray.origin).dot(direction);
+    return depth <= 0 ? double.nan : 2 * depth * math.tan(_camera.fovRadiansY / 2) / _viewportSize.height;
   }
 
   /// P9: mirrors [_syncSketchPlaneSurfaceNode] for the grid - additionally
@@ -4676,7 +4687,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
 
   /// How far apart the grid's lines are at this zoom. Where that can't be told (the plane isn't under the centre of the view) it stays as it is.
   double _sketchGridSpacing(SketchPlaneBasis basis, double halfExtent) => sketchGridSpacingFor(
-        _viewportSize.isEmpty ? double.nan : _sketchGridUnitsPerPixel(basis),
+        _viewportSize.isEmpty ? double.nan : _sketchGridUnitsPerPixel(basis, halfExtent),
         halfExtent,
         otherwise: _sketchGridKey?.$2 ?? 10,
       );
@@ -5535,7 +5546,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         planeDistance: planeDistances.isEmpty ? null : planeDistances.reduce(math.min),
       );
       if (outcome == OrbitTapOutcome.setPivot) {
-        setState(() => _touchPivot = pivotHit!.point);
+        setRotationPivot(pivotHit!.point, on: pivotHit.bodyId);
         return;
       }
     }
@@ -6347,12 +6358,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       if (basis == null) return null;
       final localRay = _toLocalRay(ray);
       final planeHit = hitTestSketchPlane(vm.Ray.originDirection(localRay.origin, localRay.direction.normalized()), basis);
-      return planeHit == null ? null : (point: pointAtRayDistance(ray, planeHit.$2), distance: planeHit.$2);
+      return planeHit == null ? null : (point: pointAtRayDistance(ray, planeHit.$2), distance: planeHit.$2, bodyId: null);
     }
     // The local and world rays trace the same line at the same speed (see
     // [_toLocalRay]), so every hit's rayT is read along the world ray. rayT
     // is a distance, so not `ray.at` - see [pointAtRayDistance].
-    return nearestPivotHit(ray, hits.map((h) => h.rayT));
+    final pivot = nearestPivotHit(ray, hits.map((h) => h.rayT));
+    return pivot == null || meshHit == null || meshHit.rayT != pivot.distance
+        ? pivot
+        : (point: pivot.point, distance: pivot.distance, bodyId: meshHit.entity.bodyId);
   }
 
   /// Item 2: "Drag moves cursor relatively (sensitivity-scaled, not 1:1);

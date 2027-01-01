@@ -24,13 +24,14 @@ void main() {
     expect(ids(true), ['member']);
   });
 
-  test('a shown body is gone when no list has it any more', () {
-    bool gone(List<String> bodies, List<String> now, List<String> before) =>
-        previewsGone(bodies: [for (final id in bodies) body(id)], previews: [for (final id in now) body(id)], before: [for (final id in before) body(id)]);
-    expect(gone([], [], ['m']), isTrue, reason: 'cancelled');
-    expect(gone([], ['n'], ['m', 'n']), isTrue);
-    expect(gone([], ['m', 'n'], ['m']), isFalse);
-    expect(gone(['m'], [], ['m']), isFalse, reason: 'Done: it is a body of the part now');
+  test('a shown body is gone when no list has it any more, whatever became of the others', () {
+    bool gone(String? id, List<String> bodies, List<String> now, List<String> before) => previewGone(id,
+        bodies: [for (final id in bodies) body(id)], previews: [for (final id in now) body(id)], before: [for (final id in before) body(id)]);
+    expect(gone('m', [], [], ['m']), isTrue, reason: 'cancelled');
+    expect(gone('m', [], ['n'], ['m', 'n']), isTrue, reason: 'taken out');
+    expect(gone('n', [], ['n'], ['m', 'n']), isFalse, reason: 'another one was');
+    expect(gone('m', ['m'], [], ['m']), isFalse, reason: 'Done: it is a body of the part now');
+    expect(gone(null, [], [], ['m']), isFalse);
   });
 
   group('resolveOrbitTap (the decision, as a pure function)', () {

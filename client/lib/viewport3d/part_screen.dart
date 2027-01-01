@@ -16358,6 +16358,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
   }
 
+  void _sayOrientationNotOpened(String why) {
+    if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text("The sketch's orientation can't be changed: $why")));
+  }
+
   /// Sketcher-roadmap feedback round: reopens the orientation confirm step
   /// for an *existing* Sketch Feature, from its long-press context menu
   /// entry - the 2D-only hamburger-menu sheet this used to be the only way
@@ -16371,6 +16375,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// already makes - unlike a brand new Sketch, this Feature already has
   /// real content, so Cancel must never delete it (see
   /// [_cancelPendingOrientation]'s own doc comment).
+  ///
+  /// Where that flip / rotation or the plane can't be had it does not open, and says so.
   Future<void> _redefineSketchOrientation(FeatureDto feature) async {
     if (_busy) return;
     final planeFeatureId = feature.planeFeatureId;
@@ -16380,13 +16386,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _SketchOrientation? orientation;
     if (planeFeatureId != null) {
       rawBasis = _customPlaneBasis(planeFeatureId);
-      if (rawBasis == null || feature.sketchId == null) return;
+      if (rawBasis == null || feature.sketchId == null) {
+        _sayOrientationNotOpened('its plane could not be found');
+        return;
+      }
       try {
         final sketch = await _sketchApi.getSketch(feature.sketchId!);
         currentFlip = sketch.flip;
         currentRotation = sketch.rotationQuarterTurns;
       } catch (_) {
-        return; // Not guessed: Cancel would store the guess.
+        // Not guessed: Cancel would store the guess.
+        _sayOrientationNotOpened('it could not be loaded. Try again');
+        return;
       }
     } else {
       orientation = await _planeOfFeature(feature);

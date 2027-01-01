@@ -5187,6 +5187,6 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Where three or four members meet, a **mitre of two that the others run into** is offered (`options.py`, `_mitres_of_two`), in the app and VR. A choice for two takes the place of one for all.
 - The view turns about the members of an open fabrication: a tap in Orbit mode, a middle drag, and "Rotate About Here" in the right-click menu.
 - **Place and turn** in the Fabrication panel opens the card of the members there are. A lone member had no joint to tap, so its card was hard to find.
-- The 3D sketcher's grid spacing follows the zoom (0.2, 0.5, 1, 2, 5, 10, 20 mm ...), lines at least 8 px apart and at most 500 to a side.
+- The 3D sketcher's grid spacing follows the zoom (0.2, 0.5, 1, 2, 5, 10, 20 mm ...), lines 8 px or more apart and at most 500 to a side.
 - Joints between two fabrications are planned, not built: `docs/fabrications-trim-worker-briefs.md`.
 - Open: none of it was seen on a phone, a desktop with a graphics card or a headset.

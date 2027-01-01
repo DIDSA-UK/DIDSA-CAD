@@ -1661,14 +1661,23 @@ Iterable<vm.Vector3> sketchGeometryExtentPoints(SketchGeometry3D geometry) sync*
 /// How far apart the grid's lines are, mm, at a scale of [unitsPerPixel] mm
 /// per screen pixel on a grid of [halfExtent]: the smallest of ... 0.5, 1, 2,
 /// 5, 10, 20, 50 ... that keeps them [sketchGridMinPixels] apart and no more
-/// than [sketchGridMaxLines] to a side. [otherwise] goes in its place where
-/// the scale is not known.
+/// than [sketchGridMaxLines] to a side. Zoomed far out they come closer: a grid
+/// always keeps about ten. [otherwise] goes in its place where the scale is not
+/// known.
 double sketchGridSpacingFor(double unitsPerPixel, double halfExtent, {required double otherwise}) {
   final known = unitsPerPixel.isFinite && unitsPerPixel > 0;
-  final least = math.max(known ? unitsPerPixel * sketchGridMinPixels : otherwise, 2 * halfExtent / sketchGridMaxLines);
+  final least = (known ? unitsPerPixel * sketchGridMinPixels : otherwise)
+      .clamp(2 * halfExtent / sketchGridMaxLines, halfExtent / 5);
   final decade = math.pow(10, (math.log(least) / math.ln10).floor()).toDouble();
   // The allowance keeps a spacing that fits exactly from being passed over through rounding.
   return [1, 2, 5].map((m) => m * decade).firstWhere((s) => s >= least * (1 - 1e-9), orElse: () => 10 * decade);
+}
+
+/// The point of the grid's square (half-width [halfExtent]) nearest to
+/// [point], which is on the plane.
+vm.Vector3 sketchGridNearestPoint(SketchPlaneBasis basis, vm.Vector3 point, double halfExtent) {
+  final (x, y) = worldPointToSketch(basis, point);
+  return sketchPointToWorld(basis, x.clamp(-halfExtent, halfExtent), y.clamp(-halfExtent, halfExtent));
 }
 
 /// The offsets from the centre, in `[-extent, extent]`, of every grid line
