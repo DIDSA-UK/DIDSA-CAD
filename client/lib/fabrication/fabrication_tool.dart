@@ -41,6 +41,7 @@ class FabricationTool extends ChangeNotifier {
     required this.onTaken,
     required this.findMade,
     required this.delete,
+    this.firstLeft,
     String Function()? newId,
   }) : newId = newId ?? const Uuid().v4;
 
@@ -58,6 +59,14 @@ class FabricationTool extends ChangeNotifier {
 
   /// False when the user would not have it: something else is built on the frame, and would go too.
   final Future<bool> Function(String partId, String featureId) delete;
+
+  /// The first of these features that the part still has. A frame that has to be made again goes before it: edges go by their number, and
+  /// what comes after the frame may have changed the numbers.
+  final Future<String?> Function(String partId, List<String> featureIds)? firstLeft;
+
+  /// The features that came after the frame when it was opened.
+  List<String> _after = const [];
+  String? _insertBefore;
 
   String? _partId;
   bool get active => _partId != null;
@@ -120,8 +129,9 @@ class FabricationTool extends ChangeNotifier {
   bool get working => _run != null;
   int _opened = 0;
 
-  void open(String partId, SectionChoice section, {FabricationAnswer? edit}) {
+  void open(String partId, SectionChoice section, {FabricationAnswer? edit, List<String> after = const []}) {
     close();
+    _after = after;
     _partId = partId;
     this.section = section;
     if (edit != null) {
@@ -148,6 +158,8 @@ class FabricationTool extends ChangeNotifier {
     error = hint = null;
     canRetry = closing = _cancelling = _unsure = false;
     _sentIds = {};
+    _after = const [];
+    _insertBefore = null;
   }
 
   bool _disposed = false;
@@ -276,7 +288,7 @@ class FabricationTool extends ChangeNotifier {
     final id = featureId;
     if (id == null) {
       _sentIds = {..._sentIds, for (final s in sent.sources) s.id};
-      final made = await api.create(partId, sent);
+      final made = await api.create(partId, sent, insertBefore: _insertBefore);
       if (opened != _opened) return;
       _take(made);
       onMade(made.id);
@@ -287,6 +299,9 @@ class FabricationTool extends ChangeNotifier {
       } on ApiException catch (e) {
         if (e.statusCode != 404 || opened != _opened) rethrow;
         // Deleted meanwhile, on another device: the user goes on with it here, so it is made again.
+        final before = _after.isEmpty ? null : await firstLeft?.call(partId, _after);
+        if (opened != _opened) return;
+        _insertBefore = before;
         featureId = null;
         _unsure = false;
         if (_cancelling) return; // After Cancel it stays as the other device left it.
@@ -349,7 +364,7 @@ class FabricationTool extends ChangeNotifier {
     final ids = {for (final s in bad) s.id};
     FabricationState without(FabricationState state) => ids.fold(state, (left, id) => left.withoutSource(id));
     // A frame that another device deleted is being made again: the server has none to go back to, and what it took last may be what it refuses now.
-    final again = _before != null && featureId == null;
+    final again = featureId == null && !_accepted.isEmpty;
     if (again && named.isEmpty && sent == _accepted) {
       canRetry = true;
       return;

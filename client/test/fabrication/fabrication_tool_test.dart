@@ -19,7 +19,11 @@ FrameLine _line(String id) => FrameLine.ofSketch(sketchFeatureId: 'sk', lineId: 
 class _Bench {
   _Bench() {
     tool = FabricationTool(
-      api: FabricationApi(httpClient: MockClient((r) async => (await server.handle(r))!)),
+      api: FabricationApi(httpClient: MockClient((r) async {
+        if (r.method == 'POST') places.add(r.url.queryParameters['insert_before']);
+        return (await server.handle(r))!;
+      })),
+      firstLeft: (_, ids) async => ids.where((id) => id != 'gone').firstOrNull,
       onMade: made.add,
       onTaken: () async => drawn++,
       findMade: (_, ids) async {
@@ -43,6 +47,9 @@ class _Bench {
 
   final FakeFabrications server = FakeFabrications();
   final List<String> made = [], deleted = [];
+
+  /// Before which feature each frame was made.
+  final List<String?> places = [];
   bool noDelete = false, agreed = true;
   int drawn = 0, _ids = 0;
   late final FabricationTool tool;
@@ -466,7 +473,7 @@ void main() {
         b.tap('a');
         await b.tool.finish();
         final was = FabricationAnswer(b.server.feature('frame-1'));
-        b.tool.open('p', _tube, edit: was);
+        b.tool.open('p', _tube, edit: was, after: ['gone', 'fillet', 'hole']);
         b.server.frames.clear();
       });
 
@@ -476,6 +483,7 @@ void main() {
         expect(b.tool.error, isNull);
         expect(b.server.frames.keys, [isNot('frame-1')]);
         expect(b.stored, ['a', 'b']);
+        expect(b.places, [null, 'fillet'], reason: 'where it was');
         expect(b.made.last, b.tool.featureId);
         expect(await b.tool.finish(), isTrue);
       });
@@ -504,6 +512,25 @@ void main() {
         await b.tool.settled();
         expect(b.stored, ['b']);
         expect(b.tool.error, isNotNull);
+      });
+
+      test('is not asked for again for ever when it was made just now, and its sketch is gone too', () async {
+        b.tool.open('p', _tube);
+        b.tool.change(b.tool.state.withWholeSketch((featureId: 'sk', sketchId: null), _tube, b.tool.newId));
+        await b.tool.settled();
+        b.server.frames.clear();
+        final whole = b.tool.state.sources.single.id;
+        var asked = 0;
+        b.server.before = (call) async {
+          if (!call.startsWith('create')) return null;
+          if (++asked > 9) throw http.ClientException('this would go on for ever');
+          return json({'detail': {'type': 'line_missing', 'source_id': whole}}, 422);
+        };
+        b.tool.change(b.tool.state.withGap(2));
+        await b.tool.settled();
+        expect(asked, 1);
+        expect(b.tool.state.isEmpty, isTrue);
+        expect(await b.tool.finish(), isTrue);
       });
 
       test('stays open when it is refused altogether', () async {
