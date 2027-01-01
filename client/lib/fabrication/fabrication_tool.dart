@@ -281,7 +281,17 @@ class FabricationTool extends ChangeNotifier {
       _take(made);
       onMade(made.id);
     } else {
-      final changed = await api.putState(partId, id, sent);
+      final FabricationAnswer changed;
+      try {
+        changed = await api.putState(partId, id, sent);
+      } on ApiException catch (e) {
+        if (e.statusCode != 404 || opened != _opened) rethrow;
+        // Deleted meanwhile, on another device: the user goes on with it here, so it is made again.
+        featureId = null;
+        _unsure = false;
+        if (_cancelling) return; // After Cancel it stays as the other device left it.
+        return _send(sent);
+      }
       if (opened != _opened) return;
       _take(changed);
     }
@@ -337,8 +347,15 @@ class FabricationTool extends ChangeNotifier {
     final named = sent.sources.where((s) => s.id == refused.sourceId).toList();
     final bad = named.isNotEmpty ? named : [for (final s in sent.sources) if (!taken.contains(s.id)) s];
     final ids = {for (final s in bad) s.id};
-    if (bad.isNotEmpty && !bad.any((s) => s.isWholeSketch)) {
-      FabricationState without(FabricationState state) => ids.fold(state, (left, id) => left.withoutSource(id));
+    FabricationState without(FabricationState state) => ids.fold(state, (left, id) => left.withoutSource(id));
+    // A frame that another device deleted is being made again: the server has none to go back to, and what it took last may be what it refuses now.
+    final again = _before != null && featureId == null;
+    if (again && named.isEmpty && sent == _accepted) {
+      canRetry = true;
+      return;
+    }
+    if (again && named.isNotEmpty) _accepted = without(_accepted);
+    if (bad.isNotEmpty && (again && named.isNotEmpty || !bad.any((s) => s.isWholeSketch))) {
       _state = without(_state);
       for (final history in [_undo, _redo]) {
         for (var i = 0; i < history.length; i++) {
@@ -406,10 +423,16 @@ class FabricationTool extends ChangeNotifier {
     final partId = _partId!;
     final before = _before;
     final done = await _tried(() async {
+      if (featureId == null && _unsure) await _lookForMade(partId);
       if (before != null) {
-        if (_accepted != before || _unsure) _take(await api.putState(partId, featureId!, before));
+        if (featureId case final id? when _accepted != before || _unsure) {
+          try {
+            _take(await api.putState(partId, id, before));
+          } on ApiException catch (e) {
+            if (e.statusCode != 404) rethrow; // Deleted on another device: then it stays so.
+          }
+        }
       } else {
-        if (featureId == null && _unsure) await _lookForMade(partId);
         if (featureId case final id?) return _deleted(id);
       }
       return true;

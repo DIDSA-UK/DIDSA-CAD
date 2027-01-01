@@ -600,6 +600,41 @@ void main() {
     expect(_key('start-fab'), findsOneWidget);
   });
 
+  testWidgets('another tool takes the place of the cut list, with its own taps', (tester) async {
+    server.apiFeatures = ['sketch_3d', 'fabrications', 'cut_list'];
+    final h = await begin(tester);
+    await press(h, 'fabrication-whole-sketch');
+    await press(h, 'fabrication-done');
+    final usual = h.viewport.selectionFilter;
+    Future<void> evaluate(String tile) async {
+      await h.start();
+      await press(h, 'ribbon-tab-evaluate');
+      await press(h, 'start-tile-$tile');
+    }
+
+    await evaluate('Cut list');
+    await h.until(() => _key('cut-item-1').evaluate().isNotEmpty);
+    expect(h.viewport.selectionFilter, isNot(usual));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await h.settle();
+    expect(h.viewport.selectionFilter, usual);
+    await evaluate('Measure');
+    final measuring = h.viewport.selectionFilter;
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await h.settle();
+    // On a wide screen the ribbon stays in reach while the list is open.
+    await evaluate('Cut list');
+    await h.until(() => _key('cut-item-1').evaluate().isNotEmpty);
+    await h.onDesktop();
+    if (_key('ribbon-Measure').evaluate().isEmpty) await press(h, 'ribbon-tab-evaluate');
+    await press(h, 'ribbon-Measure');
+    expect(_key('cut-list-panel'), findsNothing);
+    expect(h.viewport.selectionFilter, measuring);
+    final face = SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'frame-1#${id('b')}', id: 1);
+    await h.pick(face);
+    expect(h.viewport.selectedEntities, {face});
+  });
+
   testWidgets('the gap of the whole frame', (tester) async {
     withCorners();
     final h = await begin(tester);

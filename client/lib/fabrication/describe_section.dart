@@ -211,14 +211,20 @@ class _DescribeState extends State<_Describe> {
     _transcript
       ..add(message)
       ..add(AiChatMessage(role: AiMessageRole.assistant, text: reply));
+    if (_words.text.trim() case final words when words.isNotEmpty) _said.add(words);
     _words.clear();
     await _read(reply);
   }
 
   // --- An AI elsewhere ---
 
+  /// What the user wrote to the AI set up in the app: another one knows nothing of that conversation.
+  final List<String> _said = [];
+
+  String get _request => [..._said, _words.text.trim()].where((s) => s.isNotEmpty).join('\n');
+
   String get _package => '$sectionDrawingPrompt\n## The request\n\n'
-      '${_words.text.trim().isEmpty ? 'Draw the section shown.' : _words.text.trim()}\n'
+      '${_request.isEmpty ? 'Draw the section shown.' : _request}\n'
       '${_files.isEmpty ? '' : '\nThe picture or data sheet goes with this message.\n'}';
 
   Future<void> _copy(String text, String said) async {
@@ -421,7 +427,7 @@ class _DescribeState extends State<_Describe> {
                   children: [
                     FilledButton.tonal(
                       key: const ValueKey('describe-copy'),
-                      onPressed: idle && _anything
+                      onPressed: idle && (_anything || _said.isNotEmpty)
                           ? () {
                               _sentByHand = _words.text.trim();
                               unawaited(_copy(
@@ -436,7 +442,7 @@ class _DescribeState extends State<_Describe> {
                     if (canSharePrintFiles)
                       TextButton(
                         key: const ValueKey('describe-share'),
-                        onPressed: idle && _anything ? () => unawaited(_share()) : null,
+                        onPressed: idle && (_anything || _said.isNotEmpty) ? () => unawaited(_share()) : null,
                         child: const Text('Share'),
                       ),
                   ],

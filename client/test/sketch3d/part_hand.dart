@@ -2,6 +2,7 @@ import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/api/fabrication_api.dart';
 import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/api/sketch_api_client.dart';
+import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
 import 'package:didsa_cad_client/viewport3d/part_screen.dart';
 import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
@@ -15,6 +16,7 @@ class PartHand {
   PartHand(this.tester);
 
   final WidgetTester tester;
+  final LayoutModeController _layout = LayoutModeController(preference: LayoutPreference.phone);
 
   /// On [client]'s server; a new part unless [partId] is there already.
   Future<void> open(http.Client client, {String? partId}) async {
@@ -22,6 +24,7 @@ class PartHand {
     tester.view.physicalSize = const Size(800, 900);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
+      builder: (_, child) => LayoutModeScope(controller: _layout, child: child!),
       home: PartScreen(
         initialPartId: partId,
         documentApi: DocumentApiClient(httpClient: client),
@@ -30,6 +33,13 @@ class PartHand {
         fabricationApiFactory: () => FabricationApi(httpClient: client),
       ),
     ));
+    await settle();
+  }
+
+  /// From here on the screen is a desktop's, with its ribbon.
+  Future<void> onDesktop() async {
+    tester.view.physicalSize = const Size(1700, 900);
+    _layout.preference = LayoutPreference.desktop;
     await settle();
   }
 

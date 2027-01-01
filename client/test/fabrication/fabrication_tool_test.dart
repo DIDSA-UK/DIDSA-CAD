@@ -460,6 +460,69 @@ void main() {
       expect(b.tool.error, isNull);
     });
 
+    group('a frame that another device deleted while it is open here', () {
+      setUp(() async {
+        b.tool.open('p', _tube);
+        b.tap('a');
+        await b.tool.finish();
+        final was = FabricationAnswer(b.server.feature('frame-1'));
+        b.tool.open('p', _tube, edit: was);
+        b.server.frames.clear();
+      });
+
+      test('is made again by the next change', () async {
+        b.tap('b');
+        await b.tool.settled();
+        expect(b.tool.error, isNull);
+        expect(b.server.frames.keys, [isNot('frame-1')]);
+        expect(b.stored, ['a', 'b']);
+        expect(b.made.last, b.tool.featureId);
+        expect(await b.tool.finish(), isTrue);
+      });
+
+      test('stays away after Cancel', () async {
+        b.server.before = (_) async => http.Response('{"detail": "down"}', 500);
+        b.tap('b');
+        await b.tool.settled();
+        b.server.before = null;
+        expect(await b.tool.cancel(), isTrue);
+        expect(b.server.frames, isEmpty);
+      });
+
+      test('is put back by Cancel when making it again was done but not answered', () async {
+        b.server.after = (call) async => call.startsWith('create') ? throw http.ClientException('gone') : null;
+        b.tap('b');
+        await b.tool.settled();
+        b.server.after = null;
+        expect(await b.tool.cancel(), isTrue);
+        expect(b.stored, ['a']);
+      });
+
+      test('is made again without the line that is gone with it', () async {
+        b.server.before = (call) async => call == 'create 2' ? json({'detail': {'type': 'line_missing', 'source_id': 'src-1'}}, 422) : null;
+        b.tap('b');
+        await b.tool.settled();
+        expect(b.stored, ['b']);
+        expect(b.tool.error, isNotNull);
+      });
+
+      test('stays open when it is refused altogether', () async {
+        var asked = 0;
+        b.server.before = (call) async {
+          if (!call.startsWith('create')) return null;
+          if (++asked > 9) throw http.ClientException('this would go on for ever');
+          return json({'detail': {'type': 'fabrication_failed'}}, 422);
+        };
+        b.tap('b');
+        await b.tool.settled();
+        expect((asked, b.tool.canRetry), (2, true));
+        expect(b.wanted, ['a']);
+        expect(await b.tool.finish(), isFalse);
+        expect(await b.tool.cancel(), isTrue);
+        expect(b.server.frames, isEmpty);
+      });
+    });
+
     test('a frame that was made but never answered is not made twice', () async {
       b.tool.open('p', _tube);
       b.server.after = (_) async => throw http.ClientException('gone');

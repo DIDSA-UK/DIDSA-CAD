@@ -495,6 +495,25 @@ void main() {
       expect(kept!.aiUnchecked, isTrue);
     });
 
+    testWidgets('another AI gets all that was said to the first one', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await openDialog(tester, _Ai(['How thick is it?', 'I can not draw that.']));
+      await ask(tester, '100 x 50 channel');
+      await ask(tester, '4 mm wall');
+      await tap(tester, 'describe-handoff');
+      await tap(tester, 'describe-copy');
+      expect(copied, contains('100 x 50 channel\n4 mm wall'));
+      await tester.enterText(_key('describe-words'), 'sharp corners');
+      await tester.pump();
+      await tap(tester, 'describe-copy');
+      expect(copied, contains('100 x 50 channel\n4 mm wall\nsharp corners'));
+    });
+
     testWidgets('from the sheet: the kept section is chosen there', (tester) async {
       sectionAiProviderForTest = _Ai([_answer]);
       await openSheet(tester);

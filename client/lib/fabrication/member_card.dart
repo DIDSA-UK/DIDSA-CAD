@@ -150,7 +150,15 @@ class _MemberCardState extends State<MemberCard> {
 
   void _mirror(bool on) => _change((was, _, first) => first.mirror == on ? was : was.withMirror(!was.mirror));
 
-  void _place(Object anchor, vm.Vector2 shift, {Object? step}) => _change((was, against, first) {
+  void _place(Object anchor, vm.Vector2 shift) => _placeEach((_) => (anchor, shift));
+
+  /// Each member keeps its own anchor, and its shift the other way.
+  void _shiftAcross(double mm) => _placeEach((first) => (first.anchor, vm.Vector2(mm, first.shift.y)), step: 'shift-x');
+  void _shiftUp(double mm) => _placeEach((first) => (first.anchor, vm.Vector2(first.shift.x, mm)), step: 'shift-y');
+
+  /// [place] is given what is chosen for the first line of a piece.
+  void _placeEach((Object, vm.Vector2) Function(MemberChoice first) place, {Object? step}) => _change((was, against, first) {
+        final (anchor, shift) = place(first);
         // Seen along the piece, left and right of a line that runs the other way have changed over, unless its section is mirrored for that.
         final over = against && was.mirror == first.mirror;
         if (!over) return was.withPlace(anchor, shift);
@@ -307,14 +315,14 @@ class _MemberCardState extends State<MemberCard> {
             label: 'Shift across',
             value: choice.shift.x,
             width: 130,
-            onChanged: open ? (v) => _place(choice.anchor, vm.Vector2(v!, choice.shift.y), step: 'shift-x') : null,
+            onChanged: open ? (v) => _shiftAcross(v!) : null,
           ),
           NumberBox(
             key: const ValueKey('member-shift-y'),
             label: 'Shift up',
             value: choice.shift.y,
             width: 130,
-            onChanged: open ? (v) => _place(choice.anchor, vm.Vector2(choice.shift.x, v!), step: 'shift-y') : null,
+            onChanged: open ? (v) => _shiftUp(v!) : null,
           ),
         ]),
         const SizedBox(height: 6),
