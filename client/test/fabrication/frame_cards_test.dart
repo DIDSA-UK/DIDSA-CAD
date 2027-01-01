@@ -55,6 +55,7 @@ void main() {
       onMade: (_) {},
       onTaken: () async {},
       findMade: (_, __) async => null,
+      isThere: (_, id) async => server.frames.containsKey(id),
       delete: (_, __) async => true,
       newId: () => 'src-${++n}',
     );

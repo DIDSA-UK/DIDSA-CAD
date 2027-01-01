@@ -22667,6 +22667,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (f.fabrication case final frame? when frame.state.sources.any((s) => sourceIds.contains(s.id))) frame,
     ].firstOrNull,
     delete: _deleteFabrication,
+    isThere: (partId, id) async => (await _api.listFeatures(partId)).any((f) => f.id == id),
   );
 
   late final CutListModel _cutList = CutListModel(() => _fabricationApi);
