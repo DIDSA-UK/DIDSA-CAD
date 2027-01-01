@@ -19,11 +19,7 @@ FrameLine _line(String id) => FrameLine.ofSketch(sketchFeatureId: 'sk', lineId: 
 class _Bench {
   _Bench() {
     tool = FabricationTool(
-      api: FabricationApi(httpClient: MockClient((r) async {
-        if (r.method == 'POST') places.add(r.url.queryParameters['insert_before']);
-        return (await server.handle(r))!;
-      })),
-      firstLeft: (_, ids) async => ids.where((id) => id != 'gone').firstOrNull,
+      api: FabricationApi(httpClient: MockClient((r) async => (await server.handle(r))!)),
       onMade: made.add,
       onTaken: () async => drawn++,
       findMade: (_, ids) async {
@@ -47,9 +43,6 @@ class _Bench {
 
   final FakeFabrications server = FakeFabrications();
   final List<String> made = [], deleted = [];
-
-  /// Before which feature each frame was made.
-  final List<String?> places = [];
   bool noDelete = false, agreed = true;
   int drawn = 0, _ids = 0;
   late final FabricationTool tool;
@@ -467,87 +460,36 @@ void main() {
       expect(b.tool.error, isNull);
     });
 
-    group('a frame that another device deleted while it is open here', () {
-      setUp(() async {
-        b.tool.open('p', _tube);
-        b.tap('a');
-        await b.tool.finish();
-        final was = FabricationAnswer(b.server.feature('frame-1'));
-        b.tool.open('p', _tube, edit: was, after: ['gone', 'fillet', 'hole']);
-        b.server.frames.clear();
-      });
-
-      test('is made again by the next change', () async {
-        b.tap('b');
-        await b.tool.settled();
-        expect(b.tool.error, isNull);
-        expect(b.server.frames.keys, [isNot('frame-1')]);
-        expect(b.stored, ['a', 'b']);
-        expect(b.places, [null, 'fillet'], reason: 'where it was');
-        expect(b.made.last, b.tool.featureId);
-        expect(await b.tool.finish(), isTrue);
-      });
-
-      test('stays away after Cancel', () async {
-        b.server.before = (_) async => http.Response('{"detail": "down"}', 500);
-        b.tap('b');
-        await b.tool.settled();
-        b.server.before = null;
-        expect(await b.tool.cancel(), isTrue);
-        expect(b.server.frames, isEmpty);
-      });
-
-      test('is put back by Cancel when making it again was done but not answered', () async {
-        b.server.after = (call) async => call.startsWith('create') ? throw http.ClientException('gone') : null;
-        b.tap('b');
-        await b.tool.settled();
-        b.server.after = null;
-        expect(await b.tool.cancel(), isTrue);
-        expect(b.stored, ['a']);
-      });
-
-      test('is made again without the line that is gone with it', () async {
-        b.server.before = (call) async => call == 'create 2' ? json({'detail': {'type': 'line_missing', 'source_id': 'src-1'}}, 422) : null;
-        b.tap('b');
-        await b.tool.settled();
-        expect(b.stored, ['b']);
-        expect(b.tool.error, isNotNull);
-      });
-
-      test('is not asked for again for ever when it was made just now, and its sketch is gone too', () async {
-        b.tool.open('p', _tube);
-        b.tool.change(b.tool.state.withWholeSketch((featureId: 'sk', sketchId: null), _tube, b.tool.newId));
-        await b.tool.settled();
-        b.server.frames.clear();
-        final whole = b.tool.state.sources.single.id;
-        var asked = 0;
-        b.server.before = (call) async {
-          if (!call.startsWith('create')) return null;
-          if (++asked > 9) throw http.ClientException('this would go on for ever');
-          return json({'detail': {'type': 'line_missing', 'source_id': whole}}, 422);
-        };
-        b.tool.change(b.tool.state.withGap(2));
-        await b.tool.settled();
-        expect(asked, 1);
-        expect(b.tool.state.isEmpty, isTrue);
-        expect(await b.tool.finish(), isTrue);
-      });
-
-      test('stays open when it is refused altogether', () async {
-        var asked = 0;
-        b.server.before = (call) async {
-          if (!call.startsWith('create')) return null;
-          if (++asked > 9) throw http.ClientException('this would go on for ever');
-          return json({'detail': {'type': 'fabrication_failed'}}, 422);
-        };
-        b.tap('b');
-        await b.tool.settled();
-        expect((asked, b.tool.canRetry), (2, true));
-        expect(b.wanted, ['a']);
-        expect(await b.tool.finish(), isFalse);
-        expect(await b.tool.cancel(), isTrue);
-        expect(b.server.frames, isEmpty);
-      });
+    test('a frame that another device deleted while it is open here stays away: Done and Cancel close it', () async {
+      for (final isNew in [true, false]) {
+        for (final how in ['Done', 'Cancel']) {
+          // Whether Done or Cancel is the first to hear of it.
+          for (final first in [true, false]) {
+            final reason = '$how, new: $isNew, first: $first';
+            b = _Bench()..tool.open('p', _tube);
+            b.tap('a');
+            await b.tool.settled();
+            if (!isNew) {
+              await b.tool.finish();
+              b.tool.open('p', _tube, edit: FabricationAnswer(b.server.feature('frame-1')));
+            }
+            b.server.frames.clear();
+            if (first) b.server.before = (_) async => throw http.ClientException('gone');
+            b.tap('b');
+            await b.tool.settled();
+            b.server.before = null;
+            if (!first) {
+              expect(b.tool.error, contains('deleted on another device'), reason: reason);
+              expect((b.tool.canRetry, b.tool.canUndo, b.tool.unsent), (false, false, false), reason: reason);
+              b.tap('c');
+              expect(b.wanted, ['a', 'b'], reason: reason);
+            }
+            expect(await (how == 'Done' ? b.tool.finish() : b.tool.cancel()), isTrue, reason: reason);
+            expect(b.server.frames, isEmpty, reason: reason);
+            expect(b.server.calls.where((c) => c.startsWith('create')), hasLength(1), reason: reason);
+          }
+        }
+      }
     });
 
     test('a frame that was made but never answered is not made twice', () async {

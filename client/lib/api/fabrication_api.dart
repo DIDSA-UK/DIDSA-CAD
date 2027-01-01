@@ -103,9 +103,8 @@ class FabricationApi {
 
   static FabricationAnswer _answer(Object? body) => FabricationAnswer(body as Map<String, dynamic>);
 
-  /// [insertBefore]: the feature it goes before, if not at the end.
-  Future<FabricationAnswer> create(String partId, FabricationState state, {String? insertBefore}) =>
-      _send(() => _http.post(_uri(partId).replace(queryParameters: insertBefore == null ? null : {'insert_before': insertBefore}), headers: _headers, body: jsonEncode({'state': state.json})), _answer);
+  Future<FabricationAnswer> create(String partId, FabricationState state) =>
+      _send(() => _http.post(_uri(partId), headers: _headers, body: jsonEncode({'state': state.json})), _answer);
 
   Future<FabricationAnswer> get(String partId, String featureId) =>
       _send(() => _http.get(_uri(partId, _feature(featureId)), headers: _headers), _answer);

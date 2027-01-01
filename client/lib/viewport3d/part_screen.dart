@@ -22667,10 +22667,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (f.fabrication case final frame? when frame.state.sources.any((s) => sourceIds.contains(s.id))) frame,
     ].firstOrNull,
     delete: _deleteFabrication,
-    firstLeft: (partId, ids) async {
-      final left = {for (final f in await _api.listFeatures(partId)) f.id};
-      return ids.where(left.contains).firstOrNull;
-    },
   );
 
   late final CutListModel _cutList = CutListModel(() => _fabricationApi);
@@ -22785,8 +22781,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _featureTreeVisible = false;
       _selectionFilterOverrides.push(_fabricationSelectionFilter);
       _fabricationBodies = const [];
-      final at = edit == null ? -1 : _features.indexWhere((f) => f.id == edit.id);
-      _fabrication.open(_focusPartId, section, edit: edit, after: at < 0 ? const [] : [for (final f in _features.skip(at + 1)) f.id]);
+      _fabrication.open(_focusPartId, section, edit: edit);
       // Hidden sketches show while lines are picked.
       _refreshVisibilityDisplay();
       _selectedEntities = _frameLines.entitiesOf(_fabrication.state);
@@ -23194,6 +23189,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _leaveFabrication() async {
+    if (_fabrication.deleted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The frame was deleted on another device, and is gone.')));
+    }
     await _runGuarded(_refreshFeatures, marksDirty: false);
     if (!mounted) return;
     setState(() {
