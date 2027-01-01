@@ -1,5 +1,6 @@
 """Members, joints and pieces (`app.fabrication`): lengths and volumes by hand, and no two members in one place."""
 
+import itertools
 import math
 from dataclasses import replace
 
@@ -579,7 +580,8 @@ def test_a_gap_for_the_weld(section):
 def test_the_joints_that_are_possible_at_a_corner():
     lines = table(SHS50)
     options = joint_options(lines, [], 0, ("leg1:b", "top12:a", "top41:b"))
-    assert [(option.kind, option.in_force) for option in options] == [("mitre", False), ("through", True), ("open", False)]
+    assert [(option.kind, option.in_force) for option in options] == [("mitre", False)] * 4 + [("through", True), ("open", False)]
+    assert [len(option.ends) for option in options] == [3, 2, 2, 2, 3, 3]
     for option in options:
         assert {name for name, _ in option.bodies} == {"leg1", "top12", "top41"}
         for _, shape in option.bodies:
@@ -598,6 +600,32 @@ def test_the_joints_that_are_possible_at_a_corner():
     assert [(option.kind, option.in_force) for option in onto][:1] == [("mitre", False)]
     assert {option.kind for option in onto} >= {"flat", "cope", "open"}
     assert joint_options(lines, [], 0, ("leg1:b", "gone:a")) == []
+
+
+@pytest.mark.parametrize("before", [[], "open", "through"])
+@pytest.mark.parametrize("section", [SHS50, CHS48])
+def test_two_mitred_and_the_third_run_into_them(section, before):
+    """What needs no end cap: whatever was chosen for the corner before, and with nothing left open."""
+    lines = sketch({"A": O, "B": (1000, 0, 0), "C": (0, 0, 800), "D": (0, -600, 0)}, {"one": "AB", "two": "AC", "leg": "DA"}, section)
+    ends = ("one:a", "two:a", "leg:b")
+    choices = [JointChoice(ends, before, ("one", "two", "leg") if before == "through" else None)] if before else []
+    pairs = [option for option in joint_options(lines, choices, 0, ends) if option.kind == "mitre" and len(option.ends) == 2]
+    assert {frozenset(option.ends) for option in pairs} == {frozenset(pair) for pair in itertools.combinations(ends, 2)}
+    frame = built(lines, [mitre("one:a", "two:a")])
+    made = by_id(frame)
+    assert not frame.notes and joint(frame, "one", "two", "leg").kind == "mitre"
+    assert made["one"].ends[0].cut == made["two"].ends[0].cut == "mitre"
+    assert made["one"].volume == approx(section.area * 1000) and made["two"].volume == approx(section.area * 800)
+    assert made["leg"].volume < section.area * 599  # cut back against them
+    (now,) = (option for option in joint_options(lines, [mitre("one:a", "two:a")], 0, ends) if option.in_force)
+    assert set(now.ends) == {"one:a", "two:a"}
+
+
+def test_only_a_pair_that_fits_is_offered_to_be_mitred():
+    points = {"A": O, "B": (1000, 0, 0), "C": (0, 0, 800), "D": (0, -600, 0)}
+    lines = sketch(points, {"one": "AB", "two": "AC"}, SHS50) + sketch(points, {"leg": "DA"}, SHS40)
+    options = joint_options(lines, [], 0, ("one:a", "two:a", "leg:b"))
+    assert [set(option.ends) for option in options if option.kind == "mitre" and len(option.ends) == 2] == [{"one:a", "two:a"}]
 
 
 def test_options_beside_a_bend_and_at_a_crossing():
@@ -788,8 +816,8 @@ def test_the_option_in_force_is_how_the_corner_is_made():
     for choice in (mitre("one:b", "two:a"), through("one:b", "two:a")):
         options = joint_options(lines, [choice], 0, ("one:b", "two:a", "leg:b"))
         (now,) = (option for option in options if option.in_force)
-        assert options[0] is now and now.kind == choice.kind and set(now.ends) == set(choice.ends)
-        assert all(len(option.ends) == 3 for option in options[1:])
+        assert now.kind == choice.kind and set(now.ends) == set(choice.ends)
+        assert (options[0] is now) == (choice.kind == "through")  # of two mitred there is an option anyway
     sharp = sketch({"A": (600, 0, 0), "B": O, "C": (600 * math.cos(0.26), 0, 600 * math.sin(0.26))}, {"one": "AB", "two": "BC"}, SHS50)
     (now,) = (option for option in joint_options(sharp, [], 0, ("one:b", "two:a")) if option.in_force)
     assert {note.code for note in now.notes} == {"sharp_corner"}

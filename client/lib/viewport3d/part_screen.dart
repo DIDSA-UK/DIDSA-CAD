@@ -12391,6 +12391,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The hidden created planes, for the viewport to ghost while selected ([PartViewport.hiddenCreatePlanes]).
   Map<String, ResolvedPlaneGeometry> _hiddenCreatePlaneGeometries = {};
 
+  /// Every created plane that resolves, hidden and rolled back ones too: what a Sketch lies on, whatever is drawn of it
+  /// ([_customPlaneBasis]).
+  Map<String, ResolvedPlaneGeometry> _allCreatePlaneGeometries = {};
+
   void _recomputeCreatePlaneGeometries() {
     final hidden = _viewportHiddenFeatureIds;
     final all = {
@@ -12408,6 +12412,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             extent: _planeExtentsSent[feature.id] ?? PlaneExtent.fromList(feature.extent) ?? const PlaneExtent.square(createPlaneSize),
           ),
     };
+    _allCreatePlaneGeometries = all;
     _createPlaneGeometries = {
       for (final entry in all.entries)
         if (!hidden.contains(entry.key)) entry.key: entry.value,
@@ -12515,8 +12520,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// a Sketch anchored to it (see `sketch_geometry_3d.dart`) - null if
   /// [feature] isn't a currently-resolvable `create_plane` Feature (a stale
   /// reference, or [_recomputeCreatePlaneGeometries] hasn't run yet).
+  /// Hidden or not: hiding a plane changes nothing for the Sketches on it.
   SketchPlaneBasis? _customPlaneBasis(String planeFeatureId) {
-    final geometry = _createPlaneGeometries[planeFeatureId];
+    final geometry = _allCreatePlaneGeometries[planeFeatureId];
     if (geometry == null) return null;
     return SketchPlaneBasis(
       origin: geometry.origin,
@@ -17080,9 +17086,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       at: at,
       isPerspective: _isPerspective,
       originHidden: _originHidden,
+      canRotateAbout: viewport.hasRotationPivotAt(at),
     );
     if (!mounted || action == null) return;
     switch (action) {
+      case ViewMenuAction.rotateAboutHere:
+        viewport.setRotationPivotAtGlobal(at);
       case ViewMenuAction.zoomToFit:
         viewport.zoomToFit();
       case ViewMenuAction.standardViews:
@@ -33081,35 +33090,39 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// still-hidden rollback siblings correctly stay excluded from this
   /// refresh regardless (the caller only calls [_endRollback], which
   /// refreshes again, once *this* method has already returned).
+  ///
+  /// A Part's Sketch is only ever drawn on its plane in the 3D view. Without [basis] there is no such view, and [SketchScreen] would show
+  /// the flat canvas of the standalone 2D Drawing tool instead, with no bodies: so it says what is wrong and does not open.
   Future<void> _openSketch(FeatureDto feature, {SketchPlaneBasis? basis}) async {
+    if (basis == null) {
+      final plane = feature.planeFeatureId == null ? null : _featureById(feature.planeFeatureId!);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(plane == null || _allCreatePlaneGeometries.containsKey(plane.id)
+            ? 'This sketch could not be loaded with its plane, so it was not opened. Try again'
+            : '${_surfaceFeatureDisplayName(plane)} has lost what it was made on. Edit the plane first, then open the sketch'),
+      ));
+      return;
+    }
     // Prompt A3: merges every Body's edges into one flat list - the ghost
     // outline doesn't care which Body an edge came from, only where it
     // projects onto the new Sketch's plane.
     final allEdgeSegments = [for (final body in _visibleBodies) ...edgeSegmentsFromMesh(body.mesh)];
-    final ghostSegments = basis != null
-        ? projectMeshEdgesOntoPlane(basis, allEdgeSegments)
-        : const <((double, double), (double, double))>[];
+    final ghostSegments = projectMeshEdgesOntoPlane(basis, allEdgeSegments);
     // Sketcher-roadmap Phase 4.3 v1: the ghost outline's own pick targets
     // for body-vertex dimensioning - see SketchController.
     // pickReferenceGhostVertex's own doc comment.
-    final ghostVertices = basis != null
-        ? [
-            for (final body in _visibleBodies)
-              ...projectMeshVerticesOntoPlane(basis, body.bodyId, body.mesh),
-          ]
-        : const <(String, int, double, double)>[];
+    final ghostVertices = [
+      for (final body in _visibleBodies) ...projectMeshVerticesOntoPlane(basis, body.bodyId, body.mesh),
+    ];
     // Sketcher-roadmap Phase 4.3 v2: the same ghost outline's own pick
     // targets for whole-body-edge dimensioning - see SketchController.
     // pickReferenceGhostEdge's own doc comment. Deliberately its own list
     // rather than reusing [ghostSegments] (Phase 4.1's plain, id-less
     // wireframe still drives the actual dashed-line rendering unchanged) -
     // this one only exists to carry (bodyId, edgeId) through to a tap.
-    final ghostEdges = basis != null
-        ? [
-            for (final body in _visibleBodies)
-              ...projectMeshEdgesOntoPlaneWithIds(basis, body.bodyId, body.mesh),
-          ]
-        : const <(String, int, (double, double), (double, double))>[];
+    final ghostEdges = [
+      for (final body in _visibleBodies) ...projectMeshEdgesOntoPlaneWithIds(basis, body.bodyId, body.mesh),
+    ];
 
     // Bug report 2026-11-18, part B: the sketcher shows the feature tree and follows this screen's visibility changes through
     // this object (see [_pingSketchSource]).

@@ -27,6 +27,7 @@ import 'package:didsa_cad_client/slicer/design_link.dart';
 import 'package:didsa_cad_client/slicer/incoming.dart';
 import 'package:didsa_cad_client/slicer/send_from_design.dart';
 import 'package:didsa_cad_client/slicer/slicer_screen.dart';
+import 'package:didsa_cad_client/sketch/sketch_canvas.dart';
 import 'package:didsa_cad_client/sketch/sketch_screen.dart';
 import 'package:didsa_cad_client/config.dart';
 import 'package:didsa_cad_client/storage/file_cache.dart';
@@ -4314,6 +4315,62 @@ void main() {
     expect(find.text('DIDSA-CAD Sketch'), findsOneWidget);
     expect(find.byType(SketchScreen), findsOneWidget, reason: 'one Sketch screen on the stack, not two');
     expect(tester.takeException(), isNull);
+  });
+
+  group('a sketch on a made plane opens on that plane in the 3D view, never on the 2D Drawing canvas', () {
+    Future<void> open(WidgetTester tester, {required bool resolves}) async {
+      final backend = _FakeDocumentBackend(
+        seedFeatures: [
+          {
+            'type': 'create_plane',
+            'id': 'plane-1',
+            'locked': false,
+            'produces': 'plane',
+            if (resolves) ...{
+              'origin': [940.0, 1100.0, -1500.0],
+              'normal': [-1.0, 0.0, 0.0],
+              'x_axis': [0.0, 1.0, 0.0],
+              'y_axis': [0.0, 0.0, -1.0],
+            },
+          },
+          {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'plane_feature_id': 'plane-1', 'locked': false},
+        ],
+      );
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            initialHiddenFeatureIds: const ['plane-1'],
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await _editFromTree(tester, 'Sketch 1');
+    }
+
+    testWidgets('with the plane hidden', (tester) async {
+      await open(tester, resolves: true);
+      await _pumpUntil(tester, () => find.byType(SketchScreen).evaluate().isNotEmpty);
+      final screen = tester.widget<SketchScreen>(find.byType(SketchScreen));
+      expect(screen.planeBasis, isNotNull);
+      expect(screen.standalone, isFalse);
+      await _pumpUntil(tester, () => find.byType(SketchCanvas).evaluate().isEmpty);
+      expect(find.byType(SketchCanvas), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with the plane lost it says so, and does not open', (tester) async {
+      await open(tester, resolves: false);
+      await _pumpUntil(tester, () => find.textContaining('Edit the plane first').evaluate().isNotEmpty);
+      expect(find.textContaining('Edit the plane first'), findsOneWidget);
+      expect(find.byType(SketchScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('X8 (F2): a sketch on a part opened alone gives the sketcher no surroundings', (tester) async {

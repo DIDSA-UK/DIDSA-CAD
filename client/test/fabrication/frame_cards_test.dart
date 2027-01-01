@@ -452,6 +452,34 @@ void main() {
     expect(_key('joint-order-${_id('d')}'), findsNothing);
   });
 
+  testWidgets('of the mitres of two, the one that was tapped is the one in use', (tester) async {
+    final ends = [for (final l in ['a', 'b', 'c']) '${_id(l)}:a'];
+    server
+      ..mitresOfTwo = true
+      ..corners = [
+        {'ends': ends, 'at': [0, 0, 0], 'kind': 'through', 'order': [for (final l in ['a', 'b', 'c']) _id(l)]},
+      ];
+    await show(tester);
+    await focus(tester, JointFocus(ends));
+    Future<void> take(int option) async {
+      final tile = _key('joint-option-$option');
+      await tester.scrollUntilVisible(tile, 100, scrollable: find.descendant(of: _key('joint-options'), matching: find.byType(Scrollable)));
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pump();
+      expect(find.descendant(of: tile, matching: find.byIcon(Icons.check_circle)), findsOneWidget);
+      await tester.pumpAndSettle();
+    }
+
+    await take(0); // all three: a choice for two must come in its place
+    expect(stored().joints.single.ends, unorderedEquals(ends));
+    await take(4);
+    expect(stored().joints.single.ends, unorderedEquals([ends[0], ends[2]]));
+    await take(5);
+    expect(stored().joints.single.ends, unorderedEquals([ends[0], ends[1]]));
+  });
+
   testWidgets('a bent piece has the colour of its line at the corner', (tester) async {
     server
       ..kinds = ['mitre', 'open']

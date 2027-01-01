@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 from dataclasses import dataclass, replace
 from typing import Sequence
@@ -16,6 +17,8 @@ from app.fabrication.shape_key import fibres
 from app.sketch3d.models import Vec, add, dot, norm, sub, times
 
 logger = logging.getLogger(__name__)
+
+_PAIRS_UP_TO = 4  # ends at a corner: of more there are too many pairs to show a picture of each
 
 
 @dataclass(frozen=True)
@@ -37,8 +40,9 @@ def joint_options(
 ) -> list[Option]:
     """`ends`: those of a joint in the answer for the same lines and choices. None if there is no such joint any more. Where two members can
     run through, both ways round are given; where more can, the order in force or else the usual one. All of these name every end that is
-    there; if the corner is now made in a way that none of them gives (a choice for some of its ends), that way comes first. One that the kernel
-    cannot build is left out, but for the one in force: it has no bodies then, and a note."""
+    there, but for a mitre of two where three or four ends meet: it names those two, and the others are cut back against them. If the corner is now
+    made in a way that none of them gives (another choice for some of its ends), that way comes first. One that the kernel cannot build is left
+    out, but for the one in force: it has no bodies then, and a note."""
     # All the lines: whether a bend has room is also for members that are not at this corner.
     present = lay_out(lines, choices, gap)
     now = _joint(present, ends)
@@ -64,12 +68,37 @@ def joint_options(
             if not bodies and not in_force:
                 continue
             options.append(Option(made.ends, made.kind, made.order, made.radius, in_force, notes, bodies))
+        if kind == "mitre":
+            options += _mitres_of_two(lines, choices, gap, now, cuts_now)
     if not any(option.in_force for option in options):
         choice = choice_for(set(now.ends), choices) if now.chosen else None
         named_ends = tuple(end for end in now.ends if choice and end in choice.ends)
         bodies, notes = _picture(present, present.joints.index(now))
         options.insert(0, Option(named_ends, now.kind, now.order, now.radius, True, notes, bodies))
     return options
+
+
+def _mitres_of_two(lines: Sequence[MemberLine], choices: Sequence[JointChoice], gap: float, now: Joint, cuts_now: set) -> list[Option]:
+    """Where three or four ends meet: two of them mitred and the others run into those, so that no end stays open. Pairs whose walls do not
+    meet are given only if there is no better one."""
+    there = [end for end in now.ends if not end.endswith(":on")]
+    if not 2 < len(there) <= _PAIRS_UP_TO:
+        return []
+    # A choice that names more of these ends would count before one for two of them.
+    elsewhere = [choice for choice in choices if len(set(choice.ends) & set(now.ends)) < 2]
+    found = []
+    for pair in itertools.combinations(there, 2):
+        layout = lay_out(lines, [JointChoice(pair, "mitre", gap=now.gap), *elsewhere], gap)
+        made = _joint(layout, now.ends)
+        if made is None or made.kind != "mitre" or not made.chosen:
+            continue
+        place = layout.joints.index(made)
+        in_force = now.kind == "mitre" and _cuts(layout, place) == cuts_now
+        bodies, notes = _picture(layout, place)
+        if bodies or in_force:
+            found.append(Option(pair, "mitre", None, None, in_force, notes, bodies))
+    poor = lambda option: any(note.code == "walls_do_not_meet" for note in option.notes)  # noqa: E731
+    return [option for option in found if option.in_force or not poor(option)] or found
 
 
 def _cuts(layout: Layout, joint: int) -> set:

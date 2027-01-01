@@ -21,6 +21,16 @@ The VR client is `DIDSA-UK/DIDSA-VR`.
 | `client/lib/viewport3d/part_viewport.dart` | 116k |
 | `client/lib/api/document_api_client.dart` | 94k |
 
+## Three sketchers: say which one you mean
+
+| Name for users | What it is | Code |
+|---|---|---|
+| **Sketch** | Flat, on a plane of a part, drawn **in the 3D view** with the bodies round it | `SketchScreen` with a `planeBasis`, opened by `PartScreen._openSketch` |
+| **2D Drawing** | On its own: plans, drawings, DXF. A flat canvas with no part | `SketchScreen(standalone: true)`, which shows `SketchCanvas` |
+| **3D Sketch** | Lines and points in space | `client/lib/sketch3d/` |
+
+A part's sketch must never show `SketchCanvas`. If its plane can't be found, say so; do not open it.
+
 ## Rules
 
 - **No code goes from `backend/` or `tools/` into `client/`:** the licences differ (`LICENSING.md`). They share only the HTTP API.

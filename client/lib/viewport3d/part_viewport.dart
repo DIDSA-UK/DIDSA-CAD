@@ -1848,6 +1848,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// Clears the rotation pivot: the view orbits about its target again.
   void clearRotationPivot() => setRotationPivot(null);
 
+  /// Whether [setRotationPivotAtGlobal] finds something at [globalPosition].
+  bool hasRotationPivotAt(Offset globalPosition) {
+    final box = context.findRenderObject();
+    return box is RenderBox && !_viewportSize.isEmpty && _orbitPivotHitAt(box.globalToLocal(globalPosition)) != null;
+  }
+
   /// Sets the pivot at the model point under [globalPosition] ("Rotate about here" in the context menu). False when
   /// nothing is under it.
   bool setRotationPivotAtGlobal(Offset globalPosition) {
@@ -6303,8 +6309,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   }
 
   /// Desktop input D2: the world point under [screenPosition] for a middle
-  /// drag to orbit about - the nearest body, component or component
-  /// edge/vertex hit, whatever the selection filter (navigation isn't
+  /// drag to orbit about - the nearest body (an open tool's preview
+  /// bodies too), component or component edge/vertex hit, whatever the selection filter (navigation isn't
   /// selection), or null over empty space. Reference planes are skipped:
   /// they're large and mostly empty, so pivoting on one would feel random.
   /// While sketching ([PartViewport.sketchPlaneBasis] set), the sketch plane
@@ -6317,12 +6323,13 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   PivotHit? _orbitPivotHitAt(Offset screenPosition) {
     final camera = _camera.cameraFor(_viewportSize);
     final ray = camera.screenPointToRay(screenPosition, _viewportSize);
-    final meshHit = widget.bodies.isEmpty || widget.bodiesHidden
+    final targets = orbitTargets(bodies: widget.bodies, bodiesHidden: widget.bodiesHidden, previews: widget.previewExtraBodies);
+    final meshHit = targets.isEmpty
         ? null
         : hitTestBodies(
             ray: _toLocalRay(ray),
             viewportSize: _viewportSize,
-            bodies: widget.bodies,
+            bodies: targets,
             facesOccludeOtherHits: widget.renderMode.showsFilledFaces,
             orthographicHalfHeight: _orthographicHalfHeightOf(camera),
             fovRadiansY: _perspectiveFovOf(camera),

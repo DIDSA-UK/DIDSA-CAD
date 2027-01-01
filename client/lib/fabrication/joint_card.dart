@@ -114,13 +114,15 @@ class _JointCardState extends State<JointCard> {
     final built = options.where((o) => o.inForce).firstOrNull;
     final choice = _choice;
     if (choice == null || identical(_optionsOf, tool.answer) && tool.state == tool.answer?.state) return built;
-    return options.where((o) => o.kind == choice.kind && (choice.order == null || o.order == null || listEquals(o.order, choice.order))).firstOrNull ??
+    final ends = choice.ends.toSet();
+    return options.where((o) => o.kind == choice.kind && choice.order == null && setEquals(o.ends.toSet(), ends)).firstOrNull ??
+        options.where((o) => o.kind == choice.kind && (choice.order == null || o.order == null || listEquals(o.order, choice.order))).firstOrNull ??
         options.where((o) => o.kind == choice.kind).firstOrNull ??
         built;
   }
 
   void _apply(JointChoice choice, {Object? step}) =>
-      tool.change(FrameLayout.apply(tool.state, choice, _alsoOthers ? _like : const []), step: step);
+      tool.change(FrameLayout.apply(tool.state, joint, choice, _alsoOthers ? _like : const []), step: step);
 
   void _take(JointOption option) {
     if (option == _now) return;
@@ -188,7 +190,7 @@ class _JointCardState extends State<JointCard> {
     return FrameCard(
       key: const ValueKey('joint-card'),
       title: 'Joint of ${members.length} members',
-      about: layout.kindWords(joint, kind, order) + (joint.chosen || _choice != null ? '' : ', the usual way'),
+      about: layout.kindWords(joint, kind, order, now?.ends ?? _choice?.ends ?? const []) + (joint.chosen || _choice != null ? '' : ', the usual way'),
       busy: tool.working || options == null && _error == null,
       onClose: () => tool.setFocus(null),
       tool: tool,
@@ -212,7 +214,7 @@ class _JointCardState extends State<JointCard> {
                         key: ValueKey('joint-option-$i'),
                         // Three go side by side where they nearly do.
                         width: _tileWidth = options!.length == 3 ? ((box.maxWidth - 16) / 3).clamp(90, 112) : 112,
-                        words: layout.kindWords(joint, o.kind, o.order),
+                        words: layout.kindWords(joint, o.kind, o.order, o.ends),
                         chosen: o == now,
                         warning: o.warnings.isNotEmpty,
                         tooltip: [for (final w in o.warnings) w.message].join('\n'),

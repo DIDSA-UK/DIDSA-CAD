@@ -424,12 +424,14 @@ class FabricationState extends _Json {
     return best;
   }
 
-  /// With [choice], in the place of those that name none but its ends.
-  FabricationState withJoint(JointChoice choice) {
-    final ends = choice.ends.toSet();
+  /// With [choice], in the place of those that name none but its ends. [at]: all the ends that meet there. A choice for only some of them
+  /// takes the place of every choice that counts there: one that names more of them would go before it ([choiceFor]).
+  FabricationState withJoint(JointChoice choice, {Iterable<String> at = const []}) {
+    final ends = choice.ends.toSet(), here = at.toSet();
+    final ofSome = !ends.containsAll(here);
     return _with(joints: [
       for (final j in joints)
-        if (!ends.containsAll(j.ends)) j,
+        if (!ends.containsAll(j.ends) && !(ofSome && j.ends.where(here.contains).length > 1)) j,
       choice,
     ]);
   }

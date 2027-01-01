@@ -86,7 +86,7 @@ Section axes: `x` right along `b`, `y` up along `h`, 0,0 in the middle of the bo
 
 | Kind | What it does | Possible at | Extra |
 |---|---|---|---|
-| `mitre` | Cut on the plane between each two of the ends it names | Ends only, two or more | |
+| `mitre` | Cut on the plane between each two of the ends it names. Naming two of three or four ends leaves no open end: the others run into those two, and `joint-options` offers it (1 Jan 2027) | Ends only, two or more | |
 | `through` | The first runs on to the far side of the widest of the others and is cut square there; the next is cut back against it (as `flat` or `cope`, whichever would be the default there), and so on | Ends, two or more; a crossing | `order`: member ids |
 | `flat` | Cut by the plane of the face it lands on, straight across however wide the end is | An end on a member | |
 | `cope` | Cut to the shape it lands on | An end on a member | |

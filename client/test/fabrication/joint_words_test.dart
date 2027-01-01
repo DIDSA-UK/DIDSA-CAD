@@ -67,7 +67,7 @@ void main() {
     final corner = table.joints.first;
     final order = corner.order!.reversed.toList();
     final like = layout.like(corner);
-    final state = FrameLayout.apply(table.state, JointChoice.of(ends: corner.ends, kind: 'through', order: order, gap: 2), like);
+    final state = FrameLayout.apply(table.state, corner, JointChoice.of(ends: corner.ends, kind: 'through', order: order, gap: 2), like);
     expect(state.joints, hasLength(4));
     for (final joint in table.joints) {
       final choice = state.choiceFor(joint.ends)!;
@@ -78,6 +78,29 @@ void main() {
     // Last in the order: the upright, at each.
     final id = ids('table');
     expect({for (final j in state.joints) j.order!.last}, {id['ae'], id['bf'], id['cg'], id['dh']});
+  });
+
+  test('two mitred and the third run into them: said by which one that is, and in the place of what was chosen for all three', () {
+    final table = frame('table'), id = ids('table'), layout = FrameLayout(table);
+    final corner = table.joints.firstWhere((j) => j.memberIds.contains(id['ae']));
+    String endOf(String member) => corner.ends.firstWhere((e) => memberOfEnd(e) == member);
+    final post = endOf(id['ae']!), rails = [for (final e in corner.ends) if (e != post) e];
+    expect(layout.kindWords(corner, 'mitre', null, rails), 'Mitre, upright runs in');
+    expect(layout.kindWords(corner, 'mitre', null, [post, endOf(id['ef']!)]), 'Mitre, along Z runs in');
+    expect(layout.kindWords(corner, 'mitre', null, corner.ends), 'Mitre');
+
+    final all = FrameLayout.apply(table.state, corner, JointChoice.of(ends: corner.ends, kind: 'open'), const []);
+    expect(all.choiceFor(corner.ends)!.kind, 'open');
+    final like = layout.like(corner);
+    final two = FrameLayout.apply(all, corner, JointChoice.of(ends: rails, kind: 'mitre'), like);
+    expect(two.joints, hasLength(4));
+    for (final j in table.joints) {
+      final choice = two.choiceFor(j.ends)!;
+      expect(choice.kind, 'mitre');
+      expect(choice.ends, hasLength(2));
+      expect(choice.ends.map(memberOfEnd), isNot(contains(anyOf(id['ae'], id['bf'], id['cg'], id['dh']))));
+    }
+    expect(FrameLayout.apply(two, corner, JointChoice.of(ends: corner.ends, kind: 'mitre'), const []).choiceFor(corner.ends)!.ends, hasLength(3));
   });
 
   test('the server makes the corner as it was asked to', () {

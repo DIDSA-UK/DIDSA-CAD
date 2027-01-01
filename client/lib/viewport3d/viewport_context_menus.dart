@@ -92,15 +92,23 @@ Future<GeometryMenuAction?> showGeometryContextMenu(
 }
 
 /// What a right click on empty 3D space offers.
-enum ViewMenuAction { zoomToFit, standardViews, togglePerspective, toggleReferencePlanes, resetView }
+enum ViewMenuAction { rotateAboutHere, zoomToFit, standardViews, togglePerspective, toggleReferencePlanes, resetView }
 
 Future<ViewMenuAction?> showViewContextMenu(
   BuildContext context, {
   required Offset at,
   required bool isPerspective,
   required bool originHidden,
+  bool canRotateAbout = false,
 }) {
   return showContextMenu<ViewMenuAction>(context, at: at, [
+    // Over something that can't be selected now, such as the members of an open frame.
+    if (canRotateAbout)
+      const ActionSheetEntry(
+        action: ViewMenuAction.rotateAboutHere,
+        label: 'Rotate About Here',
+        icon: Icons.threed_rotation,
+      ),
     ActionSheetEntry(
       action: ViewMenuAction.zoomToFit,
       label: 'Zoom to Fit',

@@ -16,6 +16,13 @@ import 'package:didsa_cad_client/viewport3d/touch_pivot.dart';
 // Touch rotation pivot (`docs/flutter-testing-feedback-2026-11-05-plan.md` item 2): a tap on the model in orbit mode
 // sets a persistent pivot, a tap on empty space clears it, a plane in front keeps its tap.
 void main() {
+  test('what the view can turn about: also what an open tool shows, when the bodies are hidden too', () {
+    BodyMeshDto body(String id) => BodyMeshDto(bodyId: id, source: 'computed', mesh: MeshDto(vertices: const [], normals: const [], triangleIndices: const []));
+    Iterable<String> ids(bool hidden) => orbitTargets(bodies: [body('box')], bodiesHidden: hidden, previews: [body('member')]).map((b) => b.bodyId);
+    expect(ids(false), ['box', 'member']);
+    expect(ids(true), ['member']);
+  });
+
   group('resolveOrbitTap (the decision, as a pure function)', () {
     test('a model hit with no plane sets the pivot', () {
       expect(resolveOrbitTap(pivotDistance: 100), OrbitTapOutcome.setPivot);

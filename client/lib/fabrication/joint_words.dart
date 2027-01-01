@@ -80,10 +80,27 @@ class FrameLayout {
     ].join(', ');
   }
 
-  /// What the way [kind] is called at [joint]. [order]: of the option it is for.
-  String kindWords(FrameJoint joint, String kind, [List<String>? order]) {
+  /// "along X runs in": what is said of the others where only [ends] are mitred; null when they are all of [joint].
+  String? _runsIn(FrameJoint joint, List<String> ends) {
+    final others = [for (final e in joint.ends) if (!ends.contains(e)) memberOfEnd(e)];
+    if (ends.isEmpty || others.isEmpty) return null;
+    String? way(String member) {
+      final line = segmentOf(member);
+      if (line == null) return null;
+      final words = wayWords(line.$2 - line.$1).split(', ').last;
+      return words.startsWith('along') ? words : words.toLowerCase();
+    }
+
+    final its = way(others.first);
+    final only = others.length == 1 && its != null && joint.memberIds.where((m) => way(m) == its).length == 1;
+    return only ? '$its runs in' : 'the other${others.length == 1 ? ' runs' : 's run'} in';
+  }
+
+  /// What the way [kind] is called at [joint]. [order] and [ends]: of the option it is for.
+  String kindWords(FrameJoint joint, String kind, [List<String>? order, List<String> ends = const []]) {
     switch (kind) {
       case 'mitre':
+        if (_runsIn(joint, ends) case final others?) return 'Mitre, $others';
         return inLine(joint) ? 'Butt' : 'Mitre';
       case 'flat':
         return 'Flat';
@@ -190,15 +207,15 @@ class FrameLayout {
 
   /// [state] with [joint] made as [choice] says and, when [also] is not empty, each of [also] made like it.
   static FabricationState apply(
-      FabricationState state, JointChoice choice, List<({FrameJoint joint, Map<String, String> ends})> also) {
-    var next = state.withJoint(choice);
+      FabricationState state, FrameJoint joint, JointChoice choice, List<({FrameJoint joint, Map<String, String> ends})> also) {
+    var next = state.withJoint(choice, at: joint.ends);
     for (final one in also) {
       final members = {for (final e in one.ends.entries) memberOfEnd(e.key): memberOfEnd(e.value)};
       next = next.withJoint(JointChoice({
         ...choice.json,
         'ends': [for (final e in choice.ends) one.ends[e] ?? e],
         'order': choice.order == null ? null : [for (final m in choice.order!) members[m] ?? m],
-      }));
+      }), at: one.joint.ends);
     }
     return next;
   }

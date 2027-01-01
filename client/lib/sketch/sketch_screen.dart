@@ -987,9 +987,10 @@ class _SketchScreenState extends State<SketchScreen> {
             // shrink, so on a narrow/large-text-scale device it could push
             // the whole title past the AppBar's available width and trip a
             // RenderFlex overflow. Flexible+ellipsis lets it shrink instead.
-            const Flexible(
+            Flexible(
               child: Text(
-                'DIDSA-CAD Sketch',
+                // Two tools share this screen, so each says which it is.
+                widget.standalone ? 'DIDSA-CAD 2D Drawing' : 'DIDSA-CAD Sketch',
                 textAlign: TextAlign.right,
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
