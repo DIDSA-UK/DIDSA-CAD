@@ -2117,7 +2117,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   final OverrideStack<SelectionFilterState> _selectionFilterOverrides =
       OverrideStack<SelectionFilterState>();
   SelectionFilterState get _selectionFilter {
-    final filter = _selectionFilterOverrides.current ?? _selectionFilterBase;
+    final filter = _selectionFilterOverrides.current ?? (_cutListAlone ? _cutListSelectionFilter : _selectionFilterBase);
     // Origin O4 (code review): a Width or Symmetric mate takes faces and Origin planes only, so the Origin point and axes are not hit
     // (drawn over the faces, they would take their picks).
     return filter == _mateSelectionFilter && _mateIsWidth ? _widthMateSelectionFilter : filter;
@@ -3692,7 +3692,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _onFabricationTap(entity);
       return;
     }
-    if (_cutListAlone) {
+    if (_cutListTakesTaps) {
       if (entity.occurrenceId.isEmpty) _cutList.chooseBody(entity.bodyId);
       return;
     }
@@ -4318,7 +4318,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_sending case final sending?) return sending.boxed(entities, _focusStack?.currentOccurrencePath ?? const []);
     if (_extrudePick != null) return; // One face or one direction, by a tap.
     if (_fabrication.active) return _onFabricationBox(entities, additive: additive);
-    if (_cutListAlone) return;
+    if (_cutListTakesTaps) return;
     entities = [for (final e in entities) if (!_isOf3DSketch(e)) e];
     if (_wrap.active) {
       // Wrap takes one face: a box round several picks none of them.
@@ -5176,6 +5176,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   void _openMeasure() {
+    _leaveCutList();
     setState(() {
       _measureActive = true;
       _entitiesBeforeMeasure = _selectedEntities;
@@ -5818,6 +5819,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _openAppearance({_PaintPick? pick}) async {
     final part = _part;
     if (part == null) return;
+    _leaveCutList();
     setState(() {
       if (!_appearanceOpen) _selectionFilterOverrides.push(_appearanceSelectionFilter);
       _appearanceOpen = true;
@@ -18510,6 +18512,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Starts the feature [action] - from the Feature picker sheet, the Start menu, or a ribbon button on the desktop layout.
   Future<void> _runFeatureAction(FeaturePickerAction action) async {
     if (_busy) return;
+    _leaveCutList();
     unawaited(_takeRecentFeatures(RecentFeatures.used(action)));
     if (action == FeaturePickerAction.newSketch) return _startNewSketchPicker();
     _gathering = const {};
@@ -19994,6 +19997,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       feature = current;
     }
     _gathering = const {};
+    _leaveCutList();
     if (!await _beginFeatureEdit(feature) || !mounted) return;
     setState(() => _selectedFeatureId = feature.id);
     final rollbackIds = featureIdsAfter(_features, feature.id);
@@ -22663,6 +22667,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (f.fabrication case final frame? when frame.state.sources.any((s) => sourceIds.contains(s.id))) frame,
     ].firstOrNull,
     delete: _deleteFabrication,
+    isThere: (partId, id) async => (await _api.listFeatures(partId)).any((f) => f.id == id),
   );
 
   late final CutListModel _cutList = CutListModel(() => _fabricationApi);
@@ -22670,6 +22675,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The cut list is open by itself, rather than as a page of the Fabrication panel.
   bool get _cutListAlone => _cutList.isOpen && !_fabrication.active;
   bool get _fabricationOpen => _fabrication.active || _cutList.isOpen;
+
+  /// A tool that was started over the cut list has a filter of its own, and then the taps.
+  bool get _cutListTakesTaps => _cutListAlone && !_selectionFilterOverrides.isActive;
 
   /// What the arrow keys do while a card about a joint or a member is open.
   final FrameCardKeys _frameCardKeys = FrameCardKeys();
@@ -22938,12 +22946,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _openCutList() {
     if (_part == null || _busy || _anyToolOpen) return;
     _exitAllPickerAndSelectModes();
+    if (_appearanceOpen) _closeAppearance();
     setState(() {
       _selectionMode = true;
       _toolbarOpen = false;
       _featureTreeVisible = false;
       _selectedEntities = const {};
-      _selectionFilterOverrides.push(_cutListSelectionFilter);
       _cutList.open(_focusPartId);
     });
   }
@@ -22951,9 +22959,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _closeCutList() {
     setState(() {
       _cutList.close();
-      _selectionFilterOverrides.pop();
       _selectedEntities = {};
     });
+  }
+
+  /// Before another tool starts: its panel and its taps take the place of the list's.
+  void _leaveCutList() {
+    if (_cutListAlone) _closeCutList();
   }
 
   static const _cutListSelectionFilter = SelectionFilterState(
@@ -23149,11 +23161,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// "Use as a section": the closed shapes of a sketch, kept in "My sections" under a name and a material. The part is not changed.
   Future<void> _keepSketchAsSection(FeatureDto feature) async {
-    final part = _part;
-    if (part == null) return;
+    if (_part == null) return;
     final SectionOutline outline;
     try {
-      outline = await _fabricationApi.outlineFromSketch(part.id, feature.id);
+      outline = await _fabricationApi.outlineFromSketch(_focusPartId, feature.id);
     } on ApiException catch (e) {
       if (mounted) _showSnack(e.message);
       return;
@@ -23179,6 +23190,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _leaveFabrication() async {
+    if (_fabrication.deleted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The frame was deleted on another device, and is gone.')));
+    }
     await _runGuarded(_refreshFeatures, marksDirty: false);
     if (!mounted) return;
     setState(() {

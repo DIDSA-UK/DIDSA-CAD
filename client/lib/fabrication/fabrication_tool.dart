@@ -41,6 +41,7 @@ class FabricationTool extends ChangeNotifier {
     required this.onTaken,
     required this.findMade,
     required this.delete,
+    required this.isThere,
     String Function()? newId,
   }) : newId = newId ?? const Uuid().v4;
 
@@ -58,6 +59,9 @@ class FabricationTool extends ChangeNotifier {
 
   /// False when the user would not have it: something else is built on the frame, and would go too.
   final Future<bool> Function(String partId, String featureId) delete;
+
+  /// Whether the part still has this feature.
+  final Future<bool> Function(String partId, String featureId) isThere;
 
   String? _partId;
   bool get active => _partId != null;
@@ -85,8 +89,15 @@ class FabricationTool extends ChangeNotifier {
 
   final List<FabricationState> _undo = [];
   final List<FabricationState> _redo = [];
-  bool get canUndo => _undo.isNotEmpty && !closing;
-  bool get canRedo => _redo.isNotEmpty && !closing;
+  bool get canUndo => _undo.isNotEmpty && !closing && !deleted;
+  bool get canRedo => _redo.isNotEmpty && !closing && !deleted;
+
+  /// Another device deleted the frame while it was open. Done and Cancel both close it then, and nothing is changed any more.
+  bool get deleted => _deletedElsewhere;
+  bool _deletedElsewhere = false;
+
+  /// Taking the frame away got no answer, so it may be gone.
+  bool _perhapsGone = false;
 
   /// Why the last change was not taken; [canRetry] when it still can be.
   String? error;
@@ -146,7 +157,7 @@ class FabricationTool extends ChangeNotifier {
     _undo.clear();
     _redo.clear();
     error = hint = null;
-    canRetry = closing = _cancelling = _unsure = false;
+    canRetry = closing = _cancelling = _unsure = _deletedElsewhere = _perhapsGone = false;
     _sentIds = {};
   }
 
@@ -171,7 +182,7 @@ class FabricationTool extends ChangeNotifier {
   /// Makes [next] the frame. False when it is that already. Changes one after the other with the same [step] (a number as it is typed) are
   /// undone together.
   bool change(FabricationState next, {Object? step}) {
-    if (!active || closing || next == _state) return false;
+    if (!active || closing || deleted || next == _state) return false;
     if (step == null || step != _step || _undo.isEmpty) _undo.add(_state);
     _step = step;
     _steps++;
@@ -231,7 +242,7 @@ class FabricationTool extends ChangeNotifier {
   bool get unsent => active && (_run != null || canRetry || _unsure || _behind);
 
   // Unsure whether the last call was done: the frame is sent again even when it is back to what was taken before.
-  bool get _behind => featureId == null ? !_state.isEmpty : _unsure || _state != _accepted;
+  bool get _behind => !deleted && (featureId == null ? !_state.isEmpty : _unsure || _state != _accepted);
 
   void _start() {
     if (_run != null || !_behind) return;
@@ -261,6 +272,7 @@ class FabricationTool extends ChangeNotifier {
         notifyListeners();
         continue;
       }
+      if (deleted) return notifyListeners();
       // Something was tapped meanwhile: what the server filled in is for an older frame.
       if (_state == sent) _state = _accepted;
       notifyListeners();
@@ -281,8 +293,27 @@ class FabricationTool extends ChangeNotifier {
       _take(made);
       onMade(made.id);
     } else {
-      final changed = await api.putState(partId, id, sent);
+      final FabricationAnswer changed;
+      try {
+        changed = await api.putState(partId, id, sent);
+      } on ApiException catch (e) {
+        // (A 404 can also be about the part, or come from something between here and the server: then it can be tried again.)
+        if (e.statusCode != 404 || opened != _opened || await isThere(partId, id)) rethrow;
+        if (opened != _opened) return;
+        featureId = null;
+        _unsure = false;
+        if (!_perhapsGone) {
+          _deletedElsewhere = true;
+          error = 'The frame was deleted on another device. Done closes it.';
+          return;
+        }
+        // The user took it away and then went on with it: it is made again.
+        _perhapsGone = false;
+        _accepted = FabricationState.empty;
+        return sent.isEmpty ? null : _send(sent);
+      }
       if (opened != _opened) return;
+      _perhapsGone = false;
       _take(changed);
     }
     _unsure = false;
@@ -382,6 +413,7 @@ class FabricationTool extends ChangeNotifier {
     _start();
     notifyListeners();
     await settled();
+    if (deleted) return true;
     // An error by now is about the last taps: the user is to see it.
     if (error == null && !_behind && await _tried(_dropEmpty)) return true;
     closing = false;
@@ -403,11 +435,12 @@ class FabricationTool extends ChangeNotifier {
     closing = _cancelling = true;
     notifyListeners();
     await settled();
+    if (deleted) return true;
     final partId = _partId!;
     final before = _before;
     final done = await _tried(() async {
       if (before != null) {
-        if (_accepted != before || _unsure) _take(await api.putState(partId, featureId!, before));
+        if (featureId == null || _accepted != before || _unsure) await _send(before);
       } else {
         if (featureId == null && _unsure) await _lookForMade(partId);
         if (featureId case final id?) return _deleted(id);
@@ -425,8 +458,9 @@ class FabricationTool extends ChangeNotifier {
     try {
       return await delete(_partId!, id);
     } on ApiException catch (e) {
-      if (e.statusCode != 404) rethrow;
-      return true; // Gone already.
+      if (e.statusCode == 404) return true; // Gone already.
+      _perhapsGone = true;
+      rethrow;
     }
   }
 

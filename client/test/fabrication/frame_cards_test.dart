@@ -55,6 +55,7 @@ void main() {
       onMade: (_) {},
       onTaken: () async {},
       findMade: (_, __) async => null,
+      isThere: (_, id) async => server.frames.containsKey(id),
       delete: (_, __) async => true,
       newId: () => 'src-${++n}',
     );
@@ -311,6 +312,21 @@ void main() {
     expect(choice('a').shift.length, 0);
     await type(tester, 'member-shift-x', '-5');
     expect((choice('a').anchor, choice('a').shift.x), (9, -5));
+  });
+
+  testWidgets('several members: one shift is typed for all, and each keeps its own point and its other shift', (tester) async {
+    await show(tester, section: angle);
+    await focus(tester, MemberFocus({_id('b')}));
+    await type(tester, 'member-shift-y', '10');
+    await tap(tester, 'member-centroid');
+    await type(tester, 'member-shift-y', '10');
+    await focus(tester, MemberFocus({_id('a'), _id('b')}));
+    await type(tester, 'member-shift-x', '5');
+    expect((choice('a').anchor, choice('a').shift.x, choice('a').shift.y), (5, 5, 0));
+    expect((choice('b').anchor, choice('b').shift.x, choice('b').shift.y), ('centroid', 5, 10));
+    await type(tester, 'member-shift-y', '3');
+    expect((choice('a').anchor, choice('a').shift.x, choice('a').shift.y), (5, 5, 3));
+    expect((choice('b').anchor, choice('b').shift.x, choice('b').shift.y), ('centroid', 5, 3));
   });
 
   testWidgets('a section the user drew: drawn on the card, and the line put on the origin of their sketch', (tester) async {

@@ -1,6 +1,6 @@
 # Fabrications: scope
 
-25 Dec 2026, finished 30 Dec 2026 on DIDSA-CAD `main` `5d2d668` and DIDSA-VR `2ed0675`. **Built since, up to and with the app's first session (D):** "As built" in section 4. It waited for the 3D sketch. The owner, 30 Dec 2026: "Sketcher is in, csv import should [be] in too. Some bug fixes are just being reviewed so let's finish the fabrications plan."
+25 Dec 2026, finished 30 Dec 2026 on DIDSA-CAD `main` `5d2d668` and DIDSA-VR `2ed0675`. **Built and reviewed as a whole, 1 Jan 2027,** all but session I (end caps, gussets, base plates; American and aluminium sections): "As built" in section 4. It waited for the 3D sketch. The owner, 30 Dec 2026: "Sketcher is in, csv import should [be] in too. Some bug fixes are just being reviewed so let's finish the fabrications plan."
 **Method:** `docs/how-we-build.md`. **Briefs:** `docs/fabrications-worker-briefs.md`. **The evidence** is in `docs/fabrications-investigation.md`: what others do (1.2), the joint trials (3.3), how it works (4.2 to 4.4), AI (5), sections and materials (6).
 
 **What it is:** pick a section, pick lines, get a frame with proper joints, a cut list, masses and the bars to buy. SOLIDWORKS calls it weldments.
@@ -134,6 +134,14 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 
 **As built (H1),** VR, the design table (DIDSA-VR #150, `scripts/design_table/fabrication/`): section window, lines and edges by laser, dots and small models of each corner, member changes, cut list window, and Create Plane "Square to line". Not there: typed sizes, making own sections, a search, saving the cut list as a file; a patterned copy of a line comes in only with its whole sketch. For a plane, a curve feature can't be picked as the line. Nothing was seen in a headset.
 
+**As built (H2),** VR, the room and guests (DIDSA-VR #151). While a frame is open on the table it also stands in the world where its part is, at the model's scale there (true size at 1:1). It follows each change, and a pull on a joint or member opens the same choices. "Show in the world" turns it off; lines to put in are at the table only.
+
+- **Guests see the open frame** (told when the presenter rests 2 s, or every 15 s at most), not the dots or small models, and see parts made with New part since they joined. A guest's token makes no frame.
+- **The open frame in the room takes and throws no shadow** (157 ms against about 250 ms for 204 members, software GL).
+- Not seen in a headset. Quest timing, guests on a phone, in a browser or over a slow line, and the load on a Pi are untested.
+
+**Changed by the whole-plan review:** in VR, Delete in the Build tree is refused while a frame is open. A frame that was deleted on another device while it is open stays deleted: the next change says so, and Done and Cancel both close it (both apps).
+
 **As built (D2),** the menus (`kFeatureGroups`): Start, Create, Modify, Copy and combine, Curves, Surfaces, with a "Recently used" row of four. A tap on a 3D sketch selects it and offers its actions; Edit, the tree or a double tap opens it. The owner asked in that session for the selection drawer's X to get a row of its own.
 
 **As built (G),** the AI plan's `fabrication` step (`backend/app/document/ai_plan_fabrication.py`). What was left open in the brief, or goes beyond it:
@@ -167,4 +175,4 @@ Investigation, 4.2. The clickable model of joints and cut list the owner saw is 
 
 ## 6. Not tested
 
-The investigation's 3.3 ("Not tried"), a phone, a headset, the Pi.
+The investigation's 3.3 ("Not tried"), a phone, a real graphics card, a headset, the Pi, a spreadsheet program opening the CSV, and an AI model (drawing a section, writing the steps). The owner's list of checks is in the briefs, "Hand-over".

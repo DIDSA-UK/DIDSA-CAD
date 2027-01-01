@@ -34,8 +34,10 @@ class _Bench {
         if (!agreed) return false;
         server.frames.remove(id);
         deleted.add(id);
+        if (lostDelete) throw ApiException('No answer');
         return true;
       },
+      isThere: (_, id) async => noFeatures ? throw ApiException('Part not found') : server.frames.containsKey(id),
       newId: () => 'src-${++_ids}',
     );
     addTearDown(tool.dispose);
@@ -43,7 +45,7 @@ class _Bench {
 
   final FakeFabrications server = FakeFabrications();
   final List<String> made = [], deleted = [];
-  bool noDelete = false, agreed = true;
+  bool noDelete = false, agreed = true, lostDelete = false, noFeatures = false;
   int drawn = 0, _ids = 0;
   late final FabricationTool tool;
 
@@ -458,6 +460,79 @@ void main() {
       await b.tool.settled();
       expect(b.stored, ['a']);
       expect(b.tool.error, isNull);
+    });
+
+    test('a frame that another device deleted while it is open here stays away: Done and Cancel close it', () async {
+      for (final isNew in [true, false]) {
+        for (final how in ['Done', 'Cancel']) {
+          // Whether Done or Cancel is the first to hear of it.
+          for (final first in [true, false]) {
+            final reason = '$how, new: $isNew, first: $first';
+            b = _Bench()..tool.open('p', _tube);
+            b.tap('a');
+            await b.tool.settled();
+            if (!isNew) {
+              await b.tool.finish();
+              b.tool.open('p', _tube, edit: FabricationAnswer(b.server.feature('frame-1')));
+            }
+            b.server.frames.clear();
+            if (first) b.server.before = (_) async => throw http.ClientException('gone');
+            b.tap('b');
+            await b.tool.settled();
+            b.server.before = null;
+            if (!first) {
+              expect(b.tool.error, contains('deleted on another device'), reason: reason);
+              expect((b.tool.canRetry, b.tool.canUndo, b.tool.unsent), (false, false, false), reason: reason);
+              b.tap('c');
+              expect(b.wanted, ['a', 'b'], reason: reason);
+            }
+            expect(await (how == 'Done' ? b.tool.finish() : b.tool.cancel()), isTrue, reason: reason);
+            expect(b.server.frames, isEmpty, reason: reason);
+            expect(b.server.calls.where((c) => c.startsWith('create')), hasLength(1), reason: reason);
+          }
+        }
+      }
+    });
+
+    test('a 404 that is not about the frame can be tried again', () async {
+      b.tool.open('p', _tube);
+      b.tap('a');
+      await b.tool.settled();
+      for (final noFeatures in [true, false]) {
+        b.noFeatures = noFeatures;
+        b.server.before = (_) async => json({'detail': 'Part not found'}, 404);
+        b.tap('b$noFeatures');
+        await b.tool.settled();
+        expect((b.tool.deleted, b.tool.canRetry), (false, true));
+        b.server.before = null;
+        b.tool.retry();
+        await b.tool.settled();
+      }
+      expect(b.stored, ['a', 'btrue', 'bfalse']);
+      expect(b.tool.error, isNull);
+    });
+
+    test('a frame that went without an answer is made again by what is tapped next, and by Cancel', () async {
+      for (final how in ['Done', 'Cancel']) {
+        b = _Bench()..tool.open('p', _tube);
+        b.tap('a');
+        await b.tool.finish();
+        b.tool.open('p', _tube, edit: FabricationAnswer(b.server.feature('frame-1')));
+        b.tap('a');
+        b.lostDelete = true;
+        expect(await b.tool.finish(), isFalse, reason: how);
+        expect(b.server.frames, isEmpty);
+        b.lostDelete = false;
+        if (how == 'Done') {
+          b.tap('b');
+          expect(await b.tool.finish(), isTrue);
+          expect(b.stored, ['b']);
+        } else {
+          expect(await b.tool.cancel(), isTrue);
+          expect(b.stored, ['a']);
+        }
+        expect(b.tool.deleted, isFalse);
+      }
     });
 
     test('a frame that was made but never answered is not made twice', () async {
