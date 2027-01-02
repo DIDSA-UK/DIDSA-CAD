@@ -5180,3 +5180,13 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Fixed in the app: "Use as a section" in a part opened from an assembly, a shift typed for several members, the request for another AI, taps with the cut list open, a frame deleted on another device. In VR: DIDSA-VR #152, a freeze among them.
 - Files saved by earlier sessions open the same; Undo over mixed changes with own sections gives the same.
 - Tests: `client/test/fabrication/`. Open: every device; the owner's list is in the briefs, "Hand-over".
+
+## 2027-01-01 — Bug report: the wrong sketcher, a missing joint, turning about a frame's members
+
+- A sketch on a made plane that was **hidden** opened on the flat canvas of the 2D Drawing tool, without bodies. It opens in the 3D view now; one whose plane is really lost says so and does not open. The 2D Drawing tool has its own title, and `CLAUDE.md` names the three sketchers.
+- Where three or four members meet, a **mitre of two that the others run into** is offered (`options.py`, `_mitres_of_two`), in the app and VR. A choice for two takes the place of one for all.
+- The view turns about the members of an open fabrication: a tap in Orbit mode, a middle drag, and "Rotate About Here" in the right-click menu.
+- **Place and turn** in the Fabrication panel opens the card of the members there are. A lone member had no joint to tap, so its card was hard to find.
+- The 3D sketcher's grid spacing follows the zoom (0.2, 0.5, 1, 2, 5, 10, 20 mm ...), lines 8 px or more apart and at most 500 to a side.
+- Joints between two fabrications are planned, not built: `docs/fabrications-trim-worker-briefs.md`.
+- Open: none of it was seen on a phone, a desktop with a graphics card or a headset.

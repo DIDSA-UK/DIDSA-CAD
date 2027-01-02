@@ -20,6 +20,7 @@ class FabricationPanel extends StatelessWidget {
     required this.onDone,
     required this.onCancel,
     this.card,
+    this.onPlace,
     this.onCutList,
   });
 
@@ -36,6 +37,9 @@ class FabricationPanel extends StatelessWidget {
 
   /// Shown in its place while [FabricationTool.focus] is on something: null when that is not to be seen yet.
   final Widget? Function(FrameFocus focus)? card;
+
+  /// Opens the card of all the members: where the line runs through the section, and how that is turned.
+  final VoidCallback? onPlace;
 
   /// Null when the server has no cut list.
   final VoidCallback? onCutList;
@@ -127,6 +131,13 @@ class FabricationPanel extends StatelessWidget {
                 onPressed: tool.canRedo ? tool.redo : null,
               ),
             ]),
+            // Always here, so that the panel keeps its height.
+            OutlinedButton.icon(
+              key: const ValueKey('fabrication-place'),
+              icon: const Icon(Icons.rotate_90_degrees_ccw, size: 18),
+              label: Text(members.length > 1 ? 'Place and turn all ${members.length}' : 'Place and turn', overflow: TextOverflow.ellipsis),
+              onPressed: open && members.isNotEmpty ? onPlace : null,
+            ),
             if (tool.hint ?? (tool.pickingSketch ? 'Tap a line of the sketch to take all its lines' : null) case final hint?)
               Text(hint, key: const ValueKey('fabrication-hint'), style: small),
             if (tool.error != null)

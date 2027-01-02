@@ -55,6 +55,9 @@ class FakeFabrications {
 
   /// The ways that every one of them can be made.
   List<String> kinds = ['mitre', 'through', 'open'];
+
+  /// Where three meet, each two of them can be mitred too.
+  bool mitresOfTwo = false;
   List<Map<String, dynamic>> warnings = [];
 
   /// Members that are one piece with others.
@@ -266,6 +269,17 @@ class FakeFabrications {
               'order': kind == 'through' ? joint['order'] ?? [for (final e in ends) memberOfEnd(e)] : null,
               'radius': null,
               'chosen': kind == joint['kind'],
+              'warnings': <Object>[],
+              'bodies': [for (final e in ends) {'member_id': memberOfEnd(e), 'mesh': boxMeshJson()}],
+            },
+        if (joint != null && mitresOfTwo && ends.length == 3)
+          for (final e in ends)
+            {
+              'ends': [for (final other in ends) if (other != e) other],
+              'kind': 'mitre',
+              'order': null,
+              'radius': null,
+              'chosen': false,
               'warnings': <Object>[],
               'bodies': [for (final e in ends) {'member_id': memberOfEnd(e), 'mesh': boxMeshJson()}],
             },

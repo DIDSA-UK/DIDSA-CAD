@@ -19,6 +19,8 @@ All nine findings are built and merged (30 Dec); the owner tries them on devices
 **3D sketch: built and merged 29 Dec 2026, in the app and VR,** with points and lines from a CSV file: `docs/3d-sketch-scope.md`, `docs/3d-sketch-worker-briefs.md`. **Fabrications** (weldments): **built and reviewed, 1 Jan 2027,** in the app and VR; the owner tries it next (the briefs, "Hand-over"). Then session I: end caps, gussets, base plates, American and aluminium sections. `docs/fabrications-scope.md`,
 `docs/fabrications-worker-briefs.md`. What others do, the trials and the owner's decisions: `docs/fabrications-investigation.md`.
 
+**Next: joints between frames** (bug report, 1 Jan 2027): a member of one fabrication is not cut back to those of another. Planned, and ready to start: `docs/fabrications-trim-worker-briefs.md`.
+
 Later, not in either plan:
 - **Bodies to parts and back,** for any bodies: "Send out as parts" (each different piece becomes one part file, placed as many times as it occurs, in a new assembly) and "Bring in as a body". To decide: whether a sent-out part stays linked. Investigation 4.3.
 - T-slot, timber, Japanese and Australian sections; weld symbols; notch templates to wrap round a tube; arcs and splines in 3D sketches.

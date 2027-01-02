@@ -216,6 +216,17 @@ void main() {
       expect((both.joints.single.kind, both.gap), ('open', 2));
       expect(both.withChanges(after, before).joints, isEmpty);
     });
+
+    test('a joint chosen here counts before one that another change chose for that corner', () {
+      JointChoice joint(String kind, List<String> ends) => JointChoice.of(ends: ends, kind: kind);
+      final after = three.withJoint(joint('mitre', ['x:a', 'y:b']));
+      final now = three.withJoint(joint('open', ['x:a', 'y:b', 'z:a'])).withJoint(joint('open', ['p:on', 'q:on']));
+      final both = now.withChanges(three, after);
+      expect(both.choiceFor(['x:a', 'y:b', 'z:a'])!.kind, 'mitre');
+      expect(both.choiceFor(['p:on', 'q:on'])!.kind, 'open', reason: 'another corner');
+      final other = three.withJoint(joint('open', ['x:a', 'z:a'])).withChanges(three, after);
+      expect(other.choiceFor(['x:a', 'y:b', 'z:a'])!.kind, 'mitre');
+    });
   });
 
   group('the lines in view', () {

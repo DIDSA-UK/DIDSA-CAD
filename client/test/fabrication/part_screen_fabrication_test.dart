@@ -518,6 +518,23 @@ void main() {
     await press(h, 'fabrication-done');
   });
 
+  testWidgets('a lone member is placed and turned from the panel; with more, all of them', (tester) async {
+    final h = await begin(tester);
+    OutlinedButton place() => tester.widget<OutlinedButton>(_key('fabrication-place'));
+    expect(place().onPressed, isNull, reason: 'nothing to place yet');
+    await h.tapInView('s1', 'a');
+    await press(h, 'fabrication-place');
+    expect(tester.widget<Text>(_key('frame-card-title')).data, 'Member');
+    expect(_key('member-place'), findsOneWidget);
+    await press(h, 'member-turn-left');
+    expect(FabricationState(server.frames.frames.values.single).choiceOf(id('a')).turn, 90);
+    await h.tapInView('s1', 'b');
+    await press(h, 'fabrication-place');
+    expect(tester.widget<Text>(_key('frame-card-title')).data, '2 members');
+    await press(h, 'frame-card-close');
+    await press(h, 'fabrication-done');
+  });
+
   testWidgets('from the menu of a member in the tree', (tester) async {
     final h = await begin(tester);
     await press(h, 'fabrication-whole-sketch');

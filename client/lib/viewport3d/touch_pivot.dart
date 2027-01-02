@@ -2,6 +2,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import '../api/document_api_client.dart' show BodyMeshDto;
 import 'selection_hit_test.dart' show pointAtRayDistance;
 
 /// What a tap in orbit mode does (`docs/flutter-testing-feedback-2026-11-05-plan.md` item 2).
@@ -38,8 +39,20 @@ bool orbitTapSetsPivot({
 }) =>
     !mouseDriven && !selectionMode && !drawCursorMode && !hasSketchPlane;
 
-/// A point the view orbits about, and its distance along the ray it was picked with.
-typedef PivotHit = ({vm.Vector3 point, double distance});
+/// What the view can turn about: [bodies] while they are in view, and what an open tool shows of its own ([previews], such as the members of
+/// an open frame), which nothing else picks.
+List<BodyMeshDto> orbitTargets({required List<BodyMeshDto> bodies, required bool bodiesHidden, required List<BodyMeshDto> previews}) =>
+    [if (!bodiesHidden) ...bodies, ...previews];
+
+/// Whether body [id], which an open tool showed [before], is gone: no longer in its [previews], and no body of the part either. One that
+/// only changed its shape is still there.
+bool previewGone(String? id, {required List<BodyMeshDto> bodies, required List<BodyMeshDto> previews, required List<BodyMeshDto> before}) {
+  bool has(List<BodyMeshDto> list) => list.any((b) => b.bodyId == id);
+  return id != null && !identical(previews, before) && has(before) && !has(previews) && !has(bodies);
+}
+
+/// A point the view orbits about, its distance along the ray it was picked with, and the body of the part (or of a tool) it is on.
+typedef PivotHit = ({vm.Vector3 point, double distance, String? bodyId});
 
 /// The pivot for the nearest of [distances] (distances along [ray], as each hit's `rayT`), or null when there are none.
 /// A distance is not a ray parameter: the picking ray's direction is not a unit vector, so the point is found with
@@ -47,7 +60,7 @@ typedef PivotHit = ({vm.Vector3 point, double distance});
 PivotHit? nearestPivotHit(vm.Ray ray, Iterable<double> distances) {
   if (distances.isEmpty) return null;
   final nearest = distances.reduce((a, b) => a <= b ? a : b);
-  return (point: pointAtRayDistance(ray, nearest), distance: nearest);
+  return (point: pointAtRayDistance(ray, nearest), distance: nearest, bodyId: null);
 }
 
 /// The marker drawn at the rotation pivot: a ring with a dot, a fixed size on screen whatever the zoom, outlined so it

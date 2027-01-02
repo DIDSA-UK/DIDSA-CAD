@@ -1602,26 +1602,22 @@ bool sameSketchPlaneBasis(SketchPlaneBasis? a, SketchPlaneBasis? b) {
 /// The sketch grid is a fixed square on the sketch plane, centred on the
 /// sketch origin (desktop sketcher feedback 2026-10-28, items 3 and 4). It
 /// used to follow the zoom and recentre on the view in cell-sized jumps,
-/// which made it stutter while panning; now nothing but a zoom across
-/// [sketchGridMinorMinPixels] or the sketch growing past it rebuilds it.
+/// which made it stutter while panning; now nothing but a zoom that calls
+/// for another [sketchGridSpacingFor] or the sketch outgrowing it rebuilds it.
 ///
-/// Lines every [sketchGridMajorSpacing] mm, always drawn.
-const double sketchGridMajorSpacing = 10;
-
-/// Fainter lines every [sketchGridMinorSpacing] mm, drawn only when zoomed
-/// in far enough to read them - see [sketchGridShowsMinorLines].
-const double sketchGridMinorSpacing = 1;
+/// Every this many lines there is a stronger one.
+const int sketchGridMajorEvery = 10;
 
 /// The grid's smallest half-width: a 100 x 100 mm square. It grows in steps
 /// of this to cover the sketch - see [sketchGridHalfExtentFor].
 const double sketchGridBaseHalfExtent = 50;
 
-/// Minor lines appear once they are at least this many pixels apart.
-const double sketchGridMinorMinPixels = 8;
+/// Lines are at least this many pixels apart.
+const double sketchGridMinPixels = 8;
 
-/// Minor lines are left out of a grid wider than this (half-width, mm), to
-/// keep the line count bounded: at most 501 a side.
-const double sketchGridMinorMaxHalfExtent = 250;
+/// The most lines there are to a side, which limits how fine the grid of a
+/// large sketch gets.
+const int sketchGridMaxLines = 500;
 
 /// The grid's half-width for a sketch whose geometry includes [points]
 /// (world space, on [basis]): the furthest coordinate along either sketch
@@ -1662,14 +1658,27 @@ Iterable<vm.Vector3> sketchGeometryExtentPoints(SketchGeometry3D geometry) sync*
   }
 }
 
-/// Whether the minor lines show at a scale of [unitsPerPixel] mm per screen
-/// pixel, on a grid of [halfExtent] - see [sketchGridMinorMinPixels] and
-/// [sketchGridMinorMaxHalfExtent].
-bool sketchGridShowsMinorLines(double unitsPerPixel, double halfExtent) =>
-    unitsPerPixel.isFinite &&
-    unitsPerPixel > 0 &&
-    sketchGridMinorSpacing / unitsPerPixel >= sketchGridMinorMinPixels &&
-    halfExtent <= sketchGridMinorMaxHalfExtent;
+/// How far apart the grid's lines are, mm, at a scale of [unitsPerPixel] mm
+/// per screen pixel on a grid of [halfExtent]: the smallest of ... 0.5, 1, 2,
+/// 5, 10, 20, 50 ... that keeps them [sketchGridMinPixels] apart and no more
+/// than [sketchGridMaxLines] to a side. Zoomed far out they come closer: a grid
+/// always keeps about ten. [otherwise] goes in its place where the scale is not
+/// known.
+double sketchGridSpacingFor(double unitsPerPixel, double halfExtent, {required double otherwise}) {
+  final known = unitsPerPixel.isFinite && unitsPerPixel > 0;
+  final least = (known ? unitsPerPixel * sketchGridMinPixels : otherwise)
+      .clamp(2 * halfExtent / sketchGridMaxLines, halfExtent / 5);
+  final decade = math.pow(10, (math.log(least) / math.ln10).floor()).toDouble();
+  // The allowance keeps a spacing that fits exactly from being passed over through rounding.
+  return [1, 2, 5].map((m) => m * decade).firstWhere((s) => s >= least * (1 - 1e-9), orElse: () => 10 * decade);
+}
+
+/// The point of the grid's square (half-width [halfExtent]) nearest to
+/// [point], which is on the plane.
+vm.Vector3 sketchGridNearestPoint(SketchPlaneBasis basis, vm.Vector3 point, double halfExtent) {
+  final (x, y) = worldPointToSketch(basis, point);
+  return sketchPointToWorld(basis, x.clamp(-halfExtent, halfExtent), y.clamp(-halfExtent, halfExtent));
+}
 
 /// The offsets from the centre, in `[-extent, extent]`, of every grid line
 /// [spacing] apart, leaving out the multiples of [skipMultiplesOf] (the
@@ -1750,8 +1759,8 @@ const double sketchGridMinorAlphaFactor = 0.4;
   return (points: points, widths: widths, colors: colors);
 }
 
-/// P9: the sketch grid's GPU-facing node - the major lines and, when
-/// [showMinorLines], the minor ones, each batched into one polyline by
+/// P9: the sketch grid's GPU-facing node - the lines [spacing] apart and the
+/// stronger ones among them ([sketchGridMajorEvery]), each batched into one polyline by
 /// [sketchGridPolyline] (against a zero-origin copy of [basis], so the
 /// points come back relative to the origin, per
 /// [_sketchPlaneNodeTransform]'s own doc comment). The grid stays solid
@@ -1759,7 +1768,7 @@ const double sketchGridMinorAlphaFactor = 0.4;
 Node buildSketchGridNode(
   SketchPlaneBasis basis, {
   double halfExtent = sketchGridBaseHalfExtent,
-  bool showMinorLines = false,
+  double spacing = 1,
   double cameraSide = 1.0,
 }) {
   final localBasis = SketchPlaneBasis(
@@ -1788,13 +1797,12 @@ Node buildSketchGridNode(
     ));
   }
 
-  if (showMinorLines) {
-    addLayer(
-      sketchGridLineOffsets(sketchGridMinorSpacing, halfExtent, skipMultiplesOf: sketchGridMajorSpacing),
-      sketchGridLineColor.w * sketchGridMinorAlphaFactor,
-    );
-  }
-  addLayer(sketchGridLineOffsets(sketchGridMajorSpacing, halfExtent), sketchGridLineColor.w);
+  final major = spacing * sketchGridMajorEvery;
+  addLayer(
+    sketchGridLineOffsets(spacing, halfExtent, skipMultiplesOf: major),
+    sketchGridLineColor.w * sketchGridMinorAlphaFactor,
+  );
+  addLayer(sketchGridLineOffsets(major, halfExtent), sketchGridLineColor.w);
   return Node(
     name: 'sketch-plane-grid',
     localTransform: _sketchPlaneNodeTransform(basis, _sketchPlaneGridRenderEpsilon, cameraSide),

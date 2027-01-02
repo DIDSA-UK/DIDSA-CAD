@@ -87,21 +87,38 @@ void main() {
       expect(sketchGridHalfExtentFor(basis, [vm.Vector3(0, 0, 520)]), 50);
     });
 
-    test('major lines every 10 mm, minor lines between them', () {
-      final major = sketchGridLineOffsets(sketchGridMajorSpacing, 50);
+    test('lines skip where a stronger one is', () {
+      final major = sketchGridLineOffsets(10, 50);
       expect(major, [-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50]);
-      final minor = sketchGridLineOffsets(sketchGridMinorSpacing, 50, skipMultiplesOf: sketchGridMajorSpacing);
+      final minor = sketchGridLineOffsets(1, 50, skipMultiplesOf: 10);
       expect(minor.length, 101 - 11);
       expect(minor.any((o) => o % 10 == 0), isFalse);
+      expect(sketchGridLineOffsets(0.2, 50, skipMultiplesOf: 2), hasLength(501 - 51));
     });
 
-    test('minor lines show only when 1 mm is at least 8 px, on a grid no wider than 500 mm', () {
-      expect(sketchGridShowsMinorLines(1 / 8, 50), isTrue);
-      expect(sketchGridShowsMinorLines(1 / 7.9, 50), isFalse);
-      expect(sketchGridShowsMinorLines(1 / 20, 250), isTrue);
-      expect(sketchGridShowsMinorLines(1 / 20, 300), isFalse);
-      expect(sketchGridShowsMinorLines(double.nan, 50), isFalse);
-      expect(sketchGridShowsMinorLines(0, 50), isFalse);
+    test('the spacing goes 1, 2, 5, 10 ... with the zoom and keeps lines 8 px apart', () {
+      double at(double pixelsPerMm, [double half = 50]) => sketchGridSpacingFor(1 / pixelsPerMm, half, otherwise: 10);
+      expect([for (final p in [40.0, 16.0, 8.0, 7.9, 4.0, 1.6, 0.8, 0.4, 0.16, 0.08]) at(p)], [0.2, 0.5, 1, 2, 2, 5, 10, 10, 10, 10]);
+      expect([for (final p in [0.8, 0.4, 0.16, 0.08, 0.01]) at(p, 1200)], [10, 20, 50, 100, 500]);
+      // A 1200 mm line from the origin, and then the whole square round it, across 1000 px.
+      expect(at(1000 / 1200, 1200), 10);
+      expect(at(1000 / 2400, 1200), 20);
+    });
+
+    test('a large sketch has no more than 500 lines to a side, and an unknown scale changes nothing', () {
+      expect(sketchGridSpacingFor(1 / 1000, 1200, otherwise: 10), 5);
+      for (final half in [50.0, 250.0, 1200.0, 20000.0]) {
+        expect(sketchGridLineOffsets(sketchGridSpacingFor(1e-6, half, otherwise: 10), half).length, lessThanOrEqualTo(501));
+      }
+      for (final unknown in [double.nan, 0.0, double.infinity]) {
+        expect(sketchGridSpacingFor(unknown, 500, otherwise: 20), 20);
+      }
+    });
+
+    test('where the plane is seen so flat that the view meets it far off, the edge of the grid counts', () {
+      final basis = SketchPlaneBasis(origin: vm.Vector3(0, 0, 500), xAxis: vm.Vector3(0, 1, 0), yAxis: vm.Vector3(0, 0, 1), normal: vm.Vector3(1, 0, 0));
+      expect(sketchGridNearestPoint(basis, vm.Vector3(0, 9000, 510), 50), vm.Vector3(0, 50, 510));
+      expect(sketchGridNearestPoint(basis, vm.Vector3(0, -20, 510), 50), vm.Vector3(0, -20, 510));
     });
 
     test('batches every line into one polyline joined by zero-width connectors, faded at the edge', () {

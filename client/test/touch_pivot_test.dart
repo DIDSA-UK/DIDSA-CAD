@@ -16,6 +16,24 @@ import 'package:didsa_cad_client/viewport3d/touch_pivot.dart';
 // Touch rotation pivot (`docs/flutter-testing-feedback-2026-11-05-plan.md` item 2): a tap on the model in orbit mode
 // sets a persistent pivot, a tap on empty space clears it, a plane in front keeps its tap.
 void main() {
+  BodyMeshDto body(String id) => BodyMeshDto(bodyId: id, source: 'computed', mesh: MeshDto(vertices: const [], normals: const [], triangleIndices: const []));
+
+  test('what the view can turn about: also what an open tool shows, when the bodies are hidden too', () {
+    Iterable<String> ids(bool hidden) => orbitTargets(bodies: [body('box')], bodiesHidden: hidden, previews: [body('member')]).map((b) => b.bodyId);
+    expect(ids(false), ['box', 'member']);
+    expect(ids(true), ['member']);
+  });
+
+  test('a shown body is gone when no list has it any more, whatever became of the others', () {
+    bool gone(String? id, List<String> bodies, List<String> now, List<String> before) => previewGone(id,
+        bodies: [for (final id in bodies) body(id)], previews: [for (final id in now) body(id)], before: [for (final id in before) body(id)]);
+    expect(gone('m', [], [], ['m']), isTrue, reason: 'cancelled');
+    expect(gone('m', [], ['n'], ['m', 'n']), isTrue, reason: 'taken out');
+    expect(gone('n', [], ['n'], ['m', 'n']), isFalse, reason: 'another one was');
+    expect(gone('m', ['m'], [], ['m']), isFalse, reason: 'Done: it is a body of the part now');
+    expect(gone(null, [], [], ['m']), isFalse);
+  });
+
   group('resolveOrbitTap (the decision, as a pure function)', () {
     test('a model hit with no plane sets the pivot', () {
       expect(resolveOrbitTap(pivotDistance: 100), OrbitTapOutcome.setPivot);
